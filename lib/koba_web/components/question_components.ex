@@ -235,7 +235,13 @@ defmodule KobaWeb.QuestionComponents do
         </div>
         <p :if={@control["cut"]} data-cut role="note" class="font-medium wrap-anywhere">
           A part of this difference is missing, because it is too long. Before you say yes, look at
-          these files at commit <code>{@control["commit"]}</code> in the worktree.
+          <code>{Enum.join(@control["files"], ", ")}</code>
+          at commit <code>{@control["commit"]}</code> in the worktree.
+        </p>
+        <p :if={@control["hidden"]} data-hidden role="note" class="font-medium wrap-anywhere">
+          A part of this difference is not shown, because it looks like a key. Before you say yes, look at
+          <code>{Enum.join(@control["files"], ", ")}</code>
+          at commit <code>{@control["commit"]}</code> in the worktree.
         </p>
       </div>
     </div>

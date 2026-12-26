@@ -119,6 +119,7 @@ defmodule KobaWeb.QuestionsLiveTest do
           "commit" => String.duplicate("a", 40),
           "diff" => "@@ -1 +1 @@\n-old\n+<b>new</b>",
           "cut" => false,
+          "hidden" => false,
           "reasons" => []
         },
         changes
@@ -140,6 +141,7 @@ defmodule KobaWeb.QuestionsLiveTest do
     assert has_element?(view, "#{id} h5", "mise.toml")
     assert has_element?(view, "#{id} [data-reasons]", "The agent gave no reason.")
     refute has_element?(view, "#{id} [data-cut]")
+    refute has_element?(view, "#{id} [data-hidden]")
     # It is not behind a click.
     refute has_element?(view, "details #{id}")
 
@@ -151,6 +153,21 @@ defmodule KobaWeb.QuestionsLiveTest do
     assert has_element?(view, "#{id} [data-reasons] li", "It is fast")
     refute has_element?(view, "#{id} [data-reasons]", "gave no reason")
     assert has_element?(view, "#{id} [data-cut]", String.duplicate("a", 40))
+    refute has_element?(view, "#{id} [data-hidden]")
+  end
+
+  test "K28-AC4 the question says that a part of the change is not shown", %{
+    conn: conn,
+    root: root
+  } do
+    changes = %{"hidden" => true, "files" => [".github/a.yml", "mise.toml"]}
+    question = control!(asked(root), changes)
+    {:ok, view, _} = live(conn, @page)
+    note = "#question-#{question.id}-control [data-hidden][role=note]"
+    assert has_element?(view, note, "not shown")
+    assert has_element?(view, note, ".github/a.yml, mise.toml")
+    assert has_element?(view, note, String.duplicate("a", 40))
+    refute has_element?(view, "#question-#{question.id}-control [data-cut]")
   end
 
   test "K21-AC6 one click, and a line with the answer", %{conn: conn, root: root} do

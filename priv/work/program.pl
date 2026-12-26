@@ -71,7 +71,7 @@ sub run {
             $proof = decode_json(slurp("$attempt/proof.json"));
             # The owner reads this on the page, and a file can have a key.
             my $control = $proof->{control};
-            $control->{diff} = clean_text($control->{diff}) if $control;
+            clean_difference($control) if $control;
             $status = $proof->{status} if $proof->{status};
             # An action of Koba says in its last line what it made.
             $gave = eval { decode_json($1) } if !$status && $lines =~ /^(\{.*\})\s*\z/m;
@@ -512,13 +512,28 @@ sub raw {
 sub clean { return clean_text(decode('UTF-8', $_[0])) }
 
 sub clean_text {
+    my $text = without_keys($_[0]);
+    $text =~ s/\A\s+|\s+\z//g;
+    return $text;
+}
+
+# Each line alone, because a rule for a key can cross the end of a line and then hide the next one. The
+# owner says yes to this text, so `hidden` says that a part of it is not shown.
+sub clean_difference {
+    my ($control) = @_;
+    my $text = join "\n", map { without_keys($_) } split /\n/, $control->{diff}, -1;
+    $control->{hidden} = $text eq $control->{diff} ? JSON::PP::false : JSON::PP::true;
+    $control->{diff} = $text;
+    return;
+}
+
+sub without_keys {
     my ($text) = @_;
     $text =~ s/\0//g;
     $text =~ s/\e\[[0-9;?]*[A-Za-z]//g;
     $text =~ s/(gh[pousr]_|github_pat_|lin_api_|sk-|xox[abprs]-|AKIA|eyJ)[\w.-]{12,}/[removed]/g;
     $text =~ s/((?:token|secret|password|api_?key|authorization)["']?\s*[:=]\s*)(?:bearer\s+)?\S{8,}/$1\[removed]/gi;
     $text =~ s{(://[^/\s:]+:)[^@\s]+@}{$1\[removed]@}g;
-    $text =~ s/\A\s+|\s+\z//g;
     return $text;
 }
 

@@ -420,7 +420,10 @@ defmodule Koba.RunnerTest do
     assert main(source) == before
     assert [%{reason: "koba:control", parts: parts}] = Questions.open(run)
     assert Enum.map(parts["answers"], & &1["name"]) == ["Do it", "Take it out", "Stop"]
-    assert %{"files" => ["mise.toml"], "cut" => false, "diff" => diff} = parts["control"]
+
+    assert %{"files" => ["mise.toml"], "cut" => false, "hidden" => false, "diff" => diff} =
+             parts["control"]
+
     assert diff =~ "+[tasks]"
     assert [%{"step" => 7, "text" => "Add a task"}] = parts["control"]["reasons"]
     refute run.message =~ "[tasks]"

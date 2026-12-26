@@ -32,7 +32,9 @@ A **control file** is a file that controls the checks or the agents: `.koba/`, `
 3. **The question shows the full difference of these files, and the reason of the agent.** The reason is each
    decision that names the file in its evidence. Without one, the question says that the agent gave no reason.
    When the difference has more than 400 lines or 40,000 bytes, the question shows the first part. It then
-   says that a part is missing, and it names the files and the commit.
+   says that a part is missing, and it names the files and the commit. Koba removes text that looks like a
+   key from each line alone, so no line and no sign goes away. When it removed something, the question says
+   that a part is not shown, and it names the files and the commit.
 4. **The answers are "Do it", "Take it out", and "Stop".** "Take it out" starts step 11 with the names of the
    files, and step 11 removes the change. It is the recommended answer, so the button that accepts all
    recommendations never permits a control file. Words of the owner also go to step 11.
@@ -117,6 +119,7 @@ Scenario: K28-AC4 What the owner sees
   When the owner opens the page
   Then it shows the difference and the reason of the agent, or that the agent gave no reason
   And a difference that is too long says that a part is missing
+  And a difference with a removed key keeps each line and sign, and says that a part is not shown
 
 Scenario: K28-AC5 The yes on a new base
   Given a yes for a control file, and then a newer commit on main
@@ -197,7 +200,7 @@ Each change starts with its tests, and they fail first. Each one leaves all test
 
 | # | Change | Where | Tests |
 |---|---|---|---|
-| 1 | The proof gets `files`, the digests of all changed files. `scope` keeps the files that are not control files. The new condition `control` has no step. Its difference goes in `control` of the proof (`files`, `diff`, `cut`), and not in the condition, because step 20 gets the conditions. `control` is always the first missing condition. The input `owner_control` permits it only when its files and digests are exactly the same. `owner_yes` never covers `control` | `gate.pl`, and `program.pl`, which removes keys from the difference with `clean_text` | `gate_test`: AC1, AC2, AC3, AC5, AC6, AC7, AC8. `program_test`: a long difference, a key, and a character that is not UTF-8 |
+| 1 | The proof gets `files`, the digests of all changed files. `scope` keeps the files that are not control files. The new condition `control` has no step. Its difference goes in `control` of the proof (`files`, `diff`, `cut`, `hidden`), and not in the condition, because step 20 gets the conditions. `control` is always the first missing condition. The input `owner_control` permits it only when its files and digests are exactly the same. `owner_yes` never covers `control` | `gate.pl`, and `program.pl`, which removes keys from each line of the difference with `without_keys`, and sets `hidden` | `gate_test`: AC1, AC2, AC3, AC5, AC6, AC7, AC8. `program_test`: a key, a line after an empty key, and a character that is not UTF-8 |
 | 2 | `control` gives `{:ask, :control, step, text}`. For another condition, `after_return` asks when an earlier return has the same step, name, text, and `files`. A proof without `files` is never the same | `next.ex` | `next_test`: AC1, AC11. The old test with 2 returns gets other digests for each round |
 | 3 | The question `koba:control` with "Do it", "Take it out" (recommended), and "Stop". Its parts have the difference, the commit, and the reasons. `again` is 11. `limit?` also knows this reason. `owner_control` comes from the proof of the attempt of the last answered `koba:control` question, and only when the answer is "Do it" | `runner.ex`, `evidence.ex` | `evidence_test` (new): AC7, AC8. `runner_test`: AC1, AC3, AC5, AC8, AC9 |
 | 4 | The page shows the reasons and the difference in the question, without a click, in a box that scrolls. The proof has a name for `control` | `question_components.ex`, `story_components.ex` | `questions_live_test`: AC4, AC8. `story_live_test`: the name |

@@ -6,7 +6,8 @@
 
 - Koba asks at once when a ticket changes a file that controls the checks or the agents, and the plan does
   not name it. The question shows the change and the reason of the agent. One yes is enough while the change
-  stays the same, also on a new base.
+  stays the same, also on a new base. The question says when a part of the change is not shown, because it is
+  too long or because it looks like a key.
 - Koba asks after the second refusal when the round before it changed no file, and not after the third one.
 - A question about a commit closes by itself when a later step replaced this commit.
 - After a push in the middle of a ticket, the next review and the next push start from the new main branch.

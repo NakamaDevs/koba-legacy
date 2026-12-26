@@ -29,12 +29,27 @@ Chromium opened both questions at 375 and at 1280 pixels, in light and in dark m
 |---|---|
 | [control-1280-light](control-1280-light.png), [control-1280-dark](control-1280-dark.png) | A change of `mise.toml`, with the reason of the agent |
 | [control-375-light](control-375-light.png), [control-375-dark](control-375-dark.png) | The same on a small screen |
-| [cut-1280-light](cut-1280-light.png), [cut-375-light](cut-375-light.png) | A long difference without a reason. The page says that a part is missing |
+| [cut-1280-light](cut-1280-light.png), [cut-375-light](cut-375-light.png) | A long difference without a reason. The page says that a part is missing. Taken before the correction below: the note now also names the files |
+| [hidden-1280-light](hidden-1280-light.png), [hidden-375-light](hidden-375-light.png) | A difference with a removed key. The page says that a part is not shown |
 
 ## The tests
 
 `mix precommit --partitions 3`, with its three parts at the same time and a new database for each part: 680
-tests, 0 failures (257, 177, and 246). `mise run verify` did not run in this step. Step 9 runs the checks.
+tests, 0 failures (257, 177, and 246). This was before the correction below.
+
+## The correction after the review
+
+Koba removed text that looks like a key from the whole difference at once. After an empty `token=`, it also
+removed the next line, and the page did not say so. The new tests failed on the old code: 2 in `program_test`,
+1 in `questions_live_test`, and 1 in `runner_test`. Koba now cleans each line alone, and the question says when
+a part is not shown.
+
+Chromium opened a synthetic question with a removed key at 375 and at 1280 pixels, in light and in dark mode.
+A test server with its own port and its own database gave the page. Each time the note named the files and the
+commit, each line had its sign, the page was not wider than the screen, and the console had no error.
+
+When a key has its name on one line and its value on the next line, the value stays visible, if the value itself
+does not look like a key. The difference is only in the local database and on the page.
 
 ## Not tested
 

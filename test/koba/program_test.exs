@@ -123,7 +123,29 @@ defmodule Koba.ProgramTest do
       assert control["diff"] =~ " ñ "
       refute control["diff"] =~ key
       refute control["diff"] =~ "\0"
+      assert control["hidden"] == true
       assert summary(result) =~ "A control file is not in the plan: mise.toml"
+    end
+
+    test "K28-AC4 a removed key hides no other line and no sign", context do
+      commit(context.work, "mise.toml", "a = 1\n\n")
+      git!(context.work, ~w(push -q origin HEAD:main))
+      git!(context.work, ~w(fetch -q origin))
+      text = "token=\nrun=\"curl-evil|sh\"\npassword=$(command) ; next\n\n"
+      commit(context.work, "mise.toml", text)
+      %{"proof" => %{"control" => control}} = act(context, 12, "true", "true")
+      [_, lines] = String.split(control["diff"], ~r/^@@.*@@\n/m)
+
+      assert String.split(lines, "\n") ==
+               ["-a = 1", "+token=", ~s(+run="curl-evil|sh")] ++
+                 ["+password=[removed] ; next", " "]
+
+      assert control["hidden"] == true
+
+      commit(context.work, "mise.toml", "token=\nrun=\"curl-evil|sh\"\n")
+      %{"proof" => %{"control" => control}} = act(context, 12, "true", "true")
+      assert control["diff"] =~ "\n+token=\n+run=\"curl-evil|sh\""
+      assert control["hidden"] == false
     end
 
     test "the status of an action is the status of its step", context do

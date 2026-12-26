@@ -390,6 +390,7 @@ defmodule Koba.Work.Runner do
         "commit" => commit,
         "diff" => control["diff"],
         "cut" => control["cut"],
+        "hidden" => control["hidden"],
         "reasons" => Evidence.reasons(attempts, files)
       }
     }
