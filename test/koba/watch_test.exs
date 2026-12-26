@@ -189,7 +189,8 @@ defmodule Koba.WatchTest do
     System.cmd("perl", [Path.join(folder, "event.pl"), "result", Path.join(folder, "result.json")])
 
     look_for(run.id, fn run -> hd(attempts(run)).reminded end)
-    assert read(root, "rex.log") =~ "Koba has no handoff of this step"
+    # Koba saves the attempt first, and sends the text after it.
+    wait_until(fn -> read(root, "rex.log") =~ "Koba has no handoff of this step" end)
   end
 
   defp program!(root, name, text) do
