@@ -45,6 +45,8 @@
   exist.
 - `mise run checks:test` uses a new database for each run, and removes it at the end. An old test database
   without the last columns does not stop the tests now.
+- `mise run verify` also uses new databases for each run. Two worktrees can run it at the same time, and one
+  run does not wait for the rows of the other.
 
 ## [0.21.0] - 2026-12-26
 

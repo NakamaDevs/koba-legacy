@@ -32,16 +32,16 @@ run = "gitleaks git --no-banner --redact=100 ."
 description = "Run mise run verify before each push"
 run = "prek install"
 
-# Two halves at the same time. Each half has its own database.
+# Two halves at the same time. Each half of each run has its own new database.
 [tasks."verify:test:1"]
 depends = ["db:start"]
 wait_for = ["verify:static", "verify:assets"]
-run = "MIX_ENV=test MIX_TEST_PARTITION=1 mix test --warnings-as-errors --partitions 2"
+run = "sh scripts/test_half.sh 1"
 
 [tasks."verify:test:2"]
 depends = ["db:start"]
 wait_for = ["verify:static", "verify:assets"]
-run = "MIX_ENV=test MIX_TEST_PARTITION=2 mix test --warnings-as-errors --partitions 2"
+run = "sh scripts/test_half.sh 2"
 
 [tasks.verify]
 description = "Run every local check"

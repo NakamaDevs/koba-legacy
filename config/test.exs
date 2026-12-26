@@ -5,12 +5,15 @@ import Config
 # The MIX_TEST_PARTITION environment variable can be used
 # to provide built-in test partitioning in CI environment.
 # Run `mix help test` for more information.
+# KOBA_TEST_DATABASE names the database of one run. See scripts/test_half.sh.
 config :koba, Koba.Repo,
   username: "postgres",
   password: "postgres",
   hostname: "localhost",
   port: 54391,
-  database: "koba_test#{System.get_env("MIX_TEST_PARTITION")}",
+  database:
+    System.get_env("KOBA_TEST_DATABASE") ||
+      "koba_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
   pool_size: System.schedulers_online() * 2,
   # The processes of one test share a connection. On a busy computer, one of them can wait for it
