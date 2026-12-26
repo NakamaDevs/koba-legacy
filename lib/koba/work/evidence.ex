@@ -56,7 +56,16 @@ defmodule Koba.Work.Evidence do
       step == 1 ->
         Map.put(input, :others, others(run))
 
-      step in [9, 14] ->
+      step == 8 ->
+        Map.put(input, :question_commits, Questions.commits(run))
+
+      step == 9 ->
+        Map.merge(input, %{
+          checks: checks(run.repository),
+          question_commits: Questions.commits(run)
+        })
+
+      step == 14 ->
         Map.put(input, :checks, checks(run.repository))
 
       step == 20 ->
@@ -137,20 +146,21 @@ defmodule Koba.Work.Evidence do
         do: {step, Map.take(proof, ~w(action commit result owner conditions))}
   end
 
-  @doc """
-  The commit from which the branch started before the first push. After it, the main branch has the
-  work, so it does not show any more what the ticket changed.
-  """
-  def first_base(attempts) do
-    Enum.find_value(attempts, fn attempt ->
-      if attempt.step == 12 and attempt.state in @good and not attempt.old,
-        do: attempt.proof["base"]
-    end)
+  # The proof of each earlier push, release, and deployment. The owner can go back to a step, but the
+  # server keeps the work.
+  defp acted(attempts) do
+    for %{step: step, state: state, proof: %{} = proof} <- attempts,
+        step in @acts and state in @good,
+        do: proof
   end
 
+  # The digests of the files that are already on the server. A proof of an older Koba has none.
+  defp pushed(attempts), do: for(%{"files" => %{} = files} <- acted(attempts), do: files)
+
   @doc """
-  If the change is the one that the last review saw, except for the files of a version. A review with
-  a finding is never valid, also when step 11 changed nothing.
+  If the change is the one that the last review saw, except for the files of a version, and for a file
+  that an earlier push took as the review saw it. A review with a finding is never valid, also when step
+  11 changed nothing.
   """
   def review_valid?(attempts) do
     valid = Attempts.valid(attempts)
@@ -159,8 +169,12 @@ defmodule Koba.Work.Evidence do
     version = version_files(attempts)
 
     checked != nil and reviewed != nil and
-      Map.drop(checked, version) == Map.drop(reviewed, version)
+      Map.drop(checked, version) ==
+        reviewed |> Map.drop(version) |> Map.reject(&on_main?(&1, checked, pushed(attempts)))
   end
+
+  defp on_main?({file, digest}, checked, pushed),
+    do: not is_map_key(checked, file) and Enum.any?(pushed, &(&1[file] == digest))
 
   defp digests(%{proof: %{"review" => %{"files" => files}}}), do: files
   defp digests(_), do: nil
@@ -172,12 +186,15 @@ defmodule Koba.Work.Evidence do
 
     %{
       base: "refs/remotes/origin/#{default_branch}",
-      first_base: first_base(attempts),
+      pushed: pushed(attempts),
+      # The first push asked the owner, and a release or a deployment asks again.
+      data_before: step != 12 and Enum.any?(acted(attempts), &lost_data?/1),
       criteria: (handoffs[3] || %{})["criteria"] || [],
       # An earlier proof still counts. The check looks at each one again.
       evidence: Enum.flat_map(good, &(&1.handoff["evidence"] || [])),
       owner_results: owner_results(step, handoffs),
       owner_yes: owner_yes(run, attempts),
+      owner_control: owner_control(run, attempts),
       checks: last_checks(counted),
       review: review(counted),
       planned: Enum.flat_map([3, 5], &((handoffs[&1] || %{})["files"] || [])),
@@ -225,6 +242,41 @@ defmodule Koba.Work.Evidence do
         Enum.find(attempts, &(&1.id == question.attempt_id)).proof |> Map.take(~w(action commit))
     end
   end
+
+  # The digests come from the proof of the check, and only the answer of the owner to this question of
+  # Koba counts. The last answer wins, so "Take it out" also removes an earlier yes.
+  defp owner_control(run, attempts) do
+    with %{answer: "Do it"} = question <- control_answer(run),
+         %{proof: %{"control" => %{"files" => files}}} <-
+           Enum.find(attempts, &(&1.id == question.attempt_id)) do
+      files
+    else
+      _ -> nil
+    end
+  end
+
+  @doc "The last question about control files that has an answer of the owner, or nil."
+  def control_answer(run) do
+    run
+    |> Questions.all()
+    |> Enum.filter(&(&1.reason == "koba:control" and &1.state == "answered"))
+    |> List.last()
+  end
+
+  @doc "Each decision of an agent that names one of these files in its evidence."
+  def reasons(attempts, files) do
+    names = Enum.map_join(files, "|", &Regex.escape/1)
+    named = Regex.compile!("(?<![\\w./-])(?:#{names})(?![\\w/-])", "u")
+
+    for %{old: false, state: state, handoff: %{} = handoff, step: step} <- attempts,
+        state in @good,
+        decision <- handoff["decisions"] || [],
+        Enum.any?(decision["evidence"] || [], &(&1 =~ named)),
+        do: %{"step" => step, "text" => decision["text"], "reason" => decision["reason"]}
+  end
+
+  defp lost_data?(proof),
+    do: Enum.any?(proof["conditions"] || [], &(&1["name"] == "data" and not &1["ok"]))
 
   defp last_checks(counted) do
     with %{proof: %{"status" => status} = proof} <-

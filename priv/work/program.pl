@@ -69,6 +69,9 @@ sub run {
         $output .= $lines;
         if (-e "$attempt/proof.json") {
             $proof = decode_json(slurp("$attempt/proof.json"));
+            # The owner reads this on the page, and a file can have a key.
+            my $control = $proof->{control};
+            $control->{diff} = clean_text($control->{diff}) if $control;
             $status = $proof->{status} if $proof->{status};
             # An action of Koba says in its last line what it made.
             $gave = eval { decode_json($1) } if !$status && $lines =~ /^(\{.*\})\s*\z/m;
@@ -96,6 +99,7 @@ sub run {
         clean => $clean && $before eq $after && !changed() ? JSON::PP::true : JSON::PP::false,
         $proof ? (proof => $proof) : (),
         (map { defined $gave->{$_} ? ($_ => $gave->{$_}) : () } qw(version pull_request)),
+        $input->{question_commits} ? (gone => [gone(@{ $input->{question_commits} })]) : (),
         -e $report ? (report => substr(decode('UTF-8', slurp($report)), 0, REPORT)) : (),
     );
     save("$attempt/result.json", $json->encode(\%result));
@@ -462,6 +466,12 @@ sub fetch {
     my ($status, @lines) = git_status('fetch', '-q', 'origin', "+refs/heads/$main:refs/remotes/origin/$main");
     finish(1, 'Git could not fetch: ' . join(' ', @lines)) if $status;
     return;
+}
+
+# The commits of open questions that are not on the branch any more. Each other status of Git, for example
+# for a commit that it does not know, is not clear, and then the question stays open.
+sub gone {
+    return grep { (git_status('merge-base', '--is-ancestor', $_, 'HEAD'))[0] == 1 } @_;
 }
 
 sub ancestor { return !(git_status('merge-base', '--is-ancestor', @_))[0] }

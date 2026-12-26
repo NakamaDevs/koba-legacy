@@ -313,8 +313,7 @@ sub sources {
     my ($questions) = @_;
     open(my $in, '<', dirname($0) . '/worktree') or return;
     chomp(my $folder = <$in> // '');
-    my ($base) = git($folder, 'merge-base', 'HEAD', 'refs/remotes/origin/HEAD');
-    ($base) = git($folder, 'merge-base', 'HEAD', 'refs/remotes/origin/main') unless $base;
+    my $base = base($folder);
     my @errors;
     for my $i (0 .. $#$questions) {
         my $facts = $questions->[$i]{facts};
@@ -454,8 +453,51 @@ sub handoff_questions {
             unless text_value($reason) && grep { $_ eq $reason } @reasons;
         push @errors, "questions[$i].needed_step is not a number from 1 to 20"
             unless defined $step && !ref $step && !text_value($step) && $step =~ /\A(?:[1-9]|1\d|20)\z/;
+        next unless defined(my $commit = $questions->[$i]{commit});
+        my @form = text($commit, "questions[$i].commit", 64);
+        @form = "questions[$i].commit is not the full SHA of a commit"
+            if !@form && $commit !~ /\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/;
+        push @errors, @form;
+    }
+    return @errors ? @errors : question_commits($questions);
+}
+
+# Koba closes a question when its commit is not on the branch any more, so it must know this commit. Only
+# this program can ask Git. A word that is not a commit of the branch, for example a number, needs nothing.
+sub question_commits {
+    my ($questions) = @_;
+    # A hook reads its whole input, and this reads lines.
+    local $/ = "\n";
+    open(my $in, '<', dirname($0) . '/worktree') or return;
+    chomp(my $folder = <$in> // '');
+    git($folder, 'rev-parse', '--verify', 'HEAD') or return;
+    my $base = base($folder);
+    my @branch = git($folder, 'rev-list', $base ? "$base..HEAD" : 'HEAD');
+    my @errors;
+    for my $i (0 .. $#$questions) {
+        my ($commit, $text) = @{ $questions->[$i] }{qw(commit question)};
+        if (defined $commit) {
+            push @errors, "questions[$i].commit is not on the branch"
+                if ((git($folder, 'merge-base', $commit, 'HEAD'))[0] // '') ne $commit;
+            next;
+        }
+        for my $word (map { lc } $text =~ /\b([0-9a-f]{7,64})\b/gi) {
+            my ($found) = grep { index($_, $word) == 0 } @branch or next;
+            push @errors, "questions[$i].commit is missing. The question names the commit $found";
+            last;
+        }
     }
     return @errors;
+}
+
+# The newest commit that the branch and the main branch of the server share, or nothing.
+sub base {
+    my ($folder) = @_;
+    for my $main (qw(HEAD main)) {
+        my ($base) = git($folder, 'merge-base', 'HEAD', "refs/remotes/origin/$main");
+        return $base if $base;
+    }
+    return;
 }
 
 sub some {

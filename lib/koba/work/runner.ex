@@ -49,6 +49,11 @@ defmodule Koba.Work.Runner do
     20 => "koba:report"
   }
   @owner [15, 18]
+  @stop %{
+    "name" => "Stop",
+    "result" => "The agent stops. Its worktree stays.",
+    "can_undo" => true
+  }
 
   @remind "Koba has no handoff of this step. Give your result now, with the tool StructuredOutput."
   @again "Koba started again, so your program ended. Go on with this step. At the end, give your " <>
@@ -119,7 +124,7 @@ defmodule Koba.Work.Runner do
     ]
   end
 
-  defp limit?(question), do: question.reason in ["koba:limit", "koba:evidence"]
+  defp limit?(question), do: question.reason in ["koba:limit", "koba:evidence", "koba:control"]
 
   # The owner answered what Koba asked after the last attempt, so this step starts.
   defp after_answer(questions, attempts) do
@@ -132,6 +137,8 @@ defmodule Koba.Work.Runner do
     cond do
       question == nil -> nil
       question.answer in ["Do it", "Go on"] -> question.needed_step
+      # The owner starts the run again, and still has to decide about the file.
+      question.reason == "koba:control" and question.answer == "Stop" -> question.needed_step
       true -> question.parts["again"] || question.needed_step
     end
   end
@@ -191,8 +198,14 @@ defmodule Koba.Work.Runner do
 
   defp act({:ask, kind, step, text}, run, attempts, _) do
     last = List.last(attempts)
-    reason = if kind == :evidence, do: "evidence", else: "limit"
-    Questions.ask_koba(run, last, reason, step, parts(kind, run, last, step, text))
+    reason = if kind in [:evidence, :control], do: to_string(kind), else: "limit"
+
+    parts =
+      if kind == :control,
+        do: control_parts(run, attempts, step, text),
+        else: parts(kind, run, last, step, text)
+
+    Questions.ask_koba(run, last, reason, step, parts)
     run |> Work.update(state: "waits", message: text) |> Notice.stopped(:question)
   end
 
@@ -310,12 +323,6 @@ defmodule Koba.Work.Runner do
         ],
         else: []
 
-    stop = %{
-      "name" => "Stop",
-      "result" => "The agent stops. Its worktree stays.",
-      "can_undo" => true
-    }
-
     recommended =
       cond do
         kind != :evidence -> "Go on"
@@ -332,12 +339,59 @@ defmodule Koba.Work.Runner do
           "url" => "/tickets/#{run.repository}/#{run.number}"
         }
       ],
-      "answers" => [yes] ++ again ++ [stop],
+      "answers" => [yes] ++ again ++ [@stop],
       "recommended" => %{"answer" => recommended, "reason" => reason},
       "waits" => "Step #{step} and all steps after it.",
       "continues" => "Nothing. Koba waits for your answer.",
       # Where Koba goes on when the answer is not a yes for the action itself.
       "again" => missing["step"]
+    }
+  end
+
+  # A file that controls the checks or the agents is not in the plan. No step can permit it. "Accept all
+  # recommendations" must not permit it either, so the recommended answer is not the yes.
+  defp control_parts(run, attempts, step, text) do
+    %{"control" => control, "commit" => commit} = List.last(attempts).proof
+    files = control["files"] |> Map.keys() |> Enum.sort()
+
+    %{
+      "question" => "May this ticket change files that control the checks or the agents?",
+      "why_now" => short("#{text}. Only you can permit this.", 300),
+      "facts" => [
+        %{
+          "text" =>
+            "The plan does not name these files, and nothing was pushed with this change.",
+          "url" => "/tickets/#{run.repository}/#{run.number}"
+        }
+      ],
+      "answers" => [
+        %{
+          "name" => "Do it",
+          "result" =>
+            "Koba goes on with exactly this change of these files. Another change needs a new yes.",
+          "can_undo" => false
+        },
+        %{
+          "name" => "Take it out",
+          "result" => "Step 11 removes the change of these files, and then the run goes on.",
+          "can_undo" => true
+        },
+        @stop
+      ],
+      "recommended" => %{
+        "answer" => "Take it out",
+        "reason" => "The plan does not have this change, and it can make the other checks weaker."
+      },
+      "waits" => "Step #{step} and all steps after it.",
+      "continues" => "Nothing. Koba waits for your answer.",
+      "again" => 11,
+      "control" => %{
+        "files" => files,
+        "commit" => commit,
+        "diff" => control["diff"],
+        "cut" => control["cut"],
+        "reasons" => Evidence.reasons(attempts, files)
+      }
     }
   end
 
@@ -495,15 +549,12 @@ defmodule Koba.Work.Runner do
       branch = Workspace.default_branch(run.repository, folder)
       input = Evidence.input(run, attempt.step, before, branch, Work.acting(instructions))
       programs = programs(run, attempt.step, instructions)
-      first = Evidence.first_base(before)
-      {:ok, Work.program_command(run, attempt, branch, first, input, programs)}
+      {:ok, Work.program_command(run, attempt, branch, input, programs)}
     end
   end
 
-  defp command(run, attempts, attempt, how, prompt, instructions) do
-    options = [first_base: Evidence.first_base(attempts), instructions: instructions]
-    Work.step_command(run, attempt, how, prompt, options)
-  end
+  defp command(run, _attempts, attempt, how, prompt, instructions),
+    do: Work.step_command(run, attempt, how, prompt, instructions: instructions)
 
   # The first step can end before Rex gives the ID of its tab. So nobody reads the attempt before its
   # tab is in the database, and this looks at it directly after that.
@@ -837,6 +888,9 @@ defmodule Koba.Work.Runner do
       cost = (changes[:cost] || attempt.cost) - attempt.cost
       attempt = Attempts.update(attempt, changes)
       if attempt.finished_at && attempt.handoff, do: keep(run, attempt)
+
+      with %{"gone" => [_ | _] = commits} when attempt.finished_at != nil <- attempt.proof,
+           do: Questions.close_gone(run, commits)
 
       Work.save(run,
         # `waits` of an attempt is for another person, and not for the owner.

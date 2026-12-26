@@ -68,10 +68,10 @@ A ticket has one Rex session, with one tab for each step that starts. A step is 
     - the last review is for this change, and has no open finding;
     - each changed file is in the plan, or in a written decision of step 7, 9, or 11. The branch has no commit of another ticket.
 16. **All true:** Koba goes on without a question. It saves the proof: the action, the commit, each condition with its evidence, and the time.
-17. **One is missing:** Koba sends the work back to the step that can correct it: step 7 for a criterion, step 9 for the checks, step 10 for a missing review, and step 11 for an open finding or a file outside the ticket. After 2 returns for the same reason, Koba asks the owner. The yes of the owner is for one action and one commit.
+17. **One is missing:** Koba sends the work back to the step that can correct it: step 7 for a criterion, step 9 for the checks, step 10 for a missing review, and step 11 for an open finding or a file outside the ticket. After 2 returns for the same reason, Koba asks the owner. The yes of the owner is for one action and one commit. (Changed by [K28](k28-ask-at-once.md): Koba asks at once for a control file, and that yes is for its content.)
 18. **Only the program acts.** A Claude session of a step can never push, merge, release, or deploy. The same program checks the evidence and then does the action, so that nothing can change between them.
-19. **A new commit needs new checks.** The review stays valid only when the content of the change is the same, for example after a move to a new base, or when only the version files of the release program changed.
-20. **Data.** The review must say if the change destroys data, and what the way back is. A migration that removes data, without a way back in the review, always becomes a question.
+19. **A new commit needs new checks.** The review stays valid only when the content of the change is the same, for example after a move to a new base, or when only the version files of the release program changed. (K28 says what counts after a push.)
+20. **Data.** The review must say if the change destroys data, and what the way back is. A migration that removes data, without a way back in the review, always becomes a question. (K28 keeps this question after a push.)
 21. **Rules of a repository stay.** Koba never uses a force push or the right of an administrator to go around a branch protection. It shows "waits for another person", and goes on when GitHub permits the merge. A review of a person that asks for changes goes to step 11.
 22. **May push goes away** for new runs. This changes decision 8 of K17.
 
@@ -195,7 +195,7 @@ The owner saw these two defects in a real run.
     first wait gives a message.
 56. **The base of the ticket is the base of its first good step 12.** After a push, `main` already has the
     work, and the check must still see all of it. Limit: after a new base, commits of other people can
-    look like files outside the plan, and then Koba asks.
+    look like files outside the plan, and then Koba asks. (Changed by K28: after a push, the new base counts.)
 57. **A new commit needs no new review when the change is the same.** Steps 9 and 10 save a digest of each
     changed file. The files of a version do not count: `CHANGELOG`, `VERSION`, and the known files of
     packages. A review with a finding is never valid for a later commit.

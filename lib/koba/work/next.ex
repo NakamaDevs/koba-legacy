@@ -147,11 +147,27 @@ defmodule Koba.Work.Next do
     same = Enum.count(counted, &(&1.state == "returned" and reason(&1) == missing["name"]))
 
     cond do
+      # Only the owner can permit this. It has its own answers.
+      missing["name"] == "control" -> {:ask, :control, last.step, missing["text"]}
       # No step can correct this.
       missing["step"] == nil -> {:ask, :evidence, last.step, missing["text"]}
+      # A third round would give the same.
+      unchanged?(last, counted) -> {:ask, :evidence, last.step, missing["text"]}
       same > @returns -> {:ask, :evidence, last.step, missing["text"]}
       true -> {:start, missing["step"]}
     end
+  end
+
+  # If an earlier return of this step had the same condition, the same text, and the same digests of all
+  # changed files. A proof without digests is never the same.
+  defp unchanged?(last, counted) do
+    seen = &{&1.step, reason(&1), hd(&1.proof["missing"])["text"], &1.proof["files"]}
+
+    last.proof["files"] != nil and
+      Enum.any?(
+        counted,
+        &(&1.state == "returned" and &1.position != last.position and seen.(&1) == seen.(last))
+      )
   end
 
   defp reason(attempt), do: attempt.proof["missing"] |> hd() |> Map.get("name")

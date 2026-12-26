@@ -47,6 +47,7 @@ defmodule KobaWeb.StoryComponents do
   }
 
   @conditions %{
+    "control" => "Each control file is in the plan, or you permitted it",
     "criteria" => "Each criterion has evidence",
     "checks" => "All checks passed on this commit",
     "clean" => "All changes are in the commit",

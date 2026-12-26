@@ -38,7 +38,8 @@ defmodule Koba.Work.Steps do
       "Look at the automated tests on the main branch. Correct a failure that this change made.",
     15 =>
       "Write for the owner how to test the change by hand, in a few short steps, and stop. Wait for the result.",
-    16 => "Prepare the changelog, the version, and the notes. Ask the owner before you release.",
+    16 =>
+      "Prepare the changelog, the version, and the notes. The release commit names only its own ticket, also when the changelog has lines of other tickets. Ask the owner before you release.",
     17 => "Say how this repository deploys. Ask the owner before you deploy.",
     18 => "Say what the store or the approver needs, and what the owner must do.",
     19 => "Check the change on the real system, and only read there. Write down what you saw.",

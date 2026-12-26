@@ -5,7 +5,7 @@ defmodule Koba.StepSessionTest do
   import Koba.AgentFixture
 
   alias Koba.{Command, Repo, Work}
-  alias Koba.Work.{Attempt, Attempts, Handoff, Outcome, Run, Schema}
+  alias Koba.Work.{Attempt, Attempts, Handoff, Outcome, Questions, Run, Schema}
 
   setup do
     %{root: agents!()}
@@ -127,6 +127,57 @@ defmodule Koba.StepSessionTest do
 
       {:ok, prompt} = Work.step_prompt(run, 7, attempts ++ [attempt(7, "done")])
       refute prompt =~ "No evidence for K1-AC2"
+    end
+
+    test "K28-AC10 K28-AC18 the rules stay with an own text of the owner" do
+      for step <- [11, 16], do: :ok = Work.Steps.save("example/repo", step, "My text.", false)
+      control = "A decision does not permit a change of a control file"
+      own = "Name only this ticket there, also when the changelog has lines of other tickets."
+      {:ok, prompt} = Work.step_prompt(run!(), 11, [])
+      assert prompt =~ "My text."
+      assert prompt =~ control
+      {:ok, prompt} = Work.step_prompt(run!(%{number: "8"}), 16, [])
+      assert prompt =~ "My text."
+      assert prompt =~ own
+      refute prompt =~ control
+
+      failed = attempt(9, "failed", %{kind: "program", message: "It broke"})
+      {:ok, prompt} = Work.fix_prompt(run!(%{number: "9"}), [failed])
+      assert prompt =~ control
+      assert prompt =~ own
+      assert Work.Steps.default(16) =~ "names only its own ticket"
+      assert inspect(Schema.of(11), limit: :infinity) =~ "Only the owner can permit a file"
+      assert inspect(Schema.of(9, "fix"), limit: :infinity) =~ "Only the owner can permit a file"
+    end
+
+    test "K28-AC9 step 11 gets the names of the files that the owner refused" do
+      for {answer, number, text} <- [
+            {"Take it out", "1", "The owner did not permit the change of these control files"},
+            {"Keep only the version", "2", "says: Keep only the version"},
+            {"Do it", "3", nil},
+            {"Stop", "4", nil}
+          ] do
+        run = run!(%{number: number})
+        fields = [state: "returned", proof: %{}]
+        {:ok, returned} = Attempts.start(run, [], 12, "program", fields)
+        parts = Map.put(question(), "control", %{"files" => ["a/mise.toml", "mise.toml"]})
+        Questions.ask_koba(run, returned, "control", 12, parts)
+
+        {:ok, prompt} = Work.step_prompt(run, 11, [returned])
+        refute prompt =~ "a/mise.toml"
+        Questions.answered([{hd(Questions.open(run)), answer}])
+
+        {:ok, prompt} = Work.step_prompt(run, 11, [returned])
+        if text, do: assert(prompt =~ text)
+        assert prompt =~ "`a/mise.toml`, `mise.toml`" == (text != nil)
+
+        # A session that broke did not do it, and after a good one it is done.
+        broke = attempt(11, "failed", %{position: 2})
+        {:ok, prompt} = Work.step_prompt(run, 11, [returned, broke])
+        assert prompt =~ "`mise.toml`" == (text != nil)
+        {:ok, prompt} = Work.step_prompt(run, 11, [returned, %{broke | state: "done"}])
+        refute prompt =~ "`mise.toml`"
+      end
     end
 
     test "says why a program gave the step to Claude" do

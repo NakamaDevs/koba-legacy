@@ -22,7 +22,9 @@ defmodule Koba.Work.Schema do
   }
 
   @changed "Each file that you changed, as a path in the worktree."
-  @outside "For each changed file that is not in the plan, write a decision with the path in its evidence."
+  @control "Only the owner can permit a file in `.koba/` or `.github/`, or a file of `mise`."
+  @outside "For each changed file that is not in the plan, write a decision with the path in its evidence. " <>
+             @control
   @files %{
     3 => @changed,
     5 =>
@@ -35,7 +37,7 @@ defmodule Koba.Work.Schema do
         "then takes the newest version of the changelog."
   }
   @fix "#{@changed} For each one that is not in the list of the message, write a decision with the " <>
-         "path in its evidence."
+         "path in its evidence. " <> @control
 
   @doc "The schema of a step. `kind` is `fix` for the correction of a program."
   def of(step, kind \\ "claude") do
@@ -140,6 +142,13 @@ defmodule Koba.Work.Schema do
         "maximum" => 20,
         "description" => "The first step that needs the answer."
       },
+      "commit" => %{
+        "type" => "string",
+        "pattern" => "^[0-9a-f]{40,64}$",
+        "description" =>
+          "The full SHA of the commit that the question is about. A question that names a commit " <>
+            "of the branch needs it, and Koba closes the question when the commit is gone."
+      },
       "question" => text(160, "One sentence that ends with a question mark."),
       "why_now" => text(300),
       "facts" => 5 |> list("1 to 5 facts.", fact) |> Map.put("minItems", 1),
@@ -156,7 +165,7 @@ defmodule Koba.Work.Schema do
     list(
       4,
       "Only for a decision that the rules of the message give to the owner. Leave it out otherwise.",
-      object(Map.keys(question), question)
+      object(Map.keys(question) -- ["commit"], question)
     )
   end
 

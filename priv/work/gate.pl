@@ -1,22 +1,24 @@
 # Checks the evidence, and then does one action: a push, a merge, a release, or a deployment.
 # See decisions 15 to 20 of docs/specs/k23-steps-to-the-end.md. It runs in the worktree.
 #
-#   perl gate.pl review BASE [FIRST_BASE]          the digest of each changed file, for a review
+#   perl gate.pl review BASE                       the digest of each changed file, for a review
 #   perl gate.pl check INPUT PROOF -- ACTION...    the check, and then the action
 #
 # Status 0: the action is done. 3: a condition is missing, and PROOF says which one. 4: the action
 # failed. The action gets the exact commit in KOBA_COMMIT. KOBA_ACTION has the name of the action.
 #
-# BASE is a branch of the server. After a push it already has the work of the ticket, so FIRST_BASE is
-# the commit from which the branch started before the first push.
+# BASE is a branch of the server. The change starts at the newest commit that this branch shares with
+# it. After a push, the work that is already there does not count again. See decisions 1 to 7 and 14 to
+# 16 of docs/specs/k28-ask-at-once.md.
 use strict;
 use warnings;
+use Encode qw(decode);
 use JSON::PP;
 use Digest::SHA qw(sha1_hex);
 
 my $json = JSON::PP->new->ascii->canonical;
 my ($word, @rest) = @ARGV;
-if (($word // '') eq 'review' && @rest && @rest <= 2) {
+if (($word // '') eq 'review' && @rest == 1) {
     print $json->encode({ commit => one('rev-parse', 'HEAD'), files => digests(base(@rest)) }), "\n";
     exit 0;
 }
@@ -27,19 +29,25 @@ die "Usage: gate.pl check INPUT PROOF -- ACTION...\n"
 my $input = decode_json(slurp($input_file));
 my $commit = one('rev-parse', 'HEAD');
 die "The input has no base\n" unless $input->{base};
-my $base = base(@$input{qw(base first_base)});
+my $base = base($input->{base});
 if (defined $ENV{KOBA_ACTION}) { utf8::decode($input->{action} = $ENV{KOBA_ACTION}) }
-my @conditions;
+# The files that control the checks or the agents. A change of them could make each other check
+# worthless, so a decision of an agent does not permit it.
+my $rule = qr{(?:\A|/)\.koba/|\A\.github/|(?:\A|/)\.?mise(?:\.[\w.]+)?\.toml\z|(?:\A|/)\.?mise(?:/|-tasks/)};
+my %planned = map { $_ => 1 } @{ $input->{planned} // [] };
+my (@conditions, $control, $permitted);
+control();
 criteria();
 checks();
 review();
 scope();
 data();
 
-# The yes of the owner is for one action and one commit. It never covers a changed file.
+# This yes of the owner is for one action and one commit. It never covers a changed file, and a control
+# file has its own yes.
 my $yes = $input->{owner_yes} // {};
 my $covered = ($yes->{action} // '') eq $input->{action} && ($yes->{commit} // '') eq $commit;
-my @missing = grep { !$_->{ok} && !($covered && $_->{name} ne 'clean') } @conditions;
+my @missing = grep { !$_->{ok} && !($covered && $_->{name} !~ /\A(?:clean|control)\z/) } @conditions;
 
 # The checks can take time, so look again directly before the action.
 push @missing, { name => 'clean', ok => JSON::PP::false, step => 8,
@@ -49,7 +57,8 @@ push @missing, { name => 'clean', ok => JSON::PP::false, step => 8,
 my %proof = (
     action => $input->{action}, commit => $commit, base => $base, at => time,
     conditions => \@conditions, missing => \@missing,
-    owner => $covered ? JSON::PP::true : JSON::PP::false,
+    files => digests($base), $control ? (control => $control) : (),
+    owner => $covered || $permitted ? JSON::PP::true : JSON::PP::false,
     result => @missing ? 'missing' : 'started',
 );
 save();
@@ -61,6 +70,35 @@ $proof{status} = $status == -1 ? 127 : $status & 127 ? 128 + ($status & 127) : $
 $proof{result} = $proof{status} ? 'failed' : 'done';
 save();
 exit($proof{status} ? 4 : 0);
+
+# Only the owner can permit a control file outside the plan, so this names no step. The yes is for exactly
+# these files with exactly these digests.
+sub control {
+    my $digests = digests($base);
+    my %outside = map { $_ => $digests->{$_} } grep { $_ =~ $rule && !$planned{$_} } keys %$digests;
+    my @files = sort keys %outside;
+    return ok('control', []) unless @files;
+    my $yes = $input->{owner_control} // {};
+    $permitted = keys %$yes == @files && !grep { ($yes->{$_} // '') ne $outside{$_} } @files;
+    return ok('control', [map { "$_: the yes of the owner" } @files]) if $permitted;
+    $control = { files => \%outside, difference(@files) };
+    return ask('control', 'control_file', 'A control file is not in the plan: ' . join(', ', @files));
+}
+
+# What the owner reads: at most 400 lines and 40,000 bytes. `--text` also shows a file that an attribute
+# of the repository hides.
+sub difference {
+    my @lines = git('diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--text',
+        "$base...$commit", '--', map { ":(literal)$_" } @_);
+    my $cut = @lines > 400;
+    my $text = join "\n", $cut ? @lines[0 .. 399] : @lines;
+    if (length $text > 40_000) {
+        $cut = 1;
+        $text = substr $text, 0, 40_000;
+        $text =~ s/\n[^\n]*\z//;
+    }
+    return (diff => decode('UTF-8', $text), cut => $cut ? JSON::PP::true : JSON::PP::false);
+}
 
 # Each criterion has a test in this commit with its identifier, a task of the repository that passes
 # now, or a result of the owner.
@@ -126,21 +164,25 @@ sub review {
     my @open = map { $_->{text} } grep { $_->{open} } @{ $review->{findings} // [] };
     return missing('review', 11, 'An open finding: ' . join('; ', @open)) if @open;
 
-    # Only the version files of a release can differ from what the reviewer read.
+    # Only the version files of a release can differ from what the reviewer read. A file that is not
+    # in the change any more is good when an earlier action pushed what the reviewer read.
     my %version = map { $_ => 1 } @{ $input->{version_files} // [] };
     my ($now, $then) = (digests($base), $review->{files} // {});
     my %all = (%$now, %$then);
-    my @changed = grep { !$version{$_} && ($now->{$_} // '') ne ($then->{$_} // '') } sort keys %all;
+    my $pushed = $input->{pushed} // [];
+    my @changed = grep {
+        my $file = $_;
+        !$version{$file} && ($now->{$file} // '') ne ($then->{$file} // '')
+            && ($now->{$file} || !grep { ($_->{$file} // '') eq $then->{$file} } @$pushed)
+    } sort keys %all;
     return missing('review', 10, 'Changed after the review: ' . join(', ', @changed)) if @changed;
     return ok('review', [$review->{commit} // $commit]);
 }
 
 sub scope {
-    my %planned = map { $_ => 1 } @{ $input->{planned} // [] };
     my %decided = map { $_ => 1 } @{ $input->{decided} // [] }, @{ $input->{version_files} // [] };
-    # A change of the instructions or of the checks could make each other check worthless.
-    my $rule = qr{(?:\A|/)\.koba/|\A\.github/|(?:\A|/)\.?mise(?:\.[\w.]+)?\.toml\z|(?:\A|/)\.?mise(?:/|-tasks/)};
-    my @outside = grep { !$planned{$_} && ($_ =~ $rule || !$decided{$_}) } sort keys %{ digests($base) };
+    # `control` has the control files.
+    my @outside = grep { !$planned{$_} && !$decided{$_} && $_ !~ $rule } sort keys %{ digests($base) };
     return missing('scope', 11, 'Not in the plan: ' . join(', ', @outside)) if @outside;
 
     my $ticket = ref $input->{ticket} ? $input->{ticket}{number} : $input->{ticket};
@@ -155,6 +197,9 @@ sub scope {
 }
 
 sub data {
+    # The change is on the main branch, so the difference does not show it any more.
+    return ask('data', 'destroys_data', 'An earlier push of this ticket removed data without a way back')
+        if $input->{data_before};
     my $data = ($input->{review} // {})->{data} // {};
     my $back = ($data->{way_back} // '') =~ /\S/;
     return ok('data', [$data->{way_back}]) if $back;
@@ -201,8 +246,7 @@ sub digests {
 }
 
 sub base {
-    my ($ref, $first) = @_;
-    return $first if $first && ((git('merge-base', $first, 'HEAD'))[0] // '') eq $first;
+    my ($ref) = @_;
     return one('merge-base', $ref, 'HEAD');
 }
 

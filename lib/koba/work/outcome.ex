@@ -143,7 +143,7 @@ defmodule Koba.Work.Outcome do
     # The commit of the proof is the one that the check saw. A merge can have another one.
     proof =
       result
-      |> Map.take(~w(status output programs commit clean))
+      |> Map.take(~w(status output programs commit clean gone))
       |> Map.merge(Map.delete(gate, "status"))
 
     changes = %{message: summary, proof: proof}

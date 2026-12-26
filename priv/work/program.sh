@@ -1,19 +1,18 @@
 # Runs the programs of one step in the worktree of a ticket, on the computer that has it. Koba puts
 # the text of the other files into it.
 #
-#   sh -c "$(cat program.sh)" koba ID CLONE FOLDER BRANCH DEFAULT_BRANCH ATTEMPT STEP PORT FIRST_BASE \
-#     INPUT PART PROGRAM [PART PROGRAM ...]
+#   sh -c "$(cat program.sh)" koba ID CLONE FOLDER BRANCH DEFAULT_BRANCH ATTEMPT STEP PORT INPUT \
+#     PART PROGRAM [PART PROGRAM ...]
 #
 # INPUT is the JSON text for program.pl.
 set -eu
-id=$1 clone=$2 folder=$3 branch=$4 default=$5 attempt=$6 step=$7 port=$8 first=$9
+id=$1 clone=$2 folder=$3 branch=$4 default=$5 attempt=$6 step=$7 port=$8 input=$9
 shift 9
 
 umask 077
 run=$HOME/.koba/runs/$id/$attempt how=start
 mkdir -p "$run"
-printf '%s' "$1" > "$run/input.json"
-shift
+printf '%s' "$input" > "$run/input.json"
 cat > "$run/event.pl" <<'KOBA_EVENT'
 @EVENT@
 KOBA_EVENT
@@ -35,7 +34,7 @@ fail() { perl "$run/event.pl" failed "$1"; echo "$1" >&2; exit 1; }
 
 # With the same digests as in the review, a new commit needs no new review.
 case $step in 9 | 10)
-  if perl "$run/gate.pl" review "refs/remotes/origin/${default:-HEAD}" "$first" > "$run/review.json"; then
+  if perl "$run/gate.pl" review "refs/remotes/origin/${default:-HEAD}" > "$run/review.json"; then
     perl "$run/event.pl" review "$run/review.json"
   fi ;;
 esac

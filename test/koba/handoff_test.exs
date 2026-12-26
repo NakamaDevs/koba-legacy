@@ -1,6 +1,8 @@
 defmodule Koba.HandoffTest do
   use ExUnit.Case, async: true
 
+  import Koba.GitFixture, only: [git!: 2]
+
   alias Koba.Work.{Handoff, Schema}
 
   @base %{"result" => "done", "summary" => "The export works."}
@@ -122,6 +124,59 @@ defmodule Koba.HandoffTest do
       {:error, errors} = Handoff.check(data, step)
       errors
     end
+  end
+
+  test "K28-AC14 a question that names a commit of the branch needs the field", %{folder: folder} do
+    work = Path.join(folder, "work")
+    File.mkdir_p!(work)
+    File.write!(Path.join(folder, "worktree"), work <> "\n")
+    git!(work, ~w(init -q -b main))
+
+    commit = fn text ->
+      identity = ~w(-c user.name=Synthetic -c user.email=synthetic@example.test)
+      git!(work, identity ++ ~w(-c commit.gpgsign=false commit -q --allow-empty -m) ++ [text])
+      git!(work, ~w(rev-parse HEAD))
+    end
+
+    old = commit.("on main")
+    git!(work, ~w(update-ref refs/remotes/origin/main HEAD))
+    gone = commit.("gone")
+    git!(work, ~w(reset -q --hard HEAD^))
+    mine = commit.("mine")
+
+    ask = fn sentence, more ->
+      question = Map.merge(%{"reason" => "product_choice", "needed_step" => 12}, more)
+      question = Map.put(question, "question", sentence)
+      hook(folder, data(%{"question" => question, "change" => %{}}), 11)
+    end
+
+    short = String.slice(mine, 0, 7)
+    missing = "questions[0].commit is missing. The question names the commit #{mine}"
+    assert ask.("May the message of #{short} change?", %{}) == [missing]
+    assert ask.("May the message of #{String.upcase(mine)} change?", %{}) == [missing]
+    assert ask.("May the message of #{short} change?", %{"commit" => mine}) == []
+
+    # Other words and older commits need nothing.
+    for text <- ["defaced", "1234567", String.slice(old, 0, 9)],
+        do: assert(ask.("Is #{text} good?", %{}) == [])
+
+    for commit <- [gone, String.duplicate("b", 40)],
+        do:
+          assert(
+            ask.("Is it good?", %{"commit" => commit}) ==
+              ["questions[0].commit is not on the branch"]
+          )
+
+    {:ok, handoff} =
+      Handoff.check(
+        data(%{
+          "question" => %{"reason" => "product_choice", "needed_step" => 12, "commit" => mine},
+          "change" => %{}
+        }),
+        11
+      )
+
+    assert [%{"commit" => ^mine}] = handoff["questions"]
   end
 
   test "Koba keeps only the parts that it knows" do

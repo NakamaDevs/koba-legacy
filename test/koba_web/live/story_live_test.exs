@@ -215,6 +215,7 @@ defmodule KobaWeb.StoryLiveTest do
   test "K23-AC32 the proof, the tries, and a step that waits for another person", %{conn: conn} do
     conditions = [
       %{"name" => "criteria", "ok" => true},
+      %{"name" => "control", "ok" => false, "text" => "Not in the plan"},
       %{"name" => "review", "ok" => false, "text" => "An open finding: slow"}
     ]
 

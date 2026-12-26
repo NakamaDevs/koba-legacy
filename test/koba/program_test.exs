@@ -114,6 +114,18 @@ defmodule Koba.ProgramTest do
       refute File.exists?(Path.join(context.root, "shipped"))
     end
 
+    test "K28-AC4 the difference of a control file has no key", context do
+      key = "ghp_" <> String.duplicate("a", 30)
+      commit(context.work, "mise.toml", "# \0 ñ \xff\ntoken = \"#{key}\"\n")
+      result = act(context, 12, "true", "true")
+      assert %{"control" => control, "missing" => [%{"name" => "control"}]} = result["proof"]
+      assert control["diff"] =~ "[removed]"
+      assert control["diff"] =~ " ñ "
+      refute control["diff"] =~ key
+      refute control["diff"] =~ "\0"
+      assert summary(result) =~ "A control file is not in the plan: mise.toml"
+    end
+
     test "the status of an action is the status of its step", context do
       assert %{"status" => 12} = act(context, 12, "exit 12", "exit 12")
     end

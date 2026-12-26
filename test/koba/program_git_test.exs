@@ -102,6 +102,18 @@ defmodule Koba.ProgramGitTest do
       assert head(context) == head
     end
 
+    test "K28-AC12 K28-AC13 says which commit of a question is gone", context do
+      commit(context.work, "b.txt", "old\n")
+      old = head(context)
+      git!(context.work, ~w(commit -q --amend -m Other))
+      ask = [old, head(context), String.duplicate("b", 40), "--help"]
+      result = run(context, "koba:commit", %{step: 8, question_commits: ask})
+      assert result["gone"] == [old]
+      result = run(context, "koba:checks", %{step: 9, question_commits: [head(context)]})
+      assert result["gone"] == []
+      refute Map.has_key?(run(context, "true", %{step: 9}), "gone")
+    end
+
     test "says that nothing changed", context do
       result = run(context, "koba:commit", %{step: 8})
       assert %{"status" => 0, "handoff" => %{"result" => "nothing_to_do"}} = result

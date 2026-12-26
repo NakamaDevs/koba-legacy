@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Koba asks at once when a ticket changes a file that controls the checks or the agents, and the plan does
+  not name it. The question shows the change and the reason of the agent. One yes is enough while the change
+  stays the same, also on a new base.
+- Koba asks after the second refusal when the round before it changed no file, and not after the third one.
+- A question about a commit closes by itself when a later step replaced this commit.
+- After a push in the middle of a ticket, the next review and the next push start from the new main branch.
+  A release and a deployment still ask again when an earlier push removed data without a way back.
+- The agent now knows that a release commit names only its own ticket, also when the changelog has lines of
+  other tickets.
+
 ## [0.22.0] - 2026-12-26
 
 ### Added

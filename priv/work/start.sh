@@ -2,14 +2,13 @@
 # event.pl, claude.pl, and worktree.sh into it, and for step 10 also gate.pl.
 #
 #   sh -c "$(cat start.sh)" koba ID CLONE FOLDER BRANCH PLACE START|RESUME MAY_PUSH NAME PROMPT PORT \
-#     DEFAULT_BRANCH [ATTEMPT STEP PROGRAMS FIRST_BASE SCHEMA]
+#     DEFAULT_BRANCH [ATTEMPT STEP PROGRAMS SCHEMA]
 #
-# A run with steps gives the last five. ATTEMPT is also the ID of the conversation. PROGRAMS has one
-# line for each program that only Koba starts. FIRST_BASE is where the branch started before a push.
-# SCHEMA is the form of the result.
+# A run with steps gives the last four. ATTEMPT is also the ID of the conversation. PROGRAMS has one
+# line for each program that only Koba starts. SCHEMA is the form of the result.
 set -eu
 id=$1 clone=$2 folder=$3 branch=$4 place=$5 how=$6 may_push=$7 name=$8 prompt=$9 port=${10}
-default=${11} attempt=${12:-} step=${13:-} programs=${14:-} first=${15:-}
+default=${11} attempt=${12:-} step=${13:-} programs=${14:-} schema=${15:-}
 
 umask 077
 all=$HOME/.koba/runs/$id
@@ -24,7 +23,7 @@ if [ -n "$attempt" ]; then
   echo "$step" > "$run/step-number"
   # This file also tells event.pl that only Koba pushes, releases, and deploys.
   printf '%s\n' "$programs" > "$run/refused"
-  printf '%s\n' "${16}" > "$run/schema.json"
+  printf '%s\n' "$schema" > "$run/schema.json"
   cat > "$run/claude.pl" <<'KOBA_CLAUDE'
 @CLAUDE@
 KOBA_CLAUDE
@@ -48,7 +47,7 @@ if [ "$step" = 10 ] && [ "$how" = start ]; then
 @GATE@
 KOBA_GATE
   # What the reviewer reads. The check before an action compares it with what is there then.
-  if perl "$run/gate.pl" review "refs/remotes/origin/${default:-HEAD}" "$first" > "$run/review.json"; then
+  if perl "$run/gate.pl" review "refs/remotes/origin/${default:-HEAD}" > "$run/review.json"; then
     perl "$run/event.pl" review "$run/review.json"
   fi
 fi

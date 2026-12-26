@@ -18,5 +18,9 @@
   {"name": "good question", "step": 3, "question": {"reason": "product_choice", "needed_step": 7}, "change": {}, "errors": []},
   {"name": "small reason", "step": 3, "question": {"reason": "I am not sure", "needed_step": 7}, "change": {}, "errors": ["questions[0].reason is not one of release_without_evidence, destroys_data, cost_or_public, product_choice. Decide by yourself."]},
   {"name": "no step", "step": 3, "question": {"reason": "destroys_data"}, "change": {}, "errors": ["questions[0].needed_step is not a number from 1 to 20"]},
-  {"name": "no recommendation", "step": 3, "question": {"reason": "destroys_data", "needed_step": 7, "recommended": null}, "change": {}, "errors": ["questions[0].recommended is missing"]}
+  {"name": "no recommendation", "step": 3, "question": {"reason": "destroys_data", "needed_step": 7, "recommended": null}, "change": {}, "errors": ["questions[0].recommended is missing"]},
+  {"name": "question with a commit", "step": 11, "question": {"reason": "product_choice", "needed_step": 12, "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, "change": {}, "errors": []},
+  {"name": "question without a commit", "step": 11, "question": {"reason": "product_choice", "needed_step": 12, "commit": null}, "change": {}, "errors": []},
+  {"name": "short commit", "step": 11, "question": {"reason": "product_choice", "needed_step": 12, "commit": "8e0cb04"}, "change": {}, "errors": ["questions[0].commit is not the full SHA of a commit"]},
+  {"name": "commit that is a number", "step": 11, "question": {"reason": "product_choice", "needed_step": 12, "commit": 7}, "change": {}, "errors": ["questions[0].commit is not a text"]}
 ]

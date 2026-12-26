@@ -6,6 +6,9 @@ defmodule Koba.Work.Questions do
   alias Koba.Repo
   alias Koba.Work.{Question, Run}
 
+  # The check before an action looks at these again. It cannot check a cost, and lost data has no way back.
+  @replaceable ~w(release_without_evidence product_choice)
+
   @doc "Saves what `Koba.Work.Events.changes/2` found, in its order."
   def record(run, found) do
     Enum.each(found, fn
@@ -177,6 +180,22 @@ defmodule Koba.Work.Questions do
     Repo.update_all(query,
       set: [state: "closed", closed_by: by, answer: text, selected: nil, closed_at: now()]
     )
+  end
+
+  @doc "These commits are not on the branch any more, so nobody needs an answer about them."
+  def close_gone(run, commits) do
+    from(q in open_of(run),
+      where: fragment("?->>'commit'", q.parts) in ^commits and q.reason in ^@replaceable
+    )
+    |> close("replaced", nil)
+  end
+
+  @doc "The commits of the open questions that can close by themselves."
+  def commits(run) do
+    for %{parts: %{"commit" => commit}, reason: reason} <- open(run),
+        reason in @replaceable,
+        uniq: true,
+        do: commit
   end
 
   def close_ticket(repository, number, by),

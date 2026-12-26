@@ -364,7 +364,7 @@ defmodule Koba.RunnerTest do
     assert Enum.count(steps(run), &match?({12, _, _}, &1)) == 2
   end
 
-  test "K23-AC10 a missing criterion goes back to step 7, and then Koba asks", context do
+  test "K23-AC10 K28-AC11 a missing criterion goes back to step 7, and then Koba asks", context do
     %{root: root, source: source} = context
     run = middle!(root, "headless")
     before = main(source)
@@ -379,7 +379,8 @@ defmodule Koba.RunnerTest do
     run = waits(run)
 
     assert read(root, "prompt.7") =~ "this is missing: No evidence for K1-AC1"
-    assert Enum.count(steps(run), &(&1 == {12, "program", "returned"})) == 3
+    # Step 7 changed nothing, so a third round would give the same.
+    assert Enum.count(steps(run), &(&1 == {12, "program", "returned"})) == 2
     assert main(source) == before
     assert [question] = Questions.open(run)
     assert Enum.map(question.parts["answers"], & &1["name"]) == ["Do it", "Try again", "Stop"]
@@ -390,6 +391,169 @@ defmodule Koba.RunnerTest do
     proof = (run |> Attempts.list() |> Attempts.valid())[12].proof
     assert proof["owner"] and proof["commit"] == main(source)
     refute proof["commit"] == before
+  end
+
+  # Step 7 also changes a file that controls the checks, and gives a decision for it.
+  defp control!(root, test) do
+    does!(root, 7, """
+    mkdir -p lib test; echo code > lib/link.ex; echo #{test} > test/link_test.exs
+    echo '[tasks]' > mise.toml
+    """)
+
+    handoff!(root, 7, %{
+      files: ["lib/link.ex", "test/link_test.exs", "mise.toml"],
+      evidence: [%{criterion: "K1-AC1", test: "test/link_test.exs"}],
+      decisions: [%{text: "Add a task", reason: "The owner permits it", evidence: ["mise.toml"]}]
+    })
+  end
+
+  test "K28-AC1 K28-AC8 K28-AC9 a control file outside the plan asks at once", context do
+    %{root: root, source: source} = context
+    run = middle!(root, "headless")
+    before = main(source)
+    control!(root, "K1-AC1")
+    run = run |> launch!() |> waits()
+
+    assert List.last(steps(run)) == {12, "program", "returned"}
+    assert Enum.count(steps(run), &(elem(&1, 0) == 9)) == 1
+    refute List.keymember?(steps(run), 11, 0)
+    assert main(source) == before
+    assert [%{reason: "koba:control", parts: parts}] = Questions.open(run)
+    assert Enum.map(parts["answers"], & &1["name"]) == ["Do it", "Take it out", "Stop"]
+    assert %{"files" => ["mise.toml"], "cut" => false, "diff" => diff} = parts["control"]
+    assert diff =~ "+[tasks]"
+    assert [%{"step" => 7, "text" => "Add a task"}] = parts["control"]["reasons"]
+    refute run.message =~ "[tasks]"
+
+    # The button for all recommendations does not permit the file.
+    does!(root, 11, "rm mise.toml")
+    handoff!(root, 11, %{files: ["mise.toml"]})
+    assert :ok = Work.accept(run)
+    run = ended(run)
+    assert read(root, "prompt.11") =~ "control files: `mise.toml`. Take it out"
+    assert Enum.count(steps(run), &(elem(&1, 0) == 11)) == 1
+    assert {12, "program", "done"} = List.last(steps(run))
+    refute git!(source, ~w(ls-tree --name-only main)) =~ "mise.toml"
+    assert [%{answer: "Take it out"}] = Questions.all(run)
+  end
+
+  test "K28-AC3 K28-AC5 one yes for a control file, also on a new base", context do
+    %{root: root, source: source} = context
+    run = middle!(root, "headless")
+    control!(root, "nothing")
+    run = run |> launch!() |> waits()
+    assert [%{reason: "koba:control"} = question] = Questions.open(run)
+    refute List.keymember?(Enum.drop(steps(run), 6), 7, 0)
+
+    # Another person changes the main branch, and step 7 makes the evidence that is missing too.
+    instructions!(root, %{"other.txt" => "other"})
+    control!(root, "K1-AC1")
+    assert :ok = Work.answer(question.id, "Do it")
+    run = ended(run)
+
+    assert Enum.drop(steps(run), 4) == [
+             {6, "program", "done"},
+             {7, "claude", "done"},
+             {8, "program", "done"},
+             {9, "program", "done"},
+             {10, "claude", "done"},
+             {12, "program", "returned"},
+             {12, "program", "returned"},
+             {7, "claude", "done"},
+             {8, "program", "done"},
+             {9, "program", "done"},
+             {10, "claude", "done"},
+             {12, "program", "base"},
+             {6, "program", "done"},
+             {9, "program", "done"},
+             {12, "program", "done"}
+           ]
+
+    assert length(Questions.all(run)) == 1
+    files = git!(source, ~w(ls-tree --name-only main))
+    assert files =~ "mise.toml" and files =~ "other.txt"
+  end
+
+  test "a stop at the question about a control file asks again", context do
+    run = middle!(context.root, "headless")
+    control!(context.root, "K1-AC1")
+    run = run |> launch!() |> waits()
+    [question] = Questions.open(run)
+    assert :ok = Work.answer(question.id, "Stop")
+    assert Work.get(run.id).state == "stopped"
+    assert :ok = Work.say(Work.get(run.id), nil, "Go on")
+    run = wait_for(run.id, &(&1.state == "waits" and Questions.open(&1) != []))
+    assert [%{reason: "koba:control"}] = Questions.open(run)
+    refute List.keymember?(steps(run), 11, 0)
+  end
+
+  test "K28-AC12 a question about a commit that is gone closes by itself", context do
+    %{root: root} = context
+    run = middle!(root, "headless")
+
+    question =
+      Map.merge(question(), %{
+        "reason" => "product_choice",
+        "needed_step" => 12,
+        "commit" => "COMMIT"
+      })
+
+    text = Jason.encode!(%{result: "done", summary: "Good.", questions: [question]})
+    File.write!(Path.join(root, "ask.11"), text)
+    finding = %{findings: [%{text: "A defect", open: true}]}
+    handoff!(root, 10, finding)
+
+    # The first round asks about the commit, and the second one replaces it.
+    does!(root, 11, """
+    if [ ! -e '#{root}/asked' ]; then
+      sed "s/COMMIT/$(git rev-parse HEAD)/" '#{root}/ask.11' > '#{root}/handoff.11'
+      git rev-parse HEAD > '#{root}/asked'
+    else
+      git commit -q --amend -m 'feat: better words' -m 'Refs #7'
+      echo '{"result":"done","summary":"Good."}' > '#{root}/handoff.11'
+      echo '{"result":"done","summary":"Good."}' > '#{root}/handoff.10'
+    fi
+    """)
+
+    run = run |> launch!() |> ended()
+    asked = String.trim(read(root, "asked"))
+    assert [%{state: "closed", closed_by: "replaced", answer: nil} = closed] = Questions.all(run)
+    assert closed.parts["commit"] == asked
+    assert Enum.filter(steps(run), &(elem(&1, 0) == 12)) == [{12, "program", "done"}]
+    assert Enum.count(steps(run), &(elem(&1, 0) == 11)) == 2
+    # Steps 8 and 9 look, and in the second round the commit was still on the branch.
+    looks =
+      for %{step: step, proof: proof} when step in [8, 9] <- Attempts.list(run), do: proof["gone"]
+
+    assert looks == [[], [], [], [], [asked], []]
+  end
+
+  test "K28-AC15 the second part after a push uses the new base", context do
+    %{root: root} = context
+    run = middle!(root, "headless") |> launch!() |> ended()
+    count = length(steps(run))
+    # The files of this folder are not the ones of the push.
+    git!(context.source, ~w(reset -q --hard))
+    instructions!(root, %{"other.txt" => "other", "mise.toml" => "[tasks]"})
+    does!(root, 7, "echo second > lib/link.ex")
+    assert :ok = Work.say(run, "7", "The second part")
+    run = ended(run)
+    second = Enum.drop(steps(run), count)
+
+    assert Enum.map(second, &{elem(&1, 0), elem(&1, 2)}) == [
+             {7, "done"},
+             {8, "done"},
+             {9, "done"},
+             {10, "done"},
+             {12, "base"},
+             {6, "done"},
+             {9, "done"},
+             {12, "done"}
+           ]
+
+    assert Questions.all(run) == []
+    proof = List.last(Attempts.list(run)).proof
+    assert Map.keys(proof["files"]) == ["lib/link.ex"]
   end
 
   test "K23-AC12 K23-AC21 three reviews with findings, and then Koba asks", context do

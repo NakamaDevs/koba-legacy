@@ -109,6 +109,50 @@ defmodule KobaWeb.QuestionsLiveTest do
     refute has_element?(view, "[role=alert] button[phx-click=work-answer]")
   end
 
+  defp control!(run, changes) do
+    [question] = Work.Questions.open(run)
+
+    control =
+      Map.merge(
+        %{
+          "files" => ["mise.toml"],
+          "commit" => String.duplicate("a", 40),
+          "diff" => "@@ -1 +1 @@\n-old\n+<b>new</b>",
+          "cut" => false,
+          "reasons" => []
+        },
+        changes
+      )
+
+    question
+    |> Ecto.Changeset.change(parts: Map.put(question.parts, "control", control))
+    |> Koba.Repo.update!()
+  end
+
+  test "K28-AC4 the question about a control file shows its change and the reason", %{
+    conn: conn,
+    root: root
+  } do
+    question = control!(asked(root), %{})
+    {:ok, view, _} = live(conn, @page)
+    id = "#question-#{question.id}-control"
+    assert has_element?(view, "#{id} [role=region][tabindex='0'] [data-diff]", "+<b>new</b>")
+    assert has_element?(view, "#{id} h5", "mise.toml")
+    assert has_element?(view, "#{id} [data-reasons]", "The agent gave no reason.")
+    refute has_element?(view, "#{id} [data-cut]")
+    # It is not behind a click.
+    refute has_element?(view, "details #{id}")
+
+    reason = %{"step" => 7, "text" => "Add a task", "reason" => "It is fast"}
+    parts = Map.update!(question.parts, "control", &%{&1 | "cut" => true, "reasons" => [reason]})
+    Koba.Repo.update!(Ecto.Changeset.change(question, parts: parts))
+    {:ok, view, _} = live(conn, @page)
+    assert has_element?(view, "#{id} [data-reasons] li", "Step 7: Add a task")
+    assert has_element?(view, "#{id} [data-reasons] li", "It is fast")
+    refute has_element?(view, "#{id} [data-reasons]", "gave no reason")
+    assert has_element?(view, "#{id} [data-cut]", String.duplicate("a", 40))
+  end
+
   test "K21-AC6 one click, and a line with the answer", %{conn: conn, root: root} do
     run = asked(root)
     {:ok, view, _} = live(conn, @page)

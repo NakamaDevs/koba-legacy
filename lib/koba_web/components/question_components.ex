@@ -126,6 +126,8 @@ defmodule KobaWeb.QuestionComponents do
         </p>
       </div>
 
+      <.control :if={@parts["control"]} id={@id <> "-control"} control={@parts["control"]} />
+
       <ul class="space-y-3" aria-label="Answers">
         <.answer
           :for={{answer, index} <- @answers}
@@ -196,6 +198,56 @@ defmodule KobaWeb.QuestionComponents do
     </section>
     """
   end
+
+  attr :id, :string, required: true
+  attr :control, :map, required: true
+
+  # What the owner must read before the yes for a control file, so it is not behind a click. See
+  # `docs/specs/k28-ask-at-once.md`.
+  defp control(assigns) do
+    ~H"""
+    <div id={@id} class="space-y-3 text-sm">
+      <div data-reasons class="space-y-1 wrap-anywhere">
+        <h5 class="font-medium">The reason of the agent</h5>
+        <p :if={@control["reasons"] == []}>The agent gave no reason.</p>
+        <ul :if={@control["reasons"] != []} class="list-disc space-y-1 pl-5">
+          <li :for={reason <- @control["reasons"]}>
+            Step {reason["step"]}: {reason["text"]}
+            <span class="text-muted-foreground">Reason: {reason["reason"]}</span>
+          </li>
+        </ul>
+      </div>
+      <div class="space-y-1">
+        <h5 id={@id <> "-title"} class="font-medium wrap-anywhere">
+          The change of <code>{Enum.join(@control["files"], ", ")}</code>
+          at commit <code>{String.slice(@control["commit"], 0, 10)}</code>
+        </h5>
+        <div
+          role="region"
+          tabindex="0"
+          aria-labelledby={@id <> "-title"}
+          class="max-h-96 overflow-auto rounded-md border bg-muted/40 py-2"
+        >
+          <pre
+            data-diff
+            class="w-max min-w-full font-mono text-xs leading-5"
+          ><span :for={line <- String.split(@control["diff"], "\n")} class={["block min-h-5 px-3", diff_line(line)]}>{line}</span></pre>
+        </div>
+        <p :if={@control["cut"]} data-cut role="note" class="font-medium wrap-anywhere">
+          A part of this difference is missing, because it is too long. Before you say yes, look at
+          these files at commit <code>{@control["commit"]}</code> in the worktree.
+        </p>
+      </div>
+    </div>
+    """
+  end
+
+  # The line also starts with its sign, so the color is not the only mark.
+  defp diff_line("+" <> _),
+    do: "bg-emerald-100 text-emerald-950 dark:bg-emerald-950 dark:text-emerald-200"
+
+  defp diff_line("-" <> _), do: "bg-red-100 text-red-950 dark:bg-red-950 dark:text-red-200"
+  defp diff_line(_line), do: "text-muted-foreground"
 
   attr :id, :string, required: true
   attr :answer, :map, required: true

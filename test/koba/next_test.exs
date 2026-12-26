@@ -9,6 +9,7 @@ defmodule Koba.NextTest do
       {step, state, kind, proof} =
         case item do
           {step, "returned", missing} -> {step, "returned", "program", %{"missing" => [missing]}}
+          {step, "returned", missing, files} -> returned(step, missing, files)
           {step, state, kind} -> {step, state, kind, nil}
           {step, state} -> {step, state, "claude", nil}
         end
@@ -16,6 +17,9 @@ defmodule Koba.NextTest do
       %Attempt{position: position, step: step, state: state, kind: kind, proof: proof}
     end
   end
+
+  defp returned(step, missing, files),
+    do: {step, "returned", "program", %{"missing" => [missing], "files" => files}}
 
   defp next(list, options \\ []), do: list |> attempts() |> Next.after_last(options)
   defp done(steps), do: Enum.map(steps, &{&1, "done"})
@@ -107,6 +111,31 @@ defmodule Koba.NextTest do
     assert {:ask, :evidence, 12, "No evidence for K1-AC2"} = next(round ++ round ++ back)
     # Another reason has its own count.
     assert next(round ++ round ++ [{12, "returned", commit}]) == {:start, 9}
+  end
+
+  test "K28-AC1 Koba asks at once about a control file" do
+    control = %{"name" => "control", "text" => "A control file is not in the plan: mise.toml"}
+    assert next([{12, "returned", control}]) == {:ask, :control, 12, control["text"]}
+  end
+
+  test "K28-AC11 a round without a change asks at the second refusal" do
+    scope = %{"name" => "scope", "step" => 11, "text" => "Not in the plan: a"}
+    back = fn missing, files -> [{12, "returned", missing, files}] end
+    round = back.(scope, %{"a" => "1"}) ++ done([11, 8, 9, 10])
+    assert next(round) == {:start, 12}
+    assert next(back.(scope, %{"a" => "1"})) == {:start, 11}
+
+    assert {:ask, :evidence, 12, "Not in the plan: a"} =
+             next(round ++ back.(scope, %{"a" => "1"}))
+
+    # Another digest, another text, or a proof of an older Koba is not the same.
+    assert next(round ++ back.(scope, %{"a" => "2"})) == {:start, 11}
+    other = %{scope | "text" => "Not in the plan: b"}
+    assert next(round ++ back.(other, %{"a" => "1"})) == {:start, 11}
+    old = [{12, "returned", scope}]
+    assert next(old ++ done([11]) ++ old) == {:start, 11}
+    # The owner said "go on", so the count starts again.
+    assert next(round ++ back.(scope, %{"a" => "1"}), from: 1) == {:start, 11}
   end
 
   test "K23-AC19 only the owner can say yes to a change that destroys data" do

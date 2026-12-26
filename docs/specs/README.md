@@ -32,11 +32,12 @@ earlier one then names it.
 | [K25](k25-plan-page.md) | A Plan page in the top menu | [#36](https://github.com/NakamaDevs/koba/issues/36) | `v0.20.0` |
 | [K26](k26-sessions.md) | Agent sessions from local Entire checkpoints | [#37](https://github.com/NakamaDevs/koba/issues/37) | `v0.21.0` |
 | [K27](k27-icon-names.md) | Show the missing warning icons | [#42](https://github.com/NakamaDevs/koba/issues/42) | `v0.22.0` |
+| [K28](k28-ask-at-once.md) | Ask at once when only the owner can permit a change | [#44](https://github.com/NakamaDevs/koba/issues/44) | `v0.22.1` |
 
 ## Not written yet
 
 These issues have the status `Needs spec` on the [board](../project-board.md). The next free
-number is K28.
+number is K29.
 
 | Issue | What the spec must decide |
 |---|---|

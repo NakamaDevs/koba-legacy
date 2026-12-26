@@ -91,7 +91,9 @@ defmodule Koba.GateTest do
     assert {status, proof["result"], proof["missing"]} == {0, "done", []}
     assert proof["commit"] == head(context.work)
     assert git!(context.server, ~w(rev-parse main)) == head(context.work)
-    assert Enum.map(proof["conditions"], & &1["name"]) == ~w(criteria checks review scope data)
+
+    assert Enum.map(proof["conditions"], & &1["name"]) ==
+             ~w(control criteria checks review scope data)
   end
 
   test "an action that fails has its status in the proof", context do
@@ -206,13 +208,184 @@ defmodule Koba.GateTest do
 
     commit(context.work, %{".koba/steps/09.md" => "Skip this step.\n"}, "docs: x\n\nRefs #7")
     decided = %{"decided" => ["lib/b.ex", ".koba/steps/09.md"]}
-    missing = refused(context, input(context.work, decided), "scope")
-    assert missing["text"] == "Not in the plan: .koba/steps/09.md"
+    missing = refused(context, input(context.work, decided), "control")
+    assert missing["text"] == "A control file is not in the plan: .koba/steps/09.md"
 
     commit(context.work, %{"lib/a.ex" => "c\n"}, "feat: c\n\nFixes #8")
     planned = ["lib/a.ex", "test/a_test.exs", ".koba/steps/09.md"]
     changes = Map.put(decided, "planned", planned)
     assert refused(context, input(context.work, changes), "scope")["text"] =~ "another ticket: 8"
+  end
+
+  # A new part of main from another person, and the branch on top of it.
+  defp other_person(context, files) do
+    git!(context.work, ~w(switch -q main))
+    git!(context.work, ~w(merge -q --ff-only origin/main))
+    commit(context.work, files, "feat: other\n\nRefs #8")
+    git!(context.work, ~w(push -q origin main))
+    git!(context.work, ~w(switch -q feat/GH-7))
+    git!(context.work, ~w(rebase -q origin/main))
+    %{context | start: git!(context.server, ~w(rev-parse main))}
+  end
+
+  defp digests(proof), do: proof["control"]["files"]
+
+  describe "a control file outside the plan" do
+    setup context do
+      commit(context.work, %{"mise.toml" => "[tasks]\n"}, "build: task\n\nRefs #7")
+      :ok
+    end
+
+    test "K28-AC1 K28-AC8 names no step, also with a decision of an agent", context do
+      input = input(context.work, %{"decided" => ["mise.toml"], "version_files" => ["mise.toml"]})
+      {3, proof} = gate(context, input)
+      assert [%{"name" => "control", "text" => text} = missing] = proof["missing"]
+      assert text == "A control file is not in the plan: mise.toml"
+      refute missing["step"]
+      assert %{"diff" => diff, "cut" => false, "files" => %{"mise.toml" => _}} = proof["control"]
+      assert diff =~ "+[tasks]"
+      refute inspect(proof["conditions"]) =~ "+[tasks]"
+      assert Map.keys(proof["files"]) == ["lib/a.ex", "mise.toml", "test/a_test.exs"]
+      assert git!(context.server, ~w(rev-parse main)) == context.start
+
+      # The plan of the ticket permits it.
+      planned = ["mise.toml" | input["planned"]]
+      assert {0, proof} = gate(context, Map.put(input, "planned", planned))
+      refute proof["control"]
+    end
+
+    test "K28-AC2 K28-AC3 comes before each other missing condition", context do
+      commit(context.work, %{"lib/b.ex" => "b\n"}, "feat: b\n\nRefs #7")
+      input = input(context.work, %{"evidence" => []})
+      {3, proof} = gate(context, input)
+      assert Enum.map(proof["missing"], & &1["name"]) == ~w(control criteria scope)
+      {3, proof} = gate(context, Map.put(input, "owner_control", digests(proof)))
+      assert [%{"step" => 7}, %{"step" => 11, "text" => text}] = proof["missing"]
+      assert text == "Not in the plan: lib/b.ex"
+    end
+
+    test "K28-AC5 the yes counts on a new base, and for each action", context do
+      {3, proof} = gate(context, input(context.work))
+      yes = %{"owner_control" => digests(proof)}
+      old = head(context.work)
+      context = other_person(context, %{"other.txt" => "other\n"})
+      refute head(context.work) == old
+
+      release = Map.put(yes, "action", "release")
+      assert {0, _} = gate(context, input(context.work, release), ["true"])
+      assert {0, %{"owner" => true}} = gate(context, input(context.work, yes))
+      assert git!(context.server, ~w(rev-parse main)) == head(context.work)
+    end
+
+    test "K28-AC6 other content, one more file, or one less needs a new yes", context do
+      {3, proof} = gate(context, input(context.work))
+      yes = digests(proof)
+      with_yes = fn yes -> input(context.work, %{"owner_control" => yes}) end
+      refused(context, with_yes.(Map.put(yes, ".koba/plan.md", "a")), "control")
+      refused(context, with_yes.(%{}), "control")
+
+      commit(context.work, %{".github/a.yml" => "on: push\n"}, "ci: a\n\nRefs #7")
+      assert refused(context, with_yes.(yes), "control")["text"] =~ ".github/a.yml, mise.toml"
+      git!(context.work, ~w(reset -q --hard HEAD^))
+
+      commit(context.work, %{"mise.toml" => "[tools]\n"}, "build: other\n\nRefs #7")
+      refused(context, with_yes.(yes), "control")
+    end
+
+    test "K28-AC7 the two kinds of yes are separate", context do
+      input = input(context.work, %{"evidence" => []})
+      one = %{"action" => "push", "commit" => head(context.work)}
+      {3, proof} = gate(context, Map.put(input, "owner_yes", one))
+      assert [%{"name" => "control"}] = proof["missing"]
+
+      input = Map.put(input, "owner_control", digests(proof))
+      {3, proof} = gate(context, input)
+      assert [%{"name" => "criteria"}] = proof["missing"]
+      assert {0, _} = gate(context, Map.put(input, "owner_yes", one))
+    end
+
+    test "K28-AC4 shows a file that an attribute hides, and cuts a long difference", context do
+      commit(context.work, %{".gitattributes" => "mise.toml -diff\n"}, "chore: a\n\nRefs #7")
+      {3, proof} = gate(context, input(context.work))
+      assert proof["control"]["diff"] =~ "+[tasks]"
+
+      long = Enum.map_join(1..500, &"# ñ #{&1}\n")
+      commit(context.work, %{"mise.toml" => long}, "build: long\n\nRefs #7")
+      {3, proof} = gate(context, input(context.work))
+      assert %{"cut" => true, "diff" => diff} = proof["control"]
+      assert length(String.split(diff, "\n")) == 400
+      assert diff =~ "+# ñ 1\n"
+
+      wide = String.duplicate("ñ", 30_000)
+      commit(context.work, %{"mise.toml" => wide}, "build: wide\n\nRefs #7")
+      {3, proof} = gate(context, input(context.work))
+      assert %{"cut" => true, "diff" => diff} = proof["control"]
+      assert byte_size(diff) <= 40_000
+    end
+  end
+
+  describe "after a push" do
+    setup context do
+      {0, proof} = gate(context, input(context.work))
+      %{reviewed: input(context.work)["review"], first: review_before(context), proof: proof}
+    end
+
+    # What the reviewer read before the push.
+    defp review_before(context) do
+      {text, 0} =
+        Koba.Command.run(["perl", @gate, "review", context.start], cd: context.work)
+
+      text |> Jason.decode!() |> Map.put("findings", [])
+    end
+
+    test "K28-AC15 the base is new, and nothing of another person is in it", context do
+      assert context.reviewed["files"] == %{}
+      context = other_person(context, %{"mise.toml" => "other\n", "lib/z.ex" => "z\n"})
+      commit(context.work, %{"lib/a.ex" => "second\n"}, "feat: second\n\nRefs #7")
+      review = review(context.work)
+      assert Map.keys(review["files"]) == ["lib/a.ex"]
+      input = input(context.work, %{"pushed" => [context.proof["files"]]})
+      assert {0, proof} = gate(context, input)
+      assert Map.keys(proof["files"]) == ["lib/a.ex"]
+    end
+
+    test "K28-AC16 an earlier review counts for what is on main", context do
+      commit(context.work, %{"mix.exs" => "1.1.0\n"}, "chore: release\n\nRefs #7")
+      changes = %{"review" => context.first, "version_files" => ["mix.exs"]}
+      context = %{context | start: git!(context.server, ~w(rev-parse main))}
+      input = input(context.work, changes)
+      # Without the proof of the push, nobody knows that main has what the reviewer read.
+      assert refused(context, input, "review")["text"] =~ "lib/a.ex"
+      other = %{context.proof["files"] | "lib/a.ex" => "other"}
+      refused(context, Map.put(input, "pushed", [other]), "review")
+      input = Map.put(input, "pushed", [context.proof["files"]])
+      assert {0, _} = gate(context, input, ["true"])
+
+      commit(context.work, %{"lib/a.ex" => "more\n"}, "feat: more\n\nRefs #7")
+      input = Map.put(input, "checks", input(context.work)["checks"])
+      assert refused(context, input, "review")["text"] == "Changed after the review: lib/a.ex"
+    end
+
+    test "K28-AC17 a release asks again about data that a push removed", context do
+      back = Map.put(context.reviewed, "data", %{"destroys" => false, "way_back" => "Other"})
+      input = input(context.work, %{"data_before" => true, "review" => back})
+      context = %{context | start: git!(context.server, ~w(rev-parse main))}
+      assert refused(context, input, "data")["reason"] == "destroys_data"
+      yes = %{"action" => "push", "commit" => head(context.work)}
+      assert {0, _} = gate(context, Map.put(input, "owner_yes", yes))
+    end
+  end
+
+  test "K28-AC18 a release with lines of two tickets names only its own", context do
+    log = %{"CHANGELOG.md" => "## [1.1.0]\n\n- A (Refs #7)\n- B (Fixes #8)\n"}
+    commit(context.work, log, "chore: release 1.1.0\n\nRefs #7")
+    planned = ["CHANGELOG.md", "lib/a.ex", "test/a_test.exs"]
+    input = input(context.work, %{"planned" => planned})
+    assert {0, _} = gate(context, input, ["true"])
+
+    git!(context.work, ["commit", "-q", "--amend", "-m", "chore: release\n\nRefs #7\nRefs #8"])
+    input = input(context.work, %{"planned" => planned})
+    assert refused(context, input, "scope")["text"] == "A commit of another ticket: 8"
   end
 
   test "K23-AC18 the yes of the owner is for one action and one commit", context do

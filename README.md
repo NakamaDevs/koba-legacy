@@ -189,6 +189,7 @@ mise run git-hooks:install   # run it before each push
 - [K25: a Plan page in the top menu](docs/specs/k25-plan-page.md)
 - [K26: agent sessions from local checkpoints](docs/specs/k26-sessions.md)
 - [K27: show the missing warning icons](docs/specs/k27-icon-names.md)
+- [K28: ask at once when only the owner can permit a change](docs/specs/k28-ask-at-once.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)
 - `lib/koba/tickets/rules.ex` holds the state rules. They do not use Jido.

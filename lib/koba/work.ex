@@ -347,7 +347,7 @@ defmodule Koba.Work do
 
       {:ok,
        command(run, how, prompt, start(gate)) ++
-         [attempt.id, to_string(attempt.step), programs, options[:first_base] || ""] ++
+         [attempt.id, to_string(attempt.step), programs] ++
          [Jason.encode!(Schema.of(attempt.step, attempt.kind))]}
     end
   end
@@ -363,7 +363,7 @@ defmodule Koba.Work do
   end
 
   @doc "The words that run the programs of a step. `programs` has the folder and the text of each one."
-  def program_command(run, attempt, default_branch, first_base, input, programs) do
+  def program_command(run, attempt, default_branch, input, programs) do
     script =
       @files["program.sh"]
       |> put("@EVENT@", @event)
@@ -374,7 +374,7 @@ defmodule Koba.Work do
 
     ["sh", "-c", script, "koba", run.id, run.clone, run.folder, run.branch, default_branch] ++
       [attempt.id, to_string(attempt.step), if(run.server, do: "", else: port())] ++
-      [first_base || "", Jason.encode!(input)] ++
+      [Jason.encode!(input)] ++
       Enum.flat_map(programs, fn {part, program} -> [part, program] end)
   end
 
@@ -516,6 +516,11 @@ defmodule Koba.Work do
             "handoff for the later steps, and they do not see this conversation. Koba names each " <>
             "wrong part, and then you correct it."
 
+  # The owner and the repository can replace the text of a step, and this stays.
+  @control "A decision does not permit a change of a control file that is not in the plan. Control files " <>
+             "are the files in `.koba/` and `.github/`, and the files of `mise`. Only the owner can " <>
+             "permit such a change, and Koba asks for it."
+
   # The program of step 8 makes the commit, so these steps leave their changes in the worktree.
   @commits [6, 8, 16]
 
@@ -535,6 +540,8 @@ defmodule Koba.Work do
          "What you do in this step:\n\n#{work}",
          earlier(number, Evidence.handoffs(run, attempts)),
          again(number, attempts),
+         number == 11 && refused_files(run, attempts),
+         number == 11 && @control,
          owner_words(run),
          step_rules(number in @commits),
          @result
@@ -565,6 +572,7 @@ defmodule Koba.Work do
          proof["status"] && "The status of the last one: #{proof["status"]}.",
          failed.message && "The result: #{failed.message}",
          proof["output"] not in [nil, ""] && "The last lines:\n\n#{quoted(proof["output"])}",
+         @control,
          files != [] && "The files of this ticket: #{files |> Enum.uniq() |> Enum.join(", ")}.",
          "The instructions of this step:\n\n#{work}",
          owner_words(run),
@@ -642,6 +650,30 @@ defmodule Koba.Work do
     end)
   end
 
+  # The owner did not permit these control files. Step 11 gets their names until it is done.
+  defp refused_files(run, attempts) do
+    with %{answer: answer, line: line} = question when answer not in ["Do it", "Stop"] <-
+           Evidence.control_answer(run),
+         false <-
+           Enum.any?(
+             attempts,
+             &(&1.position > line and &1.step == 11 and &1.state in ~w(done nothing_to_do))
+           ) do
+      files = Enum.map_join(question.parts["control"]["files"], ", ", &"`#{&1}`")
+
+      if answer == "Take it out",
+        do:
+          "The owner did not permit the change of these control files: #{files}. Take it out, so " <>
+            "that each file is as it is on the main branch.",
+        else:
+          "Koba asked the owner about the change of these control files: #{files}. The owner did not " <>
+            "permit it as it is, and says: #{answer}\nDo what this answer says. When it does not say " <>
+            "what stays, take the change out."
+    else
+      _ -> nil
+    end
+  end
+
   defp owner_words(%{prompt: text}) when text in [nil, ""], do: nil
   defp owner_words(%{prompt: text}), do: "The owner says:\n#{text}"
 
@@ -667,7 +699,8 @@ defmodule Koba.Work do
 
   defp commit_rule(true),
     do:
-      "Commit your changes, with `Refs` and the number of the ticket in the body of the message."
+      "Commit your changes, with `Refs` and the number of the ticket in the body of the message. " <>
+        "Name only this ticket there, also when the changelog has lines of other tickets."
 
   defp commit_rule(false), do: "Do not commit. Koba commits the files that your result names."
 

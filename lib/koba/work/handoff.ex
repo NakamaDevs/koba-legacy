@@ -240,7 +240,18 @@ defmodule Koba.Work.Handoff do
         do: [],
         else: ["#{at}.needed_step is not a number from 1 to 20"]
 
-    reason ++ needed
+    reason ++ needed ++ commit(question["commit"], "#{at}.commit")
+  end
+
+  # Only `event.pl` can ask Git if the commit is on the branch.
+  defp commit(nil, _at), do: []
+
+  defp commit(value, at) do
+    with [] <- text(value, at, 64) do
+      if value =~ ~r/\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/,
+        do: [],
+        else: ["#{at} is not the full SHA of a commit"]
+    end
   end
 
   defp identifier(value, at) do
@@ -289,7 +300,12 @@ defmodule Koba.Work.Handoff do
         {:ok, parts} = Question.check(%{"questions" => data["questions"]})
 
         Enum.zip_with(parts, data["questions"], fn parts, question ->
-          Map.merge(parts, Map.take(question, ~w(reason needed_step)))
+          Map.merge(
+            parts,
+            question
+            |> Map.take(~w(reason needed_step commit))
+            |> Map.reject(&(elem(&1, 1) == nil))
+          )
         end)
       end
 
