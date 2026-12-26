@@ -368,14 +368,19 @@ defmodule Koba.StepSessionTest do
       stop = %{hook_event_name: "Stop", background_tasks: [%{id: "b"}]}
       File.write!(Path.join(root, "stop.json"), Jason.encode!(stop))
 
-      # The false program then gives a newer result.
+      good = %{type: "result", is_error: false, structured_output: handoff(%{})}
+      File.write!(Path.join(root, "good.json"), Jason.encode!(good) <> "\n")
+
+      # The newer result comes while the command works, and then the program ends. Its usual end
+      # has a `Stop` before the result, and on a slow computer the time of 1 second ends between them.
       File.write!(Path.join(root, "do.7"), """
       perl "$(cat '#{root}/run')/event.pl" < '#{root}/stop.json'; sleep 3
+      cat '#{root}/good.json'; kill -9 $PPID
       """)
 
       started = start!(root, 7)
       assert started.status == 0, started.output
-      assert %{"handoff" => %{"summary" => "Good."}} = List.last(events(started.folder))
+      assert %{"handoff" => %{"summary" => "Good"}} = List.last(events(started.folder))
     end
   end
 
