@@ -43,6 +43,8 @@
 - The icons of five warnings are visible again: the message of an error, an error in `koba.json`, the error
   of a run, the error before a report goes out, and "check first". A test finds an icon name that does not
   exist.
+- `mise run checks:test` uses a new database for each run, and removes it at the end. An old test database
+  without the last columns does not stop the tests now.
 
 ## [0.21.0] - 2026-12-26
 

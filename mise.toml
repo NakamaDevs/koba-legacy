@@ -74,6 +74,13 @@ run = "mise run verify:static"
 description = "Build the stylesheet and the script"
 run = "mise run verify:assets"
 
+# Each run has a new database. An old one can miss a column, because a migration that changed after it
+# ran does not run again.
 [tasks."checks:test"]
-description = "Run the tests with the local PostgreSQL"
-run = "mise run db:start && MIX_ENV=test mix test --warnings-as-errors"
+description = "Run the tests with the local PostgreSQL, in a new database"
+run = """
+mise run db:start || exit 1
+export MIX_ENV=test MIX_TEST_PARTITION="_checks_$$"
+trap 'mix ecto.drop --quiet' EXIT
+mix test --warnings-as-errors
+"""
