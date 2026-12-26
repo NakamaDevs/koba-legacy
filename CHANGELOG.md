@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-26
+
 ### Added
 
 - Koba takes a ticket through steps 1 to 20 by itself. Each step is a program or a new, small Claude
