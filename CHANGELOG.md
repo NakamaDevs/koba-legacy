@@ -16,6 +16,8 @@
   starts no correction. After an error of a push, Koba looks if the server has the commit.
 - A Claude step gives a structured result, and Koba refuses a wrong one at once. The tab shows readable
   text, and the ticket page shows what the session does now. The program of a finished step ends.
+- A session that gave its result but does not end loses nothing. Koba ends it after 60 seconds and keeps the
+  result, but not while a command works in the background.
 - Koba starts no session of a step when Claude Code does not have the trust of the owner for the repository.
 - One notification says when a run with steps needs an answer, failed, or is done.
   `KOBA_NOTIFICATIONS=off` turns all notifications off.

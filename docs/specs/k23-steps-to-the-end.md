@@ -361,6 +361,12 @@ A test with real sessions of the smallest model (Claude Code 2.1.358, 0.08 dolla
     hangs. So the limits of 84 stay.
 112. **The cost of a step is the last total of its conversation,** now also on Rex. The total of Claude Code has the earlier
     turns of a resumed conversation, so Koba does not add them.
+113. **A session that gave its result and does not end loses nothing.** After 60 seconds without a new line, `claude.pl` ends
+    the program, first with a request and after 5 seconds without one, and then gives the result to Koba. It does
+    not do this while a command in the background works, because its end can bring a newer result. The hook `Stop`
+    says this. Before, the watch ended the session after 15 minutes, and the step started again.
+114. **The errors after which a conversation goes on, and the largest number of them, are only in `Koba.Work.Outcome`.** Koba
+    puts them into `claude.pl` when it starts a step, so the two programs cannot disagree.
 
 What waits, what ends it, and the longest time:
 
@@ -374,6 +380,7 @@ What waits, what ends it, and the longest time:
 | Overload of Claude | The next try | 12 tries, 1 hour | The error, and when Koba tries again |
 | Status 10, another person or a check | This person or check | No limit. After 24 hours one notification | What it waits for |
 | A question of Koba or of a step | The answer of the owner | No limit | The question, and one notification |
+| Claude gave its result, but does not end | `claude.pl` | 60 seconds without a line, and 5 seconds more | The result |
 | No handoff after a turn | One more message of Koba, and then a failure of the step | As "Claude works" | The last events |
 | No trust in the repository | The owner runs `claude` one time, and then "Go on" | No limit | The command, and one notification |
 | Rex does not answer | Rex answers again | No limit, because the program can still work | After 5 minutes "Rex does not answer" |
@@ -650,6 +657,15 @@ Scenario: K23-AC52 One schema
 Scenario: K23-AC53 Trust
   Given a repository without the trust of the owner
   Then no session starts, and the run stops with the command that asks for the trust
+
+Scenario: K23-AC55 A result without an end
+  Given a session that gave its result and does not end
+  When no command works in the background
+  Then its program ends after 60 seconds, and Koba gets the result
+
+Scenario: K23-AC56 One list of errors
+  Given an error after which the conversation goes on
+  Then `claude.pl` waits for the next message, and after each other error it ends
 
 Scenario: K23-AC54 Live events
   Given a session that works

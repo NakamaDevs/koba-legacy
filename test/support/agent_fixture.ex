@@ -53,7 +53,9 @@ defmodule Koba.AgentFixture do
       echo "$step" >> "#{root}/claude.steps"
       cp "#{root}/claude.prompt" "#{root}/prompt.$step"
       echo x >> "#{root}/turns"
+      echo "$run" > "#{root}/run"
       [ -e "#{root}/stream.$step" ] && cat "#{root}/stream.$step"
+      [ -e "#{root}/closes" ] && exec > /dev/null 2>&1 && trap '' TERM
       # The turn stops after these lines of hooks, and its program does not end.
       for file in "#{root}"/hang.*; do
         [ -e "$file" ] || continue

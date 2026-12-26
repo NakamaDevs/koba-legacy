@@ -15,9 +15,12 @@ use POSIX qw(WNOHANG);
 my ($place, $id, $how, $name, $clone) = @ARGV;
 my $run  = dirname(__FILE__);
 my $json = JSON::PP->new->utf8;
-# After these errors the same conversation goes on. Koba.Work.Outcome has the same list.
-my %again = map { $_ => 1 } qw(rate_limit overloaded server_error unknown);
-# Koba.Work.Outcome ends the attempt after so many errors, or after two turns without a result.
+# After these errors the same conversation goes on, but not after so many of them. Koba puts both here,
+# from Koba.Work.Outcome. It also ends the attempt after two turns without a result.
+my %again = map { $_ => 1 } qw(@AGAIN@);
+my $turns = '@TURNS@';
+# The seconds for a session that gave its result and does not end.
+my $end = $ENV{KOBA_END} // 60;
 my ($errors, $missing) = (0, 0);
 my ($plain, $resets, $error, $result, $worked);
 
@@ -44,7 +47,7 @@ while (1) {
 
     if ($given->{error}) {
         $errors = $worked ? 1 : $errors + 1;
-        exit 1 if !$again{ $given->{error} } || $errors >= 12;
+        exit 1 if !$again{ $given->{error} } || $errors >= $turns;
     }
     else { exit 1 if ++$missing >= 2 }
 
@@ -78,12 +81,13 @@ sub turn {
     }
     close $to;
 
-    my ($buffer, $status) = ('');
+    my ($buffer, $status, $last, $open) = ('', undef, time, 1);
     while (1) {
         my $ready = '';
-        vec($ready, fileno($from), 1) = 1;
+        vec($ready, fileno($from), 1) = 1 if $open;
         if (select($ready, undef, undef, 0.2) > 0) {
-            last unless sysread($from, $buffer, 65_536, length $buffer);
+            $last = time;
+            $open = 0 unless sysread($from, $buffer, 65_536, length $buffer);
             while ((my $end = index($buffer, "\n")) >= 0) {
                 line(substr($buffer, 0, $end));
                 substr($buffer, 0, $end + 1) = '';
@@ -91,11 +95,38 @@ sub turn {
         }
         # A server that a tool started can hold the pipe open after the end of Claude Code.
         elsif (defined $status) { last }
+        # It has its result, so a wait for the watch of Koba would only lose it.
+        elsif ($result && time - $last >= $end) {
+            # The time starts again, because the next turn needs a moment for its first line.
+            if (works()) { $last = time }
+            else {
+                kill 'TERM', $pid;
+                for (1 .. 50) {
+                    last if waitpid($pid, WNOHANG) == $pid && defined($status = $?);
+                    select(undef, undef, undef, 0.1);
+                }
+                if (!defined $status) { kill 'KILL', $pid; waitpid($pid, 0); $status = $? }
+                last;
+            }
+        }
         $status = $? if !defined $status && waitpid($pid, WNOHANG) == $pid;
     }
     line($buffer) if length $buffer;
-    if (!defined $status) { waitpid($pid, 0); $status = $? }
     return given($status & 127 ? 128 + ($status & 127) : $status >> 8);
+}
+
+# If a command works in the background after the turn, or if its end started another turn.
+sub works {
+    open(my $in, '<:raw', "$run/events.jsonl") or return 0;
+    my $works = 0;
+    while (my $line = <$in>) {
+        my $event = eval { $json->decode($line) } or next;
+        my $name = $event->{event} // '';
+        $works = $event->{background} ? 1 : 0 if $name eq 'Stop' && !$event->{agent};
+        $works = 1 if $name eq 'UserPromptSubmit';
+        $works = 0 if $name eq 'StopFailure' && !$event->{agent};
+    }
+    return $works;
 }
 
 # What the turn gives. No error and no handoff means that the agent forgot its result.
@@ -123,7 +154,7 @@ sub given {
     return \%given;
 }
 
-sub first { return (grep { defined && !ref && length } @_, '')[0] }
+sub first { my ($text) = grep { defined && !ref && length } @_; return $text // '' }
 
 sub line {
     my ($line) = @_;

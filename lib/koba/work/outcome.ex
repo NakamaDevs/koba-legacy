@@ -9,12 +9,18 @@ defmodule Koba.Work.Outcome do
   # Claude Code ends a turn with these errors, and another try of the step does not help.
   @account ~w(authentication_failed oauth_org_not_allowed account_on_hold billing_error
               model_not_found cloud_credential_error)
-  # The same conversation goes on after these. `claude.pl` has the same list.
+  # The same conversation goes on after these. `claude.pl` gets this list and `@turns` from here.
   @again ~w(rate_limit overloaded server_error unknown)
   # Minutes until the next turn, without a reset time.
   @limited 30
   @overloaded 5
   @turns 12
+
+  @doc "The errors after which the same conversation goes on."
+  def again, do: @again
+
+  @doc "After so many of these errors without work between them, the attempt fails."
+  def turns, do: @turns
 
   @doc """
   Gives nil when there is no new line. Otherwise it gives the changes of the attempt, and what is

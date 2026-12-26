@@ -11,6 +11,7 @@ defmodule Koba.Work do
     Attempts,
     Evidence,
     Handoff,
+    Outcome,
     Questions,
     Rex,
     Run,
@@ -319,6 +320,8 @@ defmodule Koba.Work do
     @start
     |> put("@EVENT@", @event)
     |> put("@CLAUDE@", @files["claude.pl"])
+    |> put("@AGAIN@", Enum.join(Outcome.again(), " "))
+    |> put("@TURNS@", to_string(Outcome.turns()))
     |> put("@WORKTREE@", @files["worktree.sh"])
     |> put("@GATE@", gate)
   end

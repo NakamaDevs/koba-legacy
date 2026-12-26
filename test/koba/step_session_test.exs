@@ -5,7 +5,7 @@ defmodule Koba.StepSessionTest do
   import Koba.AgentFixture
 
   alias Koba.{Command, Repo, Work}
-  alias Koba.Work.{Attempt, Attempts, Handoff, Run, Schema}
+  alias Koba.Work.{Attempt, Attempts, Handoff, Outcome, Run, Schema}
 
   setup do
     %{root: agents!()}
@@ -278,6 +278,14 @@ defmodule Koba.StepSessionTest do
     result = List.last(events(folder))
     assert result["event"] == "result"
     refute Map.has_key?(result, "handoff") or Map.has_key?(result, "error")
+
+    # A result can have no text at all.
+    File.write!(Path.join(root, "handoff.7"), ~s({"result":"done","summary":"Good."}))
+    stream!(root, 8, [%{type: "result", is_error: false, total_cost_usd: 0.5}])
+    File.write!(Path.join(root, "break"), "")
+    %{folder: folder} = start!(root, 8, %{number: "8"})
+    assert %{"text" => "", "cost" => 0.5, "seconds" => 0} = List.last(events(folder))
+    File.rm!(Path.join(root, "break"))
     assert start!(root, 10, %{number: "10"}).status == 0
   end
 
@@ -323,6 +331,69 @@ defmodule Koba.StepSessionTest do
     %{folder: folder, status: 1} = start!(root, 7, %{number: "8"})
     assert %{"error" => "ended", "text" => text} = List.last(events(folder))
     assert text =~ "ended with the status 1 and without a result. It broke"
+  end
+
+  describe "K23-AC55 a session that gave its result and does not end" do
+    setup %{root: root} do
+      environment = Application.get_env(:koba, :work_environment)
+      Application.put_env(:koba, :work_environment, [{"KOBA_END", "1"} | environment])
+      handoff = %{result: "done", summary: "Kept."}
+      stream!(root, 7, [%{type: "result", is_error: false, structured_output: handoff}])
+      :ok
+    end
+
+    # In the second case, the program closed its output, and does not take the request to end.
+    for closes? <- [false, true] do
+      test "gives its result, closed output: #{closes?}", %{root: root} do
+        if unquote(closes?), do: File.write!(Path.join(root, "closes"), "")
+
+        File.write!(Path.join(root, "do.7"), """
+        echo '{"hook_event_name":"Stop"}' | perl "$(cat '#{root}/run')/event.pl"
+        echo $PPID > '#{root}/pid'
+        while kill -0 $PPID; do sleep 0.2; done
+        """)
+
+        started = start!(root, 7)
+        assert started.status == 0, started.output
+
+        assert %{"handoff" => %{"summary" => "Kept."}, "text" => "Kept."} =
+                 List.last(events(started.folder))
+
+        pid = String.trim(read(root, "pid"))
+        assert {_, 1} = System.cmd("kill", ["-0", pid], stderr_to_stdout: true)
+      end
+    end
+
+    test "but not while a command works in the background", %{root: root} do
+      stop = %{hook_event_name: "Stop", background_tasks: [%{id: "b"}]}
+      File.write!(Path.join(root, "stop.json"), Jason.encode!(stop))
+
+      # The false program then gives a newer result.
+      File.write!(Path.join(root, "do.7"), """
+      perl "$(cat '#{root}/run')/event.pl" < '#{root}/stop.json'; sleep 3
+      """)
+
+      started = start!(root, 7)
+      assert started.status == 0, started.output
+      assert %{"handoff" => %{"summary" => "Good."}} = List.last(events(started.folder))
+    end
+  end
+
+  test "K23-AC56 only Outcome has the errors after which the conversation goes on",
+       %{root: root} do
+    errors = Outcome.again() ++ ~w(authentication_failed invalid_request)
+
+    for {error, number} <- Enum.with_index(errors) do
+      stream!(root, 7, [
+        says([], %{error: error}),
+        %{type: "result", is_error: true, result: "Error"}
+      ])
+
+      File.write!(Path.join(root, "break"), "")
+      started = start!(root, 7, %{place: "rex", number: "#{number}"})
+      waits? = started.output =~ "Koba writes the next message here."
+      assert {error, waits?} == {error, error in Outcome.again()}
+    end
   end
 
   test "only steps 1 to 3 get the file of the ticket", %{root: root} do
