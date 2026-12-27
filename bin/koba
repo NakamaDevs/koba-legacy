@@ -1,0 +1,219 @@
+#!/usr/bin/perl
+# Shows the state of the Koba of this computer. It has no logic for the state: it shows what the API says.
+# See docs/specs/k29-use-koba-from-outside.md.
+use strict;
+use warnings;
+
+use HTTP::Tiny;
+use JSON::PP ();
+
+my $usage = <<'END';
+Usage:
+  koba status [--json]                     the open questions, the agents, and the repositories
+  koba show OWNER/NAME#NUMBER [--json]     one ticket with its steps
+
+Example: koba show 'example/repo#7'. The number of a Linear ticket is a text, such as APP-7.
+KOBA_PORT is the port of Koba. Without it, the port is 4150.
+Exit status: 0 good, 1 another error, 2 wrong arguments, 3 no Koba, 4 unknown ticket, 5 no access.
+END
+
+binmode STDOUT, ':encoding(UTF-8)';
+binmode STDERR, ':encoding(UTF-8)';
+
+# An error has its exit status, and its text goes to the standard error.
+sub fail {
+    my ($status, $text) = @_;
+    print STDERR "koba: $text\n";
+    exit $status;
+}
+
+sub wrong { print STDERR $usage; exit 2 }
+
+my $json = grep { $_ eq '--json' } @ARGV;
+my @words = grep { $_ ne '--json' } @ARGV;
+if (grep { $_ eq '--help' || $_ eq '-h' } @words) { print $usage; exit 0 }
+my $command = shift @words // '';
+
+my $port = $ENV{KOBA_PORT} // 4150;
+fail(2, 'KOBA_PORT must be a number from 1 to 65535')
+    unless $port =~ /\A[0-9]{1,5}\z/ && $port >= 1 && $port <= 65535;
+
+if ($command eq 'status') {
+    wrong() if @words;
+    my $status = ask('/api/status');
+    exit print_raw($status) if $json;
+    status(read_json($status), read_json(ask('/api/tickets')), read_json(ask('/api/questions')));
+}
+elsif ($command eq 'show') {
+    wrong() unless @words == 1 && $words[0] =~ m{\A([^/#\s]+)/([^/#\s]+)#([^/#\s]+)\z};
+    my $ticket = ask('/api/tickets/' . join('/', map { escape($_) } $1, $2, $3), $words[0]);
+    exit print_raw($ticket) if $json;
+    show(read_json($ticket));
+}
+else { wrong() }
+
+sub escape { my ($text) = @_; $text =~ s/([^A-Za-z0-9._-])/sprintf '%%%02X', ord $1/ge; return $text }
+
+# The key is never in an argument or in a text of this program.
+sub key {
+    my $home = $ENV{HOME} // (getpwuid $<)[7];
+    my $path = "$home/.koba/api-key";
+    open my $file, '<', $path or fail(5, "there is no key in $path. Koba makes it when it starts");
+    local $/;
+    my $key = <$file> // '';
+    close $file;
+    $key =~ /\A([A-Za-z0-9_-]{43})\n?\z/ or fail(5, "$path has no key of Koba");
+    return $1;
+}
+
+# The key goes only to this computer: no proxy of the terminal, and no other address of an answer.
+sub ask {
+    my ($path, $ticket) = @_;
+    my $http = HTTP::Tiny->new(
+        proxy => undef, http_proxy => undef, https_proxy => undef,
+        max_redirect => 0, timeout => 30,
+    );
+    my $answer = $http->get("http://127.0.0.1:$port$path", {headers => {Authorization => 'Bearer ' . key()}});
+    my $status = $answer->{status};
+    return $answer->{content} if $status == 200;
+
+    fail(3, "Koba does not answer on port $port. Is it started?") if $status == 599;
+    fail(5, "Koba refused the request. The key in ~/.koba/api-key can be old or not private; "
+            . "the log of Koba has the reason") if $status == 401 || $status == 403;
+    my $error = eval { JSON::PP::decode_json($answer->{content})->{error}{code} } // '';
+    fail(4, 'Koba does not know the ticket ' . safe($ticket)) if $ticket && $status == 404 && $error eq 'not_found';
+    fail(1, "Koba gave the status $status");
+}
+
+sub read_json {
+    my ($text) = @_;
+    my $answer = eval { JSON::PP::decode_json($text) };
+    fail(1, 'the answer of Koba is not JSON') unless ref $answer eq 'HASH';
+    return $answer;
+}
+
+sub print_raw {
+    my ($text) = @_;
+    read_json($text);
+    binmode STDOUT, ':raw';
+    print $text;
+    return 0;
+}
+
+# A text from outside cannot control the terminal, turn the direction of a line, or make a new line.
+sub safe {
+    my ($text) = @_;
+    $text = '' unless defined $text;
+    $text =~ s/[\t\r\n\x{85}\x{2028}\x{2029}]+/ /g;
+    $text =~ s/[\x{00}-\x{1f}\x{7f}-\x{9f}\x{061c}\x{200e}\x{200f}\x{202a}-\x{202e}\x{2066}-\x{2069}\x{d800}-\x{dfff}]//g;
+    return $text;
+}
+
+# A field that Koba always gives. Without it, the answer comes from another program.
+sub need {
+    my ($map, $name, $kind) = @_;
+    fail(1, "the answer of Koba has no $name")
+        unless ref $map eq 'HASH' && ($kind ? ref $map->{$name} eq $kind : exists $map->{$name});
+    return $map->{$name};
+}
+
+sub words { my ($text) = @_; $text = safe($text); $text =~ tr/_/ /; return $text }
+sub at { my ($time) = @_; $time = safe($time); $time =~ s/T(\d\d:\d\d):\d\dZ\z/ $1 UTC/; return $time }
+sub name { my ($ticket) = @_; return safe("$ticket->{repository}#$ticket->{number}") }
+sub dollars { my ($cost) = @_; return sprintf '$%.2f', $cost // 0 }
+
+sub duration {
+    my ($seconds) = @_;
+    return "$seconds s" if $seconds < 60;
+    return sprintf '%d min %d s', $seconds / 60, $seconds % 60 if $seconds < 3600;
+    return sprintf '%d h %d min', $seconds / 3600, $seconds % 3600 / 60;
+}
+
+sub step {
+    my ($step) = @_;
+    return $step ? "step $step->{number}, " . safe($step->{name}) : 'no known step';
+}
+
+sub list {
+    my ($title, $lines, $none) = @_;
+    print @$lines ? "\n$title (" . @$lines . ")\n" . join('', @$lines) : "\n$none\n";
+}
+
+sub status {
+    my ($status, $tickets, $questions) = @_;
+    my $repositories = need($status, 'repositories', 'ARRAY');
+    $tickets = need($tickets, 'tickets', 'ARRAY');
+    $questions = need($questions, 'questions', 'ARRAY');
+    my $read = $status->{read_at} ? 'Last good read: ' . at($status->{read_at}) : 'Koba read no tracker yet';
+    print 'Koba ' . safe(need($status, 'version')) . ". $read\n";
+
+    list('Questions', [map { '  ' . name($_) . '  ' . safe($_->{title}) . "\n    " . safe($_->{question}) . "\n" }
+        @$questions], 'No question is open.');
+
+    my $line = sub {
+        my ($ticket, $text) = @_;
+        return '  ' . name($ticket) . '  ' . safe($ticket->{title}) . "\n    $text\n";
+    };
+    list('Tickets that wait for you', [map { $line->($_, words($_->{state}) . ', ' . step($_->{step})) }
+        grep { ($_->{waiting_for} // '') eq 'person' } @$tickets], 'No ticket waits for you.');
+    list('Agents that work', [map { $line->($_, step($_->{step})) }
+        grep { ($_->{agent} // '') =~ /\A(?:starting|working)\z/ } @$tickets], 'No agent works.');
+
+    my @busy = grep { $_->{started} || $_->{in_work} || $_->{waiting} } @$repositories;
+    list('Repositories with started work', [map {
+        my $repository = $_;
+        my @more = map { $repository->{$_->[0]} ? "$repository->{$_->[0]} $_->[1]" : () }
+            ['started', 'started'], ['waiting', 'for you'], ['in_work', 'in work here'];
+        '  ' . join(', ', safe($repository->{name}) . "  $repository->{open} open", @more) . "\n";
+    } @busy], 'No repository has started work.');
+}
+
+sub show {
+    my ($ticket) = @_;
+    my $questions = need($ticket, 'questions', 'ARRAY');
+    my $waits = $ticket->{waiting_for} ? ', waits for the ' . words($ticket->{waiting_for}) : '';
+    my $step = $ticket->{step};
+    print name($ticket) . '  ' . safe(need($ticket, 'title')) . "\n" . safe($ticket->{url}) . "\n\n";
+    print 'State: ' . words(need($ticket, 'state')) . $waits . "\n";
+    print '       ' . safe($ticket->{quote}) . "\n" if $ticket->{quote};
+    print 'Step:  ' . ($step ? "$step->{number} of 20, " . safe($step->{name}) : 'not known') . "\n";
+
+    my $run = need($ticket, 'run');
+    if ($run) {
+        my $end = $run->{finished_at} ? ', ended ' . at($run->{finished_at}) : '';
+        print 'Run:   ' . words($run->{state}) . ', started ' . at($run->{started_at}) . $end . ', '
+            . dollars($run->{cost}) . "\n";
+    }
+    else { print "Run:   No agent worked on this ticket.\n" }
+
+    list('Questions', [map { question($_) } @$questions], 'No question is open.');
+    return unless $run;
+
+    my @steps = grep { $_->{tries} } @{$run->{steps} // []};
+    list('Steps that started', [map { started($_) } @steps], 'This run has no separate steps.');
+}
+
+sub question {
+    my ($question) = @_;
+    my $text = '  ' . safe($question->{question}) . "\n";
+    $text .= "    Koba needs the answer before step $question->{needed_step}.\n" if $question->{needed_step};
+    $text .= '    ' . safe($_->{name}) . ': ' . safe($_->{result}) . "\n" for @{$question->{answers} // []};
+    if (my $recommended = $question->{recommended}) {
+        $text .= '    Recommended: ' . safe($recommended->{answer}) . '. ' . safe($recommended->{reason}) . "\n";
+    }
+    $text .= "    The page of the ticket shows the difference.\n" if $question->{on_page};
+    return $text;
+}
+
+sub started {
+    my ($step) = @_;
+    my $tries = $step->{tries} > 1 ? ", $step->{tries} tries" : '';
+    my $text = sprintf "  %2d %s: %s%s, %s, %s\n", $step->{number}, safe($step->{name}), words($step->{state}),
+        $tries, duration($step->{seconds}), dollars($step->{cost});
+    $text .= '     ' . safe($step->{summary}) . "\n" if $step->{summary};
+    for my $decision (@{$step->{decisions}}) {
+        $text .= '     Decision: ' . safe($decision->{text}) . "\n";
+        $text .= '       Reason: ' . safe($decision->{reason}) . "\n" if $decision->{reason};
+    }
+    return $text;
+}

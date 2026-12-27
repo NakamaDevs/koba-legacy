@@ -15,6 +15,9 @@ defmodule KobaWeb.Endpoint do
     websocket: [connect_info: [session: @session_options]],
     longpoll: [connect_info: [session: @session_options]]
 
+  # Before all other plugs, because a request of the API has a key. See `KobaWeb.Api`.
+  plug KobaWeb.Api
+
   # Serve at "/" the static files from "priv/static" directory.
   #
   # When code reloading is disabled (e.g., in production),

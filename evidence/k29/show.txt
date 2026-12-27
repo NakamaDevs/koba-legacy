@@ -1,0 +1,47 @@
+$ koba show 'example/repo-1#7'      (synthetic data)
+example/repo-1#7  Synthetic ticket 7 of repository 1
+https://example.test/1/7
+
+State: building, waits for the agent
+       The agent works at step 7.
+Step:  7 of 20, Tests and code
+Run:   working, started 2026-12-26 10:00 UTC, $3.40
+
+No question is open.
+
+Steps that started (6)
+   1 Backlog: done, 2 s, $0.00
+     The ticket has a text.
+   2 Triage: done, 3 min 20 s, $0.40
+     The packages work.
+   3 Requirements and spec: done, 2 tries, 11 min 40 s, $1.20
+     Two criteria.
+     Decision: Decision 1 of step 3
+       Reason: It is the smallest change.
+     Decision: Decision 2 of step 3
+       Reason: It is the smallest change.
+     Decision: Decision 3 of step 3
+       Reason: It is the smallest change.
+     Decision: Decision 4 of step 3
+       Reason: It is the smallest change.
+     Decision: Decision 1 of step 3
+       Reason: It is the smallest change.
+     Decision: Decision 2 of step 3
+       Reason: It is the smallest change.
+     Decision: Decision 3 of step 3
+       Reason: It is the smallest change.
+     Decision: Decision 4 of step 3
+       Reason: It is the smallest change.
+   5 Plan: done, 8 min 20 s, $0.80
+     Three small changes.
+     Decision: Decision 1 of step 5
+       Reason: It is the smallest change.
+     Decision: Decision 2 of step 5
+       Reason: It is the smallest change.
+     Decision: Decision 3 of step 5
+       Reason: It is the smallest change.
+     Decision: Decision 4 of step 5
+       Reason: It is the smallest change.
+   6 Started: done, 3 s, $0.00
+     The branch is new.
+   7 Tests and code: working, 10 min 20 s, $1.00

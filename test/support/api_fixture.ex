@@ -1,0 +1,177 @@
+defmodule Koba.ApiFixture do
+  @moduledoc """
+  A home folder with a key, synthetic tickets and runs, and a real server on a free port of loopback,
+  for the tests of `docs/specs/k29-use-koba-from-outside.md`. No test uses port 4150 or the key of the
+  owner.
+
+  As a plug, it calls a function behind the page of errors for development.
+  """
+  use Plug.Debugger, otp_app: :koba
+
+  import ExUnit.Callbacks
+
+  alias Koba.{Cleanup, Observer, Repo}
+  alias Koba.Api.Key
+  alias Koba.Tickets.Issue
+  alias Koba.Work.{Attempts, Decision, Questions, Run}
+
+  @now ~U[2026-12-26 10:00:00Z]
+
+  def init(function), do: function
+  def call(conn, function), do: function.(conn)
+
+  @doc "As an adapter of `Req`, it is a tracker that does not answer, and it tells the test."
+  def run(request) do
+    send(List.last(Process.get(:"$callers", [self()])), :tracker_asked)
+    {request, RuntimeError.exception("no network")}
+  end
+
+  @doc "A new home folder. The programs of Koba and the key are there, and not in the real one."
+  def home! do
+    home = Path.join(System.tmp_dir!(), "koba-api-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(home)
+    before = Application.get_env(:koba, :work_environment)
+    Application.put_env(:koba, :work_environment, [{"HOME", home}])
+
+    on_exit(fn ->
+      if before,
+        do: Application.put_env(:koba, :work_environment, before),
+        else: Application.delete_env(:koba, :work_environment)
+
+      File.rm_rf(home)
+    end)
+
+    home
+  end
+
+  @doc "The same with a key. Gives the folder and the key."
+  def key! do
+    home = home!()
+    :ok = Key.create()
+    {home, home |> Path.join(".koba/api-key") |> File.read!() |> String.trim()}
+  end
+
+  @doc "The port of a server that answers with this function, or with Koba."
+  def server!(function \\ &KobaWeb.Endpoint.call(&1, [])) do
+    options = [plug: {__MODULE__, function}, ip: {127, 0, 0, 1}, port: 0, startup_log: false]
+    server = start_supervised!({Bandit, options}, id: make_ref())
+    {:ok, {_address, port}} = ThousandIsland.listener_info(server)
+    port
+  end
+
+  @doc """
+  Runs the real command in another folder. Gives its standard output, its standard error, and its exit
+  status.
+  """
+  def koba(home, port, arguments, environment \\ []) do
+    folder = Path.join(home, "another folder")
+    File.mkdir_p!(folder)
+    errors = Path.join(home, "errors.txt")
+
+    {output, status} =
+      System.cmd(
+        "sh",
+        ["-c", ~s(errors=$1; shift; exec "$@" 2>"$errors"), "sh", errors, command()] ++ arguments,
+        cd: folder,
+        env: [{"HOME", home}, {"KOBA_PORT", to_string(port)}] ++ environment
+      )
+
+    {output, File.read!(errors), status}
+  end
+
+  def command, do: Path.expand("bin/koba")
+
+  @doc "Sends each action of the domain to the test as `{:action, name}`."
+  def watch_actions! do
+    test = self()
+    id = make_ref()
+
+    :telemetry.attach(
+      id,
+      [:ash, :api, :action, :start],
+      fn _event, _numbers, about, _config -> send(test, {:action, about.action}) end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach(id) end)
+  end
+
+  def issue(number, fields \\ []) do
+    struct!(
+      %Issue{
+        number: number,
+        title: "Synthetic #{number}",
+        url: "https://example.test/issues/#{number}",
+        created_at: ~U[2026-12-14 08:00:00Z],
+        board_status: "Todo",
+        comments: []
+      },
+      fields
+    )
+  end
+
+  def observe!(repository \\ "example/repo", issues),
+    do: :ok = Observer.observe(repository, fn _ -> {:ok, %{issues: issues, tags: []}} end)
+
+  def close!(repository \\ "example/repo", number) do
+    closed = %{
+      "repository" => repository,
+      "number" => number,
+      "title" => "Synthetic #{number}",
+      "url" => "https://example.test/issues/#{number}",
+      "closed_at" => "2026-12-25T10:00:00Z"
+    }
+
+    :ok = Cleanup.observe(fn -> %{items: [], shared: []} end, fn -> {:ok, [closed]} end)
+  end
+
+  @doc "A run. `tries` has the step, the kind, the state, and other fields of each attempt."
+  def run!(number, fields \\ [], tries \\ []) do
+    run =
+      Repo.insert!(
+        struct!(
+          %Run{
+            id: Ecto.UUID.generate(),
+            repository: "example/repo",
+            number: to_string(number),
+            title: "Synthetic #{number}",
+            place: "headless",
+            clone: "repo",
+            folder: ".worktrees/GH-#{number}-synthetic",
+            branch: "feat/GH-#{number}-synthetic",
+            state: "working",
+            step: 7,
+            started_at: @now,
+            changed_at: @now
+          },
+          fields
+        )
+      )
+
+    for {step, kind, state, more} <- tries, reduce: [] do
+      attempts ->
+        {:ok, attempt} = Attempts.start(run, attempts, step, kind, [state: state] ++ more)
+        attempts ++ [attempt]
+    end
+
+    run
+  end
+
+  def said(text), do: [handoff: %{"result" => "done", "summary" => text}]
+
+  def decide!(run, step, text, reason) do
+    attempt = run |> Attempts.list() |> Enum.filter(&(&1.step == step)) |> List.last()
+    decision = %Decision{run_id: run.id, attempt_id: attempt.id, text: text, reason: reason}
+    Repo.insert!(decision)
+  end
+
+  @doc "A question after the last attempt of a run with steps."
+  def ask!(run, changes \\ %{}) do
+    question =
+      Koba.AgentFixture.question()
+      |> Map.merge(%{"reason" => "product_choice", "needed_step" => 8})
+      |> Map.merge(changes)
+
+    Questions.ask(run, List.last(Attempts.list(run)), [question])
+  end
+end

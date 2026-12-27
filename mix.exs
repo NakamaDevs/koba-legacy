@@ -41,6 +41,9 @@ defmodule Koba.MixProject do
   defp deps do
     [
       {:jido, "== 3.0.0-beta.3"},
+      # The API is a small layer of Ash above the functions of Koba. See docs/specs/k29-use-koba-from-outside.md.
+      {:ash, "== 3.42.1"},
+      {:ash_json_api, "== 1.8.0"},
       {:phoenix, "~> 1.8.13"},
       {:phoenix_ecto, "~> 4.5"},
       {:ecto_sql, "~> 3.13"},

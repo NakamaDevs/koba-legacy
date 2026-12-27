@@ -33,11 +33,12 @@ earlier one then names it.
 | [K26](k26-sessions.md) | Agent sessions from local Entire checkpoints | [#37](https://github.com/NakamaDevs/koba/issues/37) | `v0.21.0` |
 | [K27](k27-icon-names.md) | Show the missing warning icons | [#42](https://github.com/NakamaDevs/koba/issues/42) | `v0.22.0` |
 | [K28](k28-ask-at-once.md) | Ask at once when only the owner can permit a change | [#44](https://github.com/NakamaDevs/koba/issues/44) | `v0.22.1` |
+| [K29](k29-use-koba-from-outside.md) | Use Koba from an API, a command, and MCP | [#43](https://github.com/NakamaDevs/koba/issues/43) | part 1: `v0.23.0` |
 
 ## Not written yet
 
 These issues have the status `Needs spec` on the [board](../project-board.md). The next free
-number is K29.
+number is K31, because [#59](https://github.com/NakamaDevs/koba/issues/59) has K30.
 
 | Issue | What the spec must decide |
 |---|---|

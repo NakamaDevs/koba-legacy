@@ -16,15 +16,19 @@ defmodule Koba.Application do
     Supervisor.start_link(children, opts)
   end
 
-  @doc "The processes in start order. Jido reads its agents through the repo."
+  @doc """
+  The processes in start order. Jido reads its agents through the repo, and the key of the API is there
+  before the first request. A test has no Jido here, and makes no key in the home folder of the owner.
+  """
   def children(start_jido?) do
     [KobaWeb.Telemetry, TwMerge.Cache, Koba.Repo] ++
       if(start_jido?, do: [Koba.Jido], else: []) ++
       [
         {DNSCluster, query: Application.get_env(:koba, :dns_cluster_query) || :ignore},
-        {Phoenix.PubSub, name: Koba.PubSub},
-        KobaWeb.Endpoint
+        {Phoenix.PubSub, name: Koba.PubSub}
       ] ++
+      if(start_jido?, do: [Koba.Api.Key], else: []) ++
+      [KobaWeb.Endpoint] ++
       if(start_jido?,
         do: [
           # A review can be due at once, and its model needs this process.

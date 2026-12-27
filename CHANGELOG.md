@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- `koba status` shows the open questions, the tickets that wait for you, and the agents that work. `koba show`
+  shows one ticket with its steps, decisions, time, and cost. Both have `--json` for a program.
+- An API that only reads gives the same state as the pages: `/api/status`, `/api/tickets`, one ticket, and
+  `/api/questions`. It answers only this computer, and it needs the key that Koba makes in `~/.koba/api-key`.
+
 ## [0.22.1] - 2026-12-26
 
 ### Fixed

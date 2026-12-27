@@ -31,6 +31,17 @@ config :koba,
   ecto_repos: [Koba.Repo],
   generators: [timestamp_type: :utc_datetime]
 
+# The API. See docs/specs/k29-use-koba-from-outside.md.
+config :koba, ash_domains: [Koba.Api]
+
+# Ash does not compile without this choice. The other checks of Koba also count code points.
+config :ash, default_string_length_count: :codepoints
+
+# The type that `ash_json_api` gives. The extension `json` stays the type of normal JSON.
+config :mime,
+  types: %{"application/vnd.api+json" => ["json"]},
+  extensions: %{"json" => "application/json"}
+
 # Configure the endpoint
 config :koba, KobaWeb.Endpoint,
   url: [host: "localhost"],

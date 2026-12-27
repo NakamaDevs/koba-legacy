@@ -7,6 +7,8 @@ defmodule Koba.ApplicationTest do
 
     assert position.(Koba.Repo) < position.(Koba.Jido)
     assert position.(Koba.Jido) < position.(KobaWeb.Endpoint)
+    # K29-AC12: a request can come at once, and it needs the key.
+    assert position.(Koba.Api.Key) < position.(KobaWeb.Endpoint)
 
     assert Enum.take(ids, -11) == [
              Koba.Work.Programs,
@@ -21,5 +23,10 @@ defmodule Koba.ApplicationTest do
              Koba.Sessions.Poller,
              Koba.Workspace.Poller
            ]
+  end
+
+  test "K29-AC12 a test makes no key in the home folder of the owner" do
+    ids = Enum.map(Koba.Application.children(false), &Supervisor.child_spec(&1, []).id)
+    refute Koba.Api.Key in ids
   end
 end

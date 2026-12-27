@@ -152,6 +152,45 @@ sufficient. `LINEAR_API_KEY_EXAMPLE` is for the workspace `example` only.
 `GITHUB_TOKEN` replaces the token of `gh`. Use a token with read access only
 if you can: the `gh` token can also write, although Koba has no code that does.
 
+### Use Koba without the pages
+
+`bin/koba` shows the state of the Koba that works on this computer. Make a link to it from a folder of your
+`PATH`, for example:
+
+```sh
+ln -s "$PWD/bin/koba" ~/.local/bin/koba
+```
+
+```sh
+koba status                   # the open questions, the agents, and the repositories
+koba show 'owner/name#7'      # one ticket with its steps, decisions, time, and cost
+koba show 'owner/name#APP-7'  # a Linear ticket
+koba status --json            # the answer of the API, for a program
+```
+
+`KOBA_PORT` names another port than 4150. The exit status says what went wrong: `koba --help` shows the list.
+
+A program can also ask the API. It only reads:
+
+| Address | Answer |
+|---|---|
+| `/api/status` | The version, the number of open questions, and the numbers of each repository |
+| `/api/tickets` | All open tickets, or those of `?repository=owner/name` |
+| `/api/tickets/owner/name/7` | One ticket with its run |
+| `/api/questions` | The questions that wait for you |
+
+```sh
+printf 'Authorization: Bearer %s\n' "$(cat ~/.koba/api-key)" |
+  curl --noproxy '*' -H @- http://127.0.0.1:4150/api/status
+```
+
+- Koba makes the key in `~/.koba/api-key` when it starts. To get a new key, remove the file and start Koba
+  again.
+- The API answers only this computer, and not through `tailscale serve`. Koba cannot see a raw tunnel.
+- Each program of your user can read the key, also an agent.
+
+See [the rules](docs/specs/k29-use-koba-from-outside.md).
+
 ## Check
 
 ```sh
@@ -190,6 +229,7 @@ mise run git-hooks:install   # run it before each push
 - [K26: agent sessions from local checkpoints](docs/specs/k26-sessions.md)
 - [K27: show the missing warning icons](docs/specs/k27-icon-names.md)
 - [K28: ask at once when only the owner can permit a change](docs/specs/k28-ask-at-once.md)
+- [K29: use Koba from an API, a command, and MCP](docs/specs/k29-use-koba-from-outside.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)
 - `lib/koba/tickets/rules.ex` holds the state rules. They do not use Jido.

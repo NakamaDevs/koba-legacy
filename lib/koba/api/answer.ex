@@ -1,0 +1,199 @@
+defmodule Koba.Api.Answer do
+  @moduledoc """
+  The answers of the API as maps, from the same functions as the pages. Each map names its fields, so
+  a new column of a table stays in Koba. A read here starts no read of a tracker or of Git.
+  """
+
+  alias Koba.{Board, Flow, Observer, Work}
+  alias Koba.Work.Story
+
+  # A path of this computer, by the first folder of a full path. An address of a web page, such as
+  # `/api/status`, is not one.
+  @path ~r{(?<![\w.~/-])(?:file://)?(?:~|/(?:Users|home|root|private|tmp|var|opt|etc|usr|Library|Applications|Volumes|mnt|srv))/(?:\\ |[^\s"'`<>()\[\]\{\},;])*(?<![.:!?])}u
+
+  @doc "The numbers of Home."
+  def status do
+    board = board([], work())
+
+    %{
+      version: to_string(Application.spec(:koba, :vsn)),
+      read_at: board.read_at,
+      questions: length(questions().questions),
+      repositories:
+        for repository <- board.repositories do
+          %{
+            name: repository.name,
+            open: repository.open,
+            started: repository.active,
+            waiting: repository.waiting,
+            in_work: repository.in_work
+          }
+        end
+    }
+  end
+
+  @doc "The open tickets of all repositories, or of this one."
+  def tickets(repository \\ nil) do
+    work = work()
+    board = board(List.wrap(repository), work)
+
+    tickets =
+      for ticket <- board.tickets do
+        run = Work.of(work.active, ticket)
+
+        ticket
+        |> about(Work.step(work.active, ticket))
+        |> Map.put(:agent, run && run.state)
+      end
+
+    %{read_at: board.read_at, tickets: tickets}
+  end
+
+  @doc "One ticket with its newest run. `number` is a text, as in the address of its page."
+  def ticket(repository, number) do
+    with {:ok, ticket} <- Board.ticket(repository, number(number)) do
+      work = work()
+      ticket = Board.with_agent(ticket, work)
+      step = Work.step(work.active, ticket)
+      runs = Work.runs(repository, ticket.number)
+      story = Story.read(List.first(runs))
+
+      {:ok,
+       ticket
+       |> about(step)
+       |> Map.merge(%{
+         read_at: Observer.report(repository).last_good_read,
+         step: step,
+         rule: ticket.finding.rule,
+         quote: ticket.finding.quote,
+         since: ticket.finding.since,
+         source_url: ticket.finding.source_url,
+         missing_releases: ticket.finding.missing_releases,
+         pulls: Enum.map(ticket.pulls, &pull/1),
+         run: run(runs, story),
+         earlier_runs: runs |> Enum.drop(1) |> Enum.map(&short/1),
+         questions: questions(Work.of(work.asking, ticket), runs, story)
+       })}
+    end
+  end
+
+  @doc "The questions that wait for the owner, in the order of Home."
+  def questions do
+    questions =
+      Work.asking()
+      |> Map.values()
+      |> Enum.sort_by(& &1.run.changed_at, DateTime)
+      |> Enum.flat_map(&asked/1)
+
+    %{questions: questions}
+  end
+
+  @doc "A text of an agent without the paths of this computer."
+  def clean(text) when is_binary(text), do: String.replace(text, @path, "[path]")
+  def clean(nil), do: nil
+
+  defp work, do: %{active: Work.active(), asking: Work.asking()}
+  defp board(only, work), do: only |> Board.report() |> Board.with_agents(work)
+
+  # GitHub has 7, and Linear has APP-7.
+  defp number(number),
+    do: if(number =~ ~r/\A\d+\z/, do: String.to_integer(number), else: number)
+
+  defp about(ticket, step) do
+    %{
+      repository: ticket.repository,
+      number: ticket.number,
+      title: ticket.title,
+      url: ticket.url,
+      state: ticket.finding.state,
+      waiting_for: ticket.finding.waiting_for,
+      step: step && Map.take(step, [:number, :name])
+    }
+  end
+
+  defp pull(pull) do
+    pull
+    |> Map.take([:repository, :number, :title, :url, :state, :reasons, :base, :at])
+    |> Map.put(:place, pull.place && Flow.text(pull.place))
+  end
+
+  defp run([], _story), do: nil
+
+  defp run([run | _], story),
+    do:
+      run
+      |> short()
+      |> Map.merge(%{step: run.step, steps: story && Enum.map(story.steps, &step/1)})
+
+  defp short(run), do: Map.take(run, [:state, :started_at, :finished_at, :cost])
+
+  # Each try used its time and its cost, also a try that does not count any more.
+  defp step(step) do
+    tries = Enum.map(step.tries, &elem(&1, 1))
+
+    %{
+      number: step.number,
+      name: step.name,
+      state: step.state,
+      # The message of a try can be the text of its session, so only the result counts here.
+      summary: clean(step.attempt && step.attempt.handoff["summary"]),
+      tries: length(tries),
+      decisions: for(d <- step.decisions, do: %{text: clean(d.text), reason: clean(d.reason)}),
+      seconds: tries |> Enum.map(& &1.worked) |> Enum.sum(),
+      cost: tries |> Enum.map(& &1.cost) |> Enum.sum() |> Kernel.*(1.0)
+    }
+  end
+
+  defp questions(%{} = asking, _runs, _story), do: asked(asking)
+
+  # Koba still works on the steps before the one that needs the answer.
+  defp questions(nil, [run | _], %{questions: questions}),
+    do: asked(%{run: run, questions: questions, texts: []})
+
+  defp questions(nil, _runs, _story), do: []
+
+  # A question of a terminal has only its text.
+  defp asked(%{run: run, questions: [], texts: texts}),
+    do:
+      for(
+        text <- texts,
+        do: question(run, %{id: nil, needed_step: nil, asked_at: nil}, %{"question" => text})
+      )
+
+  defp asked(%{run: run, questions: questions}),
+    do: Enum.map(questions, &question(run, &1, &1.parts))
+
+  defp question(run, question, parts) do
+    recommended = parts["recommended"]
+
+    %{
+      id: question.id,
+      repository: run.repository,
+      number: number(run.number),
+      title: run.title,
+      needed_step: question.needed_step,
+      asked_at: question.asked_at,
+      question: clean(parts["question"]),
+      why_now: clean(parts["why_now"]),
+      facts:
+        for fact <- parts["facts"] || [] do
+          %{text: clean(fact["text"]), file: clean(fact["file"]), url: fact["url"]}
+        end,
+      answers:
+        for answer <- parts["answers"] || [] do
+          %{
+            name: clean(answer["name"]),
+            result: clean(answer["result"]),
+            can_undo: answer["can_undo"]
+          }
+        end,
+      recommended:
+        recommended &&
+          %{answer: clean(recommended["answer"]), reason: clean(recommended["reason"])},
+      waits: clean(parts["waits"]),
+      continues: clean(parts["continues"]),
+      # The page shows a difference of a control file, and the API does not.
+      on_page: is_map_key(parts, "control")
+    }
+  end
+end

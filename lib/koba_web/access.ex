@@ -17,14 +17,20 @@ defmodule KobaWeb.Access do
     |> put_session(:origin, origin(conn))
   end
 
+  @doc "If the request came directly from this computer. `KobaWeb.Api` also asks this."
+  def local?(conn) do
+    loopback?(conn) and conn.host in ["127.0.0.1", "localhost", "::1", "[::1]"] and
+      not Enum.any?(conn.req_headers, fn {name, _value} -> proxy?(name) end)
+  end
+
+  defp loopback?(conn), do: conn.remote_ip in [{127, 0, 0, 1}, {0, 0, 0, 0, 0, 0, 0, 1}]
+
   defp origin(conn) do
-    loopback? = conn.remote_ip in [{127, 0, 0, 1}, {0, 0, 0, 0, 0, 0, 0, 1}]
-    proxy? = Enum.any?(conn.req_headers, fn {name, _value} -> proxy?(name) end)
     person = conn |> get_req_header("tailscale-user-login") |> List.first("")
 
     cond do
-      not loopback? -> "other"
-      not proxy? and conn.host in ["127.0.0.1", "localhost", "::1", "[::1]"] -> "local"
+      not loopback?(conn) -> "other"
+      local?(conn) -> "local"
       # Tailscale removes these headers from a request before it adds its own.
       person != "" and may_act?(conn) and forwarded?(conn) -> "person"
       true -> "other"
