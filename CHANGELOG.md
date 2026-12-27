@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-26
+
 ### Fixed
 
 - Koba asks at once when a ticket changes a file that controls the checks or the agents, and the plan does
