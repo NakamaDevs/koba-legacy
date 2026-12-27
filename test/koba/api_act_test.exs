@@ -32,8 +32,6 @@ defmodule Koba.ApiActTest do
 
   defp runs, do: Repo.aggregate(Run, :count)
 
-  defp settled(id), do: wait_for(id, &(&1.block != nil or &1.finished_at != nil))
-
   defp same(run), do: Map.take(run, [:mode, :place, :server, :step, :prompt, :may_push, :parts])
 
   test "K31-AC1 the button and the API start the same run", %{root: root} do

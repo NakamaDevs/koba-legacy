@@ -36,7 +36,6 @@ defmodule Koba.ToolsTest do
     end
   end
 
-  defp settled(id), do: wait_for(id, &(&1.block != nil or &1.finished_at != nil))
   defp runs, do: Repo.aggregate(Run, :count)
 
   test "K33-AC4 each tool that reads gives the answer of the API" do

@@ -197,6 +197,19 @@ defmodule Koba.ApiFixture do
     run
   end
 
+  @doc """
+  Waits until a run on Rex with a silent Claude does not change any more. The first step is a program
+  that ends at once, so its tab is not the last one. The run is quiet when Claude has its tab.
+  """
+  def settled(id) do
+    Koba.AgentFixture.wait_for(id, fn run ->
+      last = run |> Attempts.list() |> List.last()
+      # A new attempt has no tab yet, and the run can still have the tab of the attempt before it.
+      claude? = last != nil and last.kind != "program" and last.block != nil
+      run.finished_at != nil or (claude? and run.block == last.block)
+    end)
+  end
+
   def said(text), do: [handoff: %{"result" => "done", "summary" => text}]
 
   def decide!(run, step, text, reason) do

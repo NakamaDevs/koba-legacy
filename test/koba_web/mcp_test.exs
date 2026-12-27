@@ -103,7 +103,6 @@ defmodule KobaWeb.McpTest do
   end
 
   defp runs, do: Repo.aggregate(Run, :count)
-  defp settled(id), do: wait_for(id, &(&1.block != nil or &1.finished_at != nil))
 
   defp rows do
     %{rows: tables} =

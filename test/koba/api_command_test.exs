@@ -311,9 +311,6 @@ defmodule Koba.ApiCommandTest do
     context
   end
 
-  defp settled(run),
-    do: AgentFixture.wait_for(run.id, &(&1.block != nil or &1.finished_at != nil))
-
   # A server that tells the test about each request.
   defp told!(id \\ :told, port \\ 0) do
     test = self()
@@ -358,7 +355,7 @@ defmodule Koba.ApiCommandTest do
 
     same = &Map.take(&1, [:mode, :place, :server, :step, :prompt, :may_push, :parts])
     [api] = Work.runs("example/repo", 2)
-    assert same.(settled(button)) == same.(settled(api))
+    assert same.(settled(button.id)) == same.(settled(api.id))
   end
 
   test "K31-AC1 each value of koba start goes to Koba as it is", context do
@@ -404,7 +401,7 @@ defmodule Koba.ApiCommandTest do
     assert active =~ "had no effect"
     assert new =~ "Koba started a run"
     assert [run] = Work.runs("example/repo", 1)
-    settled(run)
+    settled(run.id)
 
     text = koba!(context, port, ["start", @ticket, "--step", "9"])
     assert text =~ "started nothing"
