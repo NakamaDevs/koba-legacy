@@ -69,6 +69,21 @@ The branch and `main` with 0.23.0 came together in a new scratch clone without a
   The refs, the worktrees, and the configuration of the clone stayed the same, and it got no folder `tmp/`.
   The logs show the end of each task without an error. The exit status itself was not recorded.
 
+## The move to the base with K29
+
+The branch must move to `main` with 0.23.0 before the push. Step 6 (`koba:base`) does this move, because only
+this step can make commits for it. The rebase was tried in a new scratch clone. Both commits have conflicts:
+
+1. The first commit: `CHANGELOG.md`, `README.md`, and `docs/specs/README.md`. Keep the lines of both sides. The
+   lines of K30 stay under `Unreleased`, above 0.23.0. The next free number is K31.
+2. The second commit: only the line of K30 in `docs/specs/README.md`. Keep the line of K29, and `v0.23.1` for
+   K30.
+3. Then `test/koba_web/api_test.exs` needs the two lines above. Without them, the search of K30-AC3 fails.
+
+With these corrections, two complete `mise run verify` at the same time in the clone ended with status 0: 738 tests
+each, 0 failures, none skipped, 600 s and 604 s. The commit, the refs, the worktrees, the configuration, and the
+status of the clone stayed the same, and it got no folder `tmp/`.
+
 ## Limits
 
 - Some tests start a program of Koba, or a false agent, that uses Git by itself. Koba removes the `GIT_`
