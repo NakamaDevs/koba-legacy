@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-27
+
 ### Added
 
 - An AI application on this computer can use Koba through MCP. It reads the status, the tickets, and the open
