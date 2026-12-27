@@ -11,7 +11,8 @@ and change ran in two scratch clones without a remote. Other work ran on the com
   `other_run` says if another full test run worked at the same time.
 - `not-counted.csv`: all other runs on `6487d66`, each with its reason.
 - `runs-new-base.csv`: the complete runs after the rebase on `916547e`, with the corrections of step 11.
-- `test/koba/test_proof_test.exs` reads the first three files and compares them with K32-AC5, K32-AC6, and K32-AC7.
+- `test/koba/test_proof_test.exs` reads the two files with names, `runs.csv`, and `runs-new-base.csv`. It compares them
+  with K32-AC5, K32-AC6, and K32-AC7. It does not read `not-counted.csv`.
 
 `digest` is the digest of the measured files. This command gives it in a checkout:
 

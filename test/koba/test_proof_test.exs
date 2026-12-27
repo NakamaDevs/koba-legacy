@@ -44,17 +44,30 @@ defmodule Koba.TestProofTest do
   end
 
   test "K32-AC7 ten complete runs of one code have no failure" do
-    runs = Enum.filter(runs(), &(&1["priority"] == "nice"))
+    # The second file has the runs after the rebase, with the code of the last correction.
+    for {file, base, tests} <- [
+          {"runs.csv", "6487d66", "752"},
+          {"runs-new-base.csv", "916547e", "826"}
+        ] do
+      runs = Enum.filter(runs(file), &(&1["priority"] == "nice"))
 
-    assert length(runs) == 10
-    for run <- runs, do: assert_good(run)
-    assert [_] = runs |> Enum.map(& &1["tests"]) |> Enum.uniq()
-    assert [_] = runs |> Enum.map(& &1["digest"]) |> Enum.uniq()
+      assert length(runs) == 10, file
 
-    # Each part has its seed, and two parts that start at the same time can have the same one.
-    seeds = for run <- runs, do: String.split(run["seeds"])
-    assert Enum.all?(seeds, &(length(&1) == 3))
-    assert Enum.uniq(seeds) == seeds
+      for run <- runs do
+        assert_good(run)
+        assert run["skipped"] == "0", inspect(run)
+        assert run["code"] == "after", inspect(run)
+        assert run["base"] == base, inspect(run)
+        assert run["tests"] == tests, inspect(run)
+      end
+
+      assert [_] = runs |> Enum.map(& &1["digest"]) |> Enum.uniq()
+
+      # Each part has its seed, and two parts that start at the same time can have the same one.
+      seeds = for run <- runs, do: String.split(run["seeds"])
+      assert Enum.all?(seeds, &(length(&1) == 3))
+      assert Enum.uniq(seeds) == seeds
+    end
   end
 
   defp assert_good(run) do
@@ -66,8 +79,8 @@ defmodule Koba.TestProofTest do
   defp names(file),
     do: @folder |> Path.join(file) |> File.read!() |> String.split("\n", trim: true)
 
-  defp runs do
-    [head | lines] = names("runs.csv")
+  defp runs(file \\ "runs.csv") do
+    [head | lines] = names(file)
     for line <- lines, do: Map.new(Enum.zip(String.split(head, ","), String.split(line, ",")))
   end
 end

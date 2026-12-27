@@ -207,8 +207,9 @@ again.
 
 **`main` moved during these runs,** from `6487d66` to `916547e` (0.24.0, #62). Base and change were both measured on
 `6487d66`. #62 adds tests to `runner_test.exs`, `work_test.exs`, `api_command_test.exs`, and other files, and it adds
-`permission_test.exs`, `api_act_test.exs`, and `once_test.exs`. It does not change a file that this ticket changes in
-`mise.toml`, `scripts/`, `config/`, `priv/`, or `test/`. So the times here do not include the tests of #62.
+`permission_test.exs`, `api_act_test.exs`, and `once_test.exs`. It changes no file that the measured code of
+this ticket changes in `mise.toml`, `scripts/`, `config/`, `priv/`, or `test/`. The correction after the rebase changes
+two test files of #62: `api_act_test.exs` and `api_command_test.exs`. The times here do not include the tests of #62.
 
 After the rebase on `916547e`, one `verify` had 1 failure and took 226 s at a load of 6 to 9. The failure came from a race
 in a test of K31-AC1, which the test of #62 had. Two tests of K31-AC1 now wait for the session of step 2, and
