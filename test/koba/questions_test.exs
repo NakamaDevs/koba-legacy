@@ -230,7 +230,9 @@ defmodule Koba.QuestionsTest do
     {run, [question]} = asked(root)
     File.rm_rf!(Path.join([root, "workspace/repo", run.folder]))
     assert :ok = Work.answer(question.id, "CSV")
-    run = wait_for(run.id, &(&1.state == "failed"))
+    # The state comes from the lines of the agent, before Koba opens the question again.
+    run = wait_for(run.id, & &1.finished_at)
+    assert run.state == "failed"
     assert run.message =~ "is gone"
     assert [%{state: "open"}] = Questions.open(run)
   end

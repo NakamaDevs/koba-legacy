@@ -218,3 +218,7 @@ Ten more with `nice` took 244 to 261 s. Each one had 826 tests and 0 failures. `
 
 The old code was not measured on `916547e`, so the 38 % is only for `6487d66`. The time is longer than 214 s, because
 #62 added 71 tests, and most of its slow ones run one after the other.
+
+After that, one `verify` in step 9 failed in part 3. Four tests did not wait for the last write of Koba. They now wait, with
+the same assertions. The ten runs are older than this correction. [NOTES.md](../../evidence/k32/NOTES.md) has the trial
+that found these tests, and its limits.

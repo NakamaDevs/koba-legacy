@@ -65,7 +65,8 @@ defmodule Koba.ApiActTest do
   test "K31-AC2 K31-AC10 a second start gives the active run, and a stop ends it", %{root: root} do
     quiet!(root)
     {:ok, %{started: true, run: run}} = Act.start("example/repo", "1", %{})
-    settled(run.id)
+    # Koba goes on to step 2, and it writes the state again.
+    wait_for_session(run.id)
 
     more = %{"step" => 9, "message" => "Another one"}
     # The letters of the name do not count, as on the page.

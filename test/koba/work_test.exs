@@ -133,6 +133,8 @@ defmodule Koba.WorkTest do
 
     assert read(root, "claude.prompt") =~ "Start at step 3"
 
+    # Koba saves the session directly before the program that opened it ends, and until then it takes no message.
+    wait_until(fn -> :sys.get_state(Work.Server).programs == %{} end)
     assert :ok = Work.say(run, nil, "Blue")
     assert read(root, "rex.log") =~ "-S mini send -s session:1 -b block:1 -- Blue\n"
     assert read(root, "rex.log") =~ "send-key -s session:1 -b block:1 enter"
@@ -268,7 +270,8 @@ defmodule Koba.WorkTest do
 
   test "K17-AC4 a stopped agent continues" do
     {:ok, run} = Work.start(ticket(), %{"place" => "headless"})
-    run = wait_for(run.id, &(&1.state == "waits"))
+    # A stop before Koba saves the cost of the first turn would lose this cost.
+    run = wait_for(run.id, &(&1.state == "waits" and &1.cost > 0))
     :ok = Work.stop(run)
     assert :ok = Work.say(run, nil, "Go on")
     assert wait_for(run.id, &(&1.cost == 0.5)).finished_at == nil

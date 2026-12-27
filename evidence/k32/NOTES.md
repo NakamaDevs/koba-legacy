@@ -137,3 +137,29 @@ of the script also start one for a short time, so it can be wrong.
 
 The logs have lines with `erl_child_setup: failed with error 32`. They are not new: one run of part 2 with the old
 `priv/run.pl` has 4 of them, and part 2 of the eleven runs has 1 to 6.
+
+## Races in four tests, after step 9 failed once
+
+One `mise run verify` of `42abf36` ended after 201 s, because part 3 failed. Its code had passed the eleven runs above.
+**The name of the failed test is not known.** When a part fails, mise stops the other two. Their errors came last, and
+Koba keeps only the last 6,000 characters.
+
+Nine more runs of part 3, with three at the same time at a load of 7 to 29, had 0 failures. So a trial in a scratch copy
+put a pause of 0.1 s after each message `:work_changed` of Koba. Each test then sees the state between two writes. A
+first trial had a pause of 0.3 s only before the cost of a headless agent. The trials had all test files with a false
+agent. Four tests failed because they went on too early:
+
+| Test | Part | It did not wait for |
+|---|---|---|
+| `K17-AC4 a stopped agent continues` | 3 | the cost of the first turn, which a stop then loses |
+| `K21-AC10 a headless program that ends before it reads the answer` | 3 | the question, which Koba opens again after the state `failed` |
+| `K17-AC2 K17-AC8 an agent on a Rex server` | 3 | the end of the program that opened the session |
+| `K31-AC2 K31-AC10 a second start gives the active run, and a stop ends it` | 2 | the session of step 2 |
+
+Each one now waits for this. No assertion is gone, and `lib` did not change. With the pause, all these files pass. Without
+it, the three changed files passed two times each, at a load of 12 to 28. The failure of step 9 was probably one of
+the three in part 3, but this is not proved.
+
+The digest is now `8f65cf7c09993c2ee57d00d72408de1d24323ef8e54aefd0ba264aebf8e356e7`. The names and the number of the
+tests are the same as in `runs-new-base.csv`, and only the waits in these three files are different. The ten runs did not
+run again.
