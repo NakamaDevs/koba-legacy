@@ -25,7 +25,7 @@ defmodule Koba.Work.Question do
     field :selected, :string
     # The name of an answer, or the words of the owner.
     field :answer, :string
-    # "answer", "terminal", "message", "stop", "agent", or "replaced"
+    # "answer", "api", "terminal", "message", "stop", "agent", or "replaced"
     field :closed_by, :string
     field :asked_at, :utc_datetime
     field :closed_at, :utc_datetime

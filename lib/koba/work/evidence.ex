@@ -26,13 +26,17 @@ defmodule Koba.Work.Evidence do
           question.state == "answered",
           not koba?(question),
           do: %{
-            "text" => "#{question.parts["question"]} The owner: #{question.answer}",
+            "text" => "#{question.parts["question"]} #{from(question)}: #{question.answer}",
             "evidence" => []
           }
 
     handoffs = Attempts.handoffs(attempts)
     if answers == [], do: handoffs, else: Map.put(handoffs, 4, %{"decisions" => answers})
   end
+
+  # A program can answer from the API, and its words are not the words of the owner.
+  defp from(%{closed_by: "api"}), do: "An answer from the API"
+  defp from(_question), do: "The owner"
 
   def koba?(question), do: String.starts_with?(question.reason || "", "koba:")
 

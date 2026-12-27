@@ -23,7 +23,8 @@ Koba uses the delivery model of [Atode](https://github.com/NakamaDevs/atode).
 - Koba reads, runs the checks of a review in its own copies (K12), and starts an agent
   in the worktree of a ticket when the owner presses the button (K17). It makes a ticket
   from a draft when the owner adds it (K18). An agent must not press that button in a real
-  tracker without the yes of the owner. Another change
+  tracker without the yes of the owner. The same rule is for `koba start`, `koba stop`, and `koba answer`, and
+  for their addresses in the API (K31). `koba status`, `koba show`, and `koba wait` only read. Another change
   that writes to GitHub, to a repository, or to Discord needs a decision of the owner
   first. Koba never answers a question of Claude Code about trust or permission by itself. A person can publish a report to Discord by hand,
   after a confirmation in the page (K15). An agent must not press that button without the

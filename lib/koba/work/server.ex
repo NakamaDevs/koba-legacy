@@ -9,7 +9,18 @@ defmodule Koba.Work.Server do
 
   alias Koba.{Command, Repo, Work}
   alias Koba.Tasks.Lanes
-  alias Koba.Work.{Attempts, Events, Question, Questions, Rex, Run, Runner}
+
+  alias Koba.Work.{
+    Attempts,
+    Events,
+    Evidence,
+    Permission,
+    Question,
+    Questions,
+    Rex,
+    Run,
+    Runner
+  }
 
   @tasks Koba.Work.Programs
   @tick :timer.seconds(3)
@@ -37,6 +48,13 @@ defmodule Koba.Work.Server do
   @doc "Gives an answer to a question. This process does it, so a second click finds the first one."
   def answer(question_id, answer),
     do: GenServer.call(__MODULE__, {:answer, question_id, answer}, 45_000)
+
+  @doc """
+  The same for an answer from the API. This process checks what the API can answer, directly before it
+  saves the answer. An error has its code.
+  """
+  def answer_from_api(question_id, answer),
+    do: GenServer.call(__MODULE__, {:answer_from_api, question_id, answer}, 45_000)
 
   @doc "Sends a key to the terminal of an agent on Rex."
   def key(%Run{place: "rex", block: "" <> _} = run, key), do: Rex.send_key(run, key)
@@ -179,26 +197,61 @@ defmodule Koba.Work.Server do
     end
   end
 
+  def handle_call({:answer_from_api, id, answer}, _from, state) do
+    question = Questions.get(id)
+
+    cond do
+      question == nil ->
+        {:reply, {:error, "unknown_question", "Koba does not know this question."}, state}
+
+      question.state != "open" ->
+        {:reply, {:error, "closed", "This question is closed, or it has an answer."}, state}
+
+      not Permission.answer?(question) ->
+        text = "Only the owner can answer this question, on the page of the ticket."
+        {:reply, {:error, "only_page", text}, state}
+
+      # Other words would go to all later sessions as the words of the owner.
+      Evidence.koba?(question) and answer not in Question.names(question) ->
+        text = "For this question, the answer must be the name of one of its answers."
+        {:reply, {:error, "wrong_answer", text}, state}
+
+      true ->
+        answered(state, question, answer, "api")
+    end
+  end
+
   def handle_call({:stop, id}, _from, state) do
     run = Work.get(id)
     if run.mode == "steps", do: stop_steps(state, run), else: stop_single(state, run)
   end
 
   # Another question can still wait, so the runner decides if the next step starts.
-  defp answered(state, question, answer) do
+  defp answered(state, question, answer, by \\ "answer") do
     run = Work.get(question.run_id)
+    result = Runner.answer(question, answer, by)
+    # The answer can come from another page or from the API, and the run does not always change.
+    Work.broadcast()
 
-    case Runner.answer(question, answer) do
+    case result do
       :stop ->
         finish(run, "stopped")
         {:reply, :ok, state}
 
       :go when run.finished_at == nil ->
+        if by == "api", do: goes_on(run)
         {:reply, :ok, runner(state, run, fn -> Runner.go(run) end)}
 
       :go ->
         {:reply, :ok, state}
     end
+  end
+
+  # A program that looks directly after its answer must not see the old state. With an open attempt, for
+  # example the test of the owner, the runner would not change the state again.
+  defp goes_on(run) do
+    if run.state == "waits" and run |> Attempts.list() |> Attempts.open() == nil,
+      do: Work.update(run, state: "starting", message: nil)
   end
 
   defp stop_steps(state, run) do

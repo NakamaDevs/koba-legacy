@@ -3,8 +3,10 @@ defmodule Koba.Observer do
 
   import Ecto.Query, only: [from: 2]
 
+  require Logger
+
+  alias Koba.{Repo, Trackers, Workspace}
   alias Koba.Observer.Read
-  alias Koba.Repo
   alias Koba.Tickets.{Rules, Store}
 
   @topic "observer"
@@ -24,6 +26,40 @@ defmodule Koba.Observer do
 
       Phoenix.PubSub.broadcast(Koba.PubSub, @topic, :observed)
     end
+  end
+
+  @doc """
+  Reads these repositories from GitHub and Linear. Gives the name and the result of each one: `:ok`, or an
+  error, which is then also in the log.
+  """
+  def read([]), do: []
+
+  def read(repositories) do
+    read = Application.get_env(:koba, :read_tracker) || tracker()
+
+    # Four at a time, so that one slow answer does not hold all others.
+    results =
+      Task.async_stream(repositories, &observe(&1, read), max_concurrency: 4, timeout: :infinity)
+
+    for {name, {:ok, result}} <- Enum.zip(repositories, results) do
+      with {:error, reason} <- result,
+           do: Logger.warning("read of #{name} failed: #{inspect(reason)}")
+
+      {name, result}
+    end
+  end
+
+  # One read of Linear serves all repositories.
+  defp tracker do
+    config = Workspace.config()
+    linear = Trackers.linear(config, Workspace.local_work())
+    &Trackers.read(&1, config, linear)
+  end
+
+  @doc "The name of a repository as Koba saved it, or nil. A name compares without case."
+  def known(repository) do
+    name = String.downcase(repository)
+    Enum.find(names() ++ Workspace.sources(), &(String.downcase(&1) == name))
   end
 
   @doc "Each repository that Koba read, with its open tickets and the time of its last good read."

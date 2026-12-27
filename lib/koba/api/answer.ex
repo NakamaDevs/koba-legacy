@@ -5,7 +5,7 @@ defmodule Koba.Api.Answer do
   """
 
   alias Koba.{Board, Flow, Observer, Work}
-  alias Koba.Work.Story
+  alias Koba.Work.{Permission, Questions, Story}
 
   # A path of this computer, by the first folder of a full path. An address of a web page, such as
   # `/api/status`, is not one.
@@ -71,6 +71,7 @@ defmodule Koba.Api.Answer do
          missing_releases: ticket.finding.missing_releases,
          pulls: Enum.map(ticket.pulls, &pull/1),
          run: run(runs, story),
+         closed_questions: closed(repository, ticket.number),
          earlier_runs: runs |> Enum.drop(1) |> Enum.map(&short/1),
          questions: questions(Work.of(work.asking, ticket), runs, story)
        })}
@@ -88,6 +89,13 @@ defmodule Koba.Api.Answer do
     %{questions: questions}
   end
 
+  @doc "A run with its ID, and its phase on the page."
+  def run(run) do
+    run
+    |> short()
+    |> Map.merge(%{id: run.id, phase: Work.phase(run, Questions.open(run)), step: run.step})
+  end
+
   @doc "A text of an agent without the paths of this computer."
   def clean(text) when is_binary(text), do: String.replace(text, @path, "[path]")
   def clean(nil), do: nil
@@ -95,8 +103,8 @@ defmodule Koba.Api.Answer do
   defp work, do: %{active: Work.active(), asking: Work.asking()}
   defp board(only, work), do: only |> Board.report() |> Board.with_agents(work)
 
-  # GitHub has 7, and Linear has APP-7.
-  defp number(number),
+  @doc "GitHub has 7, and Linear has APP-7."
+  def number(number),
     do: if(number =~ ~r/\A\d+\z/, do: String.to_integer(number), else: number)
 
   defp about(ticket, step) do
@@ -120,10 +128,7 @@ defmodule Koba.Api.Answer do
   defp run([], _story), do: nil
 
   defp run([run | _], story),
-    do:
-      run
-      |> short()
-      |> Map.merge(%{step: run.step, steps: story && Enum.map(story.steps, &step/1)})
+    do: run |> run() |> Map.put(:steps, story && Enum.map(story.steps, &step/1))
 
   defp short(run), do: Map.take(run, [:state, :started_at, :finished_at, :cost])
 
@@ -142,6 +147,16 @@ defmodule Koba.Api.Answer do
       seconds: tries |> Enum.map(& &1.worked) |> Enum.sum(),
       cost: tries |> Enum.map(& &1.cost) |> Enum.sum() |> Kernel.*(1.0)
     }
+  end
+
+  # A second answer is not the same as a wrong ID.
+  defp closed(repository, number) do
+    ids =
+      for question <- Questions.of_ticket(repository, number),
+          question.state != "open",
+          do: question.id
+
+    Enum.sort(ids)
   end
 
   defp questions(%{} = asking, _runs, _story), do: asked(asking)
@@ -193,7 +208,8 @@ defmodule Koba.Api.Answer do
       waits: clean(parts["waits"]),
       continues: clean(parts["continues"]),
       # The page shows a difference of a control file, and the API does not.
-      on_page: is_map_key(parts, "control")
+      on_page: is_map_key(parts, "control"),
+      only_page: not Permission.answer?(question)
     }
   end
 end

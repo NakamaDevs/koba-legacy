@@ -262,6 +262,9 @@ defmodule KobaWeb.StoryComponents do
     end
   end
 
+  defp from(%{closed_by: "api"}), do: "From the API"
+  defp from(_question), do: "You"
+
   attr :step, :map, required: true
   attr :current, :integer, required: true
 
@@ -305,7 +308,8 @@ defmodule KobaWeb.StoryComponents do
           <ul data-decisions class="space-y-1">
             <li :for={decision <- @first} class="wrap-anywhere">{decision.text}</li>
             <li :for={question <- @step.answers} class="wrap-anywhere">
-              {question.parts["question"]} <span class="font-medium">You: {question.answer}</span>
+              {question.parts["question"]}
+              <span class="font-medium">{from(question)}: {question.answer}</span>
             </li>
           </ul>
         </div>
@@ -384,6 +388,12 @@ defmodule KobaWeb.StoryComponents do
   # The program starts again after its correction.
   defp state(%{state: "done", attempt: %{kind: "fix"}}),
     do: {"corrected", "lucide-circle-check", @blue}
+
+  defp state(%{state: "answered", answers: answers}) do
+    {name, icon, color} = @states["answered"]
+    api? = Enum.all?(answers, &(&1.closed_by == "api"))
+    {if(api?, do: "answered from the API", else: name), icon, color}
+  end
 
   defp state(step), do: Map.fetch!(@states, step.state)
 

@@ -36,6 +36,7 @@ defmodule Koba.Application do
           Koba.Tasks.Supervisor,
           Koba.Tasks.Watcher,
           Koba.Work.Server,
+          Koba.Observer.Once,
           Koba.Observer.Poller,
           Koba.Cleanup.Poller,
           Koba.Pulls.Poller,

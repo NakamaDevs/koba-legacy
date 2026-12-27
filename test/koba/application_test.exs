@@ -10,11 +10,12 @@ defmodule Koba.ApplicationTest do
     # K29-AC12: a request can come at once, and it needs the key.
     assert position.(Koba.Api.Key) < position.(KobaWeb.Endpoint)
 
-    assert Enum.take(ids, -11) == [
+    assert Enum.take(ids, -12) == [
              Koba.Work.Programs,
              Koba.Tasks.Supervisor,
              Koba.Tasks.Watcher,
              Koba.Work.Server,
+             Koba.Observer.Once,
              Koba.Observer.Poller,
              Koba.Cleanup.Poller,
              Koba.Pulls.Poller,

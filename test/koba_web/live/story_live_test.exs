@@ -335,4 +335,19 @@ defmodule KobaWeb.StoryLiveTest do
     render_click(view, "work-accept", %{"id" => run.id})
     assert [%{state: "open"}] = Questions.open(run)
   end
+
+  test "K31-AC8 the page says which answers came from the API", %{conn: conn} do
+    run = run!(%{step: 7, state: "failed"}, [{4, "claude", "done", said("Two questions.")}])
+    ask!(run, 4, [%{"question" => "Which format?"}, %{"question" => "Which color?"}])
+    [format, color] = Questions.open(run)
+    # The page is open during the answer.
+    view = open(conn)
+    :ok = Koba.Work.Server.answer_from_api(format.id, "CSV")
+    :ok = Work.answer(color.id, "JSON")
+
+    for view <- [view, open(conn)] do
+      assert has_element?(view, "[data-decisions] li", ~r/Which format\?\s+From the API: CSV/)
+      assert has_element?(view, "[data-decisions] li", ~r/Which color\?\s+You: JSON/)
+    end
+  end
 end

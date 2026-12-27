@@ -1,21 +1,46 @@
 #!/usr/bin/perl
-# Shows the state of the Koba of this computer. It has no logic for the state: it shows what the API says.
-# See docs/specs/k29-use-koba-from-outside.md.
+# Shows the state of the Koba of this computer, and starts, follows, stops, and answers the run of a
+# ticket. It has no logic for the state: it shows what the API says.
+# See docs/specs/k29-use-koba-from-outside.md and docs/specs/k31-act-from-outside.md.
 use strict;
 use warnings;
 
+use Encode ();
 use HTTP::Tiny;
 use JSON::PP ();
+use Time::HiRes qw(sleep time);
 
 my $usage = <<'END';
 Usage:
-  koba status [--json]                     the open questions, the agents, and the repositories
-  koba show OWNER/NAME#NUMBER [--json]     one ticket with its steps
+  koba status [--json]     the open questions, the agents, and the repositories
+  koba show TICKET [--json]
+                           one ticket with its steps and its questions
+  koba start TICKET [--kind KIND] [--place headless|rex] [--step N] [--message TEXT] [--json]
+                           starts a run, or gives the active run
+  koba wait TICKET [--json]
+                           waits until the run is done, failed, or needs a person
+  koba stop TICKET [--json]
+                           stops the active run. Its worktree stays
+  koba answer TICKET ANSWER [--question ID] [--json]
+                           answers a question. Some questions need the page
 
-Example: koba show 'example/repo#7'. The number of a Linear ticket is a text, such as APP-7.
+TICKET is OWNER/NAME#NUMBER, for example 'example/repo#7'. The number of a Linear ticket is a text, such
+as APP-7. KIND is the kind of the change, for example fix. Without it, the kind is feat.
+
 KOBA_PORT is the port of Koba. Without it, the port is 4150.
-Exit status: 0 good, 1 another error, 2 wrong arguments, 3 no Koba, 4 unknown ticket, 5 no access.
+KOBA_WAIT_EVERY has the seconds between two looks of koba wait. Without it, there are 3.
+KOBA_WAIT_LIMIT has the seconds that koba wait permits without an answer of Koba. Without it, there are 600.
+
+Exit status:
+  0 good, 1 another error, 2 wrong arguments, 3 no Koba, 4 unknown ticket, 5 no access,
+  6 the run is done, 7 the run failed, 8 the run needs a person, 9 no run works,
+  10 Koba did not do the action
 END
+
+# The options of each command that have a value. The next word is the value, whatever it is.
+my %values = (start => [qw(kind place step message)], answer => ['question']);
+# The exit status of `koba wait` for each phase of a run. All others, such as stopped, give 9.
+my %ends = (done => 6, failed => 7, decision => 8, test => 8, message => 8);
 
 binmode STDOUT, ':encoding(UTF-8)';
 binmode STDERR, ':encoding(UTF-8)';
@@ -29,10 +54,20 @@ sub fail {
 
 sub wrong { print STDERR $usage; exit 2 }
 
-my $json = grep { $_ eq '--json' } @ARGV;
-my @words = grep { $_ ne '--json' } @ARGV;
-if (grep { $_ eq '--help' || $_ eq '-h' } @words) { print $usage; exit 0 }
-my $command = shift @words // '';
+my ($json, $command, @words, %option);
+while (@ARGV) {
+    my $word = shift @ARGV;
+    if ($word eq '--json') { $json = 1 }
+    elsif ($word eq '--help' || $word eq '-h') { print $usage; exit 0 }
+    elsif ($word =~ /\A--/) {
+        my ($name) = grep { "--$_" eq $word } @{$values{$command // ''} // []};
+        wrong() if !defined $name || !@ARGV || exists $option{$name};
+        $option{$name} = shift @ARGV;
+    }
+    elsif (!defined $command) { $command = $word }
+    else { push @words, $word }
+}
+$command //= '';
 
 my $port = $ENV{KOBA_PORT} // 4150;
 fail(2, 'KOBA_PORT must be a number from 1 to 65535')
@@ -45,12 +80,68 @@ if ($command eq 'status') {
     status(read_json($status), read_json(ask('/api/tickets')), read_json(ask('/api/questions')));
 }
 elsif ($command eq 'show') {
-    wrong() unless @words == 1 && $words[0] =~ m{\A([^/#\s]+)/([^/#\s]+)#([^/#\s]+)\z};
-    my $ticket = ask('/api/tickets/' . join('/', map { escape($_) } $1, $2, $3), $words[0]);
+    wrong() unless @words == 1;
+    my $ticket = ask(address($words[0]), $words[0]);
     exit print_raw($ticket) if $json;
     show(read_json($ticket));
 }
+elsif ($command eq 'start') {
+    wrong() unless @words == 1;
+    my $address = address($words[0]);
+    my %body = map { $_ => characters($option{$_}) } keys %option;
+    if (exists $body{step}) {
+        wrong() unless $body{step} =~ /\A[0-9]{1,2}\z/;
+        # JSON gets a number, and not a text.
+        $body{step} += 0;
+    }
+    # Koba can read the tracker first, so this waits longer.
+    my $answer = act("$address/start", \%body, $words[0], 120);
+    exit print_raw($answer) if $json;
+    $answer = read_json($answer);
+    my $run = need($answer, 'run', 'HASH');
+    print need($answer, 'started')
+        ? "Koba started a run. To follow it: koba wait '" . safe($words[0]) . "'\n"
+        : "This ticket has an active run, so Koba started nothing. The other values had no effect.\n";
+    run($run);
+}
+elsif ($command eq 'wait') {
+    wrong() unless @words == 1;
+    follow($words[0]);
+}
+elsif ($command eq 'stop') {
+    wrong() unless @words == 1;
+    my $answer = act(address($words[0]) . '/stop', {}, $words[0], 60);
+    exit print_raw($answer) if $json;
+    my $run = need(read_json($answer), 'run', 'HASH');
+    print "Koba stopped the run. Its worktree is still there.\n";
+    run($run);
+}
+elsif ($command eq 'answer') {
+    wrong() unless @words == 2;
+    my $text = characters($words[1]);
+    my $id = select_question($words[0], $option{question});
+    my $answer = act("/api/questions/$id/answer", {answer => $text}, $words[0], 60);
+    exit print_raw($answer) if $json;
+    my $run = need(read_json($answer), 'run', 'HASH');
+    print "Koba has the answer to question $id.\n";
+    run($run);
+}
 else { wrong() }
+
+# The address of a ticket in the API.
+sub address {
+    my ($ticket) = @_;
+    wrong() unless $ticket =~ m{\A([^/#\s]+)/([^/#\s]+)#([^/#\s]+)\z};
+    return '/api/tickets/' . join('/', map { escape($_) } $1, $2, $3);
+}
+
+# An argument is bytes, and JSON needs characters.
+sub characters {
+    my ($bytes) = @_;
+    my $text = eval { Encode::decode('UTF-8', $bytes, Encode::FB_CROAK | Encode::LEAVE_SRC) };
+    fail(2, 'an argument is not UTF-8') unless defined $text;
+    return $text;
+}
 
 sub escape { my ($text) = @_; $text =~ s/([^A-Za-z0-9._-])/sprintf '%%%02X', ord $1/ge; return $text }
 
@@ -67,13 +158,44 @@ sub key {
 }
 
 # The key goes only to this computer: no proxy of the terminal, and no other address of an answer.
-sub ask {
-    my ($path, $ticket) = @_;
+sub request {
+    my ($method, $path, $timeout, $body) = @_;
     my $http = HTTP::Tiny->new(
         proxy => undef, http_proxy => undef, https_proxy => undef,
-        max_redirect => 0, timeout => 30,
+        max_redirect => 0, timeout => $timeout,
     );
-    my $answer = $http->get("http://127.0.0.1:$port$path", {headers => {Authorization => 'Bearer ' . key()}});
+    my %options = (headers => {Authorization => 'Bearer ' . key()});
+    if ($body) {
+        $options{headers}{'Content-Type'} = 'application/json';
+        $options{content} = JSON::PP->new->utf8->encode($body);
+    }
+    return $http->request($method, "http://127.0.0.1:$port$path", \%options);
+}
+
+sub ask { my ($path, $ticket) = @_; return good(request('GET', $path, 30), $ticket) }
+
+# This sends an action one time only, because Koba can do it without an answer.
+sub act {
+    my ($path, $body, $ticket, $timeout) = @_;
+    my $answer = request('POST', $path, $timeout, $body);
+    my $status = $answer->{status};
+    fail(3, "no answer came from Koba, and the action can be done. To look: koba show '" . safe($ticket) . "'")
+        if $status == 599 && $answer->{content} !~ /\ACould not connect/;
+
+    my $error = eval { JSON::PP::decode_json($answer->{content})->{error} };
+    if (ref $error eq 'HASH' && $status =~ /\A(?:400|404|409|413|415)\z/) {
+        my $code = $error->{code} // '';
+        my $exit = $status == 409 ? ($code eq 'no_run' ? 9 : 10)
+            : $status == 404 ? ($code eq 'unknown_question' ? 10 : 4)
+            : 2;
+        fail($exit, safe($error->{text}));
+    }
+    return good($answer, $ticket);
+}
+
+# The text of a good answer.
+sub good {
+    my ($answer, $ticket) = @_;
     my $status = $answer->{status};
     return $answer->{content} if $status == 200;
 
@@ -98,6 +220,97 @@ sub print_raw {
     binmode STDOUT, ':raw';
     print $text;
     return 0;
+}
+
+# The ID of the question to answer. Koba decides if the API can answer it, so an ID of the caller goes to
+# Koba also for a question that needs the page.
+sub select_question {
+    my ($ticket, $id) = @_;
+    my $answer = read_json(ask(address($ticket), $ticket));
+    my $all = need($answer, 'questions', 'ARRAY');
+    my @open = grep { defined $_->{id} } @$all;
+
+    if (defined $id) {
+        my @known = ((map { $_->{id} } @open), @{need($answer, 'closed_questions', 'ARRAY')});
+        return $id if grep { $_ eq $id } @known;
+        fail(2, 'this is not the ID of a question of ' . safe($ticket));
+    }
+
+    my @mine = grep { !$_->{only_page} } @open;
+    return $mine[0]{id} if @mine == 1;
+    if (@mine) {
+        print STDERR question($_) for @mine;
+        fail(2, 'more than one question is open. Select one with --question ID');
+    }
+    fail(10, 'only the page of the ticket can answer its question') if @$all;
+    fail(10, 'the ticket has no open question');
+}
+
+sub seconds {
+    my ($name, $default) = @_;
+    my $value = $ENV{$name} // $default;
+    fail(2, "$name must be a number of seconds, more than 0")
+        unless $value =~ /\A[0-9]{1,6}(?:\.[0-9]{1,3})?\z/ && $value > 0;
+    return $value;
+}
+
+# Follows the run that it sees first, until its phase says that it does not work any more.
+sub follow {
+    my ($ticket) = @_;
+    my ($every, $limit) = (seconds('KOBA_WAIT_EVERY', 3), seconds('KOBA_WAIT_LIMIT', 600));
+    my $path = address($ticket);
+    my $text = ask($path, $ticket);
+    my ($id, $last) = (undef, '');
+
+    while (1) {
+        my $answer = read_json($text);
+        my $run = need($answer, 'run');
+        finish($text, 9, 'no agent worked on this ticket') unless $run;
+        my $phase = need($run, 'phase');
+        $id //= need($run, 'id');
+        finish($text, 9, 'another run replaced the one that this command followed') if $run->{id} ne $id;
+
+        my $now = step($answer->{step});
+        print STDERR "$now\n" if $now ne $last;
+        $last = $now;
+        finish($text, $ends{$phase} // 9) if $phase ne 'works';
+
+        sleep $every;
+        $text = again($path, $ticket, $every, $limit);
+    }
+}
+
+# The next good answer. The run goes on during a restart of Koba, so an error of the server does not count.
+sub again {
+    my ($path, $ticket, $every, $limit) = @_;
+    my $end = time + $limit;
+    my $told;
+    while (1) {
+        my $answer = request('GET', $path, 30);
+        return good($answer, $ticket)
+            if $answer->{status} < 500 && ref eval { JSON::PP::decode_json($answer->{content}) } eq 'HASH';
+        fail(3, "Koba did not answer for $limit seconds. The run can still work") if time >= $end;
+        print STDERR "Koba does not answer now. This command waits for it.\n" unless $told++;
+        sleep $every;
+    }
+}
+
+sub finish {
+    my ($text, $status, $note) = @_;
+    if ($json) { print_raw($text) }
+    else {
+        my $answer = read_json($text);
+        run($answer->{run}) if $answer->{run};
+        print question($_) for $status == 8 ? @{need($answer, 'questions', 'ARRAY')} : ();
+    }
+    print STDERR "koba: $note\n" if $note;
+    exit $status;
+}
+
+sub run {
+    my ($run) = @_;
+    my $step = $run->{step} ? ", step $run->{step}" : '';
+    print 'Run:   ' . words($run->{state}) . "$step, " . dollars($run->{cost}) . "\n";
 }
 
 # A text from outside cannot control the terminal, turn the direction of a line, or make a new line.
@@ -202,6 +415,8 @@ sub question {
         $text .= '    Recommended: ' . safe($recommended->{answer}) . '. ' . safe($recommended->{reason}) . "\n";
     }
     $text .= "    The page of the ticket shows the difference.\n" if $question->{on_page};
+    $text .= $question->{only_page} ? "    Only the page of the ticket can answer this.\n"
+        : "    To answer it: koba answer '" . name($question) . "' ANSWER --question $question->{id}\n";
     return $text;
 }
 

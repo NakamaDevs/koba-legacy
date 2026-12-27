@@ -95,6 +95,23 @@ defmodule Koba.EvidenceTest do
     assert %{owner_control: nil, owner_yes: nil} = input(run, 12)
   end
 
+  test "K31-AC8 a later session knows which answer came from the API" do
+    run = run!([{3, "claude", "done", []}])
+    [three] = Attempts.list(run)
+    more = %{"reason" => "product_choice", "needed_step" => 7}
+    Questions.ask(run, three, [Map.merge(question(), more), Map.merge(question(), more)])
+    [first, second] = Questions.open(run)
+    Questions.answered([{first, "CSV"}], "api")
+    Questions.answered([{second, "JSON"}])
+
+    assert %{4 => %{"decisions" => [%{"text" => api}, %{"text" => owner}]}} =
+             Evidence.handoffs(run, Attempts.list(run))
+
+    assert api == "Which format does the export use? An answer from the API: CSV"
+    refute api =~ "owner"
+    assert owner == "Which format does the export use? The owner: JSON"
+  end
+
   test "K28-AC4 the reasons are the decisions that name the file" do
     decision = &%{"text" => &1, "reason" => "Because", "evidence" => [&2]}
 

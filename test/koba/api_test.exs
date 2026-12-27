@@ -2,7 +2,7 @@ defmodule Koba.ApiTest do
   @moduledoc "What the API gives. See `docs/specs/k29-use-koba-from-outside.md`."
   use KobaWeb.ConnCase, async: false
 
-  import Koba.ApiFixture
+  import Koba.ApiFixture, except: [ask: 2]
   import Phoenix.LiveViewTest
 
   alias Koba.{Board, Observer, Repo, Work}
@@ -39,12 +39,15 @@ defmodule Koba.ApiTest do
              DateTime.to_iso8601(Observer.report("example/repo").last_good_read)
   end
 
-  test "K29-AC2 the domain has only four actions that read" do
+  test "K31-AC18 the domain has the four actions that read, and start, stop, and answer" do
     assert Application.get_env(:koba, :ash_domains) == [Koba.Api]
     assert Ash.Domain.Info.resources(Koba.Api) == [State]
 
     actions = Ash.Resource.Info.actions(State)
-    assert Enum.sort(Enum.map(actions, & &1.name)) == [:questions, :status, :ticket, :tickets]
+
+    assert Enum.sort(Enum.map(actions, & &1.name)) ==
+             [:answer, :questions, :start, :status, :stop, :ticket, :tickets]
+
     assert Enum.all?(actions, &(&1.type == :action and &1.returns == Ash.Type.Map))
 
     assert Ash.Resource.Info.fields(State) == []
@@ -280,6 +283,77 @@ defmodule Koba.ApiTest do
     assert ticket(2)["questions"] == [second]
     assert [%{"question" => "Which color" <> _, "needed_step" => 12}] = ticket(3)["questions"]
     assert ticket(3)["state"] == "building"
+  end
+
+  test "K31-AC8 K31-AC9 a question says if only the page can answer it" do
+    observe!([issue(1), issue(2)])
+    run = run!(1, [mode: "steps", state: "waits"], [{7, "claude", "done", []}])
+    Work.Questions.ask(run, hd(Work.Attempts.list(run)), questions(~w(product_choice koba:limit)))
+    [first, second] = Work.Questions.open(run)
+    run!(2, state: "asks", place: "rex", message: "Run this command?")
+
+    assert [%{"only_page" => false}, %{"only_page" => false}] = ticket(1)["questions"]
+    assert [%{"only_page" => true, "id" => nil}] = ticket(2)["questions"]
+    assert ticket(1)["closed_questions"] == []
+
+    Work.Questions.answered([{first, "CSV"}], "api")
+    Work.Questions.close([second], "stop", nil)
+    assert ticket(1)["closed_questions"] == [first.id, second.id]
+    assert ticket(1)["questions"] == []
+
+    Work.Questions.ask(run, List.last(more!(run)), questions(~w(koba:evidence destroys_data)))
+    assert [%{"only_page" => true}, %{"only_page" => true}] = ticket(1)["questions"]
+  end
+
+  defp questions(kinds),
+    do: for(kind <- kinds, do: Map.put(Koba.AgentFixture.question(), "reason", kind))
+
+  defp more!(run) do
+    {:ok, _} = Work.Attempts.start(run, Work.Attempts.list(run), 12, "program", state: "returned")
+    Work.Attempts.list(run)
+  end
+
+  test "K31-AC11 the run has its ID and the phase of the page" do
+    observe!(for number <- 1..9, do: issue(number))
+    ended = [finished_at: @now]
+
+    for {{fields, phase}, number} <-
+          Enum.with_index(
+            [
+              {[state: "working"], "works"},
+              {[state: "starting"], "works"},
+              {[state: "asks", place: "rex"], "decision"},
+              {[state: "waits", step: 15], "test"},
+              {[state: "waits", step: 20], "done"},
+              {[state: "waits"], "message"},
+              {[state: "failed"] ++ ended, "failed"},
+              {[state: "stopped"] ++ ended, "stopped"},
+              {[state: "interrupted"] ++ ended, "interrupted"}
+            ],
+            1
+          ) do
+      run = run!(number, fields)
+      assert %{"id" => id, "phase" => ^phase} = ticket(number)["run"]
+      assert id == run.id
+    end
+
+    # An open question that a later step needs does not stop the run, and one of an earlier run does
+    # not count.
+    run =
+      run!(1, [mode: "steps", state: "stopped", number: "10"] ++ ended, [
+        {3, "claude", "done", []}
+      ])
+
+    ask!(run)
+    observe!([issue(10)])
+    assert ticket(10)["run"]["phase"] == "decision"
+    run = run!(10, [mode: "steps", state: "waits", step: 11], [{3, "claude", "done", []}])
+    assert %{"id" => id, "phase" => "message"} = ticket(10)["run"]
+    assert id == run.id
+    ask!(run)
+    assert ticket(10)["run"]["phase"] == "decision"
+    Work.update(run, state: "working")
+    assert ticket(10)["run"]["phase"] == "works"
   end
 
   test "K29-AC9 messages, events, folders, and differences stay in Koba" do

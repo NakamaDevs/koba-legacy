@@ -1,0 +1,116 @@
+# All tickets are synthetic. The program claude is a false one. Port 4197, with its own home folder.
+
+$ koba start 'example/repo#1' --place headless --step 3
+Koba started a run. To follow it: koba wait 'example/repo#1'
+Run:   starting, $0.00
+(exit status 0)
+
+$ koba wait 'example/repo#1'
+Run:   waits, step 3, $0.25
+  Which format does the export use?
+    Koba needs the answer before step 4.
+    JSON: Keeps the types.
+    CSV: Opens in each spreadsheet.
+    Recommended: CSV. The users already have CSV files.
+    To answer it: koba answer 'example/repo#1' ANSWER --question 8
+step 1, Backlog
+step 3, Requirements and spec
+(exit status 8)
+
+$ koba answer 'example/repo#1' CSV
+Koba has the answer to question 8.
+Run:   starting, step 3, $0.25
+(exit status 0)
+
+$ koba answer 'example/repo#1' JSON --question 8
+koba: This question is closed, or it has an answer.
+(exit status 10)
+
+$ koba start 'example/repo#1' --step 9
+This ticket has an active run, so Koba started nothing. The other values had no effect.
+Run:   starting, step 3, $0.25
+(exit status 0)
+
+$ koba start 'example/repo#3' --place headless --json
+{"run":{"id":"eff781ce-b1aa-4ce6-b304-c81fec5d3ea0","state":"starting","started_at":"2026-12-27T08:32:18Z","step":null,"phase":"works","cost":0.0,"finished_at":null},"started":true,"number":3,"repository":"example/repo"}(exit status 0)
+
+# Ticket 3 was not in the last read of the tracker.
+
+$ koba start 'example/repo#99'
+koba: Koba does not know this ticket, and it read this repository a moment ago. It can read it again in 10 seconds.
+(exit status 10)
+
+$ koba show 'example/repo#2'
+example/repo#2  Move the settings
+https://example.test/issues/2
+
+State: waiting answer, waits for the person
+       The agent has an open question.
+Step:  12 of 20, Push to main
+Run:   waits, started 2026-12-26 10:00 UTC, $0.00
+
+Questions (1)
+  Can this ticket change mise.toml?
+    Do it: The gate permits this change.
+    Take it out: The agent removes it.
+    Recommended: Take it out. The plan does not name it.
+    Only the page of the ticket can answer this.
+
+Steps that started (1)
+  12 Push to main: returned, 0 s, $0.00
+(exit status 0)
+
+$ koba answer 'example/repo#2' 'Do it'
+koba: only the page of the ticket can answer its question
+(exit status 10)
+
+$ koba stop 'example/repo#2'
+Koba stopped the run. Its worktree is still there.
+Run:   stopped, step 12, $0.00
+(exit status 0)
+
+$ koba start 'example/repo#2' --message 'The owner permits mise.toml'
+koba: The last run of this ticket needs a decision of the owner. Only the page can start it again.
+(exit status 10)
+
+$ koba stop 'example/repo#3'
+Koba stopped the run. Its worktree is still there.
+Run:   stopped, step 1, $0.00
+(exit status 0)
+
+$ koba stop 'example/repo#3'
+koba: This ticket has no active run.
+(exit status 9)
+
+$ koba wait 'example/repo#3'
+Run:   stopped, step 1, $0.00
+step 1, Backlog
+(exit status 9)
+
+$ koba --help
+Usage:
+  koba status [--json]     the open questions, the agents, and the repositories
+  koba show TICKET [--json]
+                           one ticket with its steps and its questions
+  koba start TICKET [--kind KIND] [--place headless|rex] [--step N] [--message TEXT] [--json]
+                           starts a run, or gives the active run
+  koba wait TICKET [--json]
+                           waits until the run is done, failed, or needs a person
+  koba stop TICKET [--json]
+                           stops the active run. Its worktree stays
+  koba answer TICKET ANSWER [--question ID] [--json]
+                           answers a question. Some questions need the page
+
+TICKET is OWNER/NAME#NUMBER, for example 'example/repo#7'. The number of a Linear ticket is a text, such
+as APP-7. KIND is the kind of the change, for example fix. Without it, the kind is feat.
+
+KOBA_PORT is the port of Koba. Without it, the port is 4150.
+KOBA_WAIT_EVERY has the seconds between two looks of koba wait. Without it, there are 3.
+KOBA_WAIT_LIMIT has the seconds that koba wait permits without an answer of Koba. Without it, there are 600.
+
+Exit status:
+  0 good, 1 another error, 2 wrong arguments, 3 no Koba, 4 unknown ticket, 5 no access,
+  6 the run is done, 7 the run failed, 8 the run needs a person, 9 no run works,
+  10 Koba did not do the action
+(exit status 0)
+

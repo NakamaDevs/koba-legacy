@@ -194,6 +194,27 @@ defmodule Koba.WorkTest do
     assert {:error, "Open the Rex app first" <> _} = Work.Rex.show(run)
   end
 
+  test "K31-AC1 one function gives the default values of a start to the page and to the API" do
+    assert Work.form() == %{
+             "place" => "headless",
+             "server" => "",
+             "step" => "1",
+             "kind" => "feat",
+             "text" => ""
+           }
+
+    Work.save_setting(place: "rex", server: "mini", folders: %{"mini" => "/srv/repos"})
+    assert %{"place" => "rex", "server" => "mini"} = Work.form()
+
+    {:ok, run} = Work.start_steps(ticket(), %{"step" => "7", "mode" => "single"})
+
+    assert {run.mode, run.place, run.server, run.may_push, run.prompt} ==
+             {"steps", "rex", "mini", false, ""}
+
+    assert run.branch =~ ~r"^feat/"
+    :ok = Work.stop(Work.get(run.id))
+  end
+
   test "K17-AC2 another server needs a folder" do
     assert {:error, "Set the folder" <> _} =
              Work.start(ticket(), %{"place" => "rex", "server" => "mini"})

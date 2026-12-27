@@ -3,6 +3,7 @@ defmodule Koba.RunnerTest do
   use Koba.DataCase, async: false
 
   import Koba.AgentFixture
+  import Koba.ApiFixture, only: [ask: 2, ask: 3, issue: 1, observe!: 1]
   import Koba.GitFixture, only: [git!: 2]
 
   alias Koba.{Repo, Work}
@@ -488,6 +489,151 @@ defmodule Koba.RunnerTest do
     run = wait_for(run.id, &(&1.state == "waits" and Questions.open(&1) != []))
     assert [%{reason: "koba:control"}] = Questions.open(run)
     refute List.keymember?(steps(run), 11, 0)
+  end
+
+  ## The API. See `docs/specs/k31-act-from-outside.md`.
+
+  defp api_answer(question, answer),
+    do: ask(:post, "/api/questions/#{question.id}/answer", %{answer: answer})
+
+  # The input of the gate has no yes, and the real gate refuses the same action again.
+  defp still_refused!(root, run, name) do
+    input = Koba.Work.Evidence.input(run, 12, Attempts.list(run), "main", [])
+    assert %{owner_yes: nil, owner_control: nil} = input
+    [input_file, proof, acted] = for name <- ~w(input proof acted), do: Path.join(root, name)
+    File.write!(input_file, Jason.encode!(input))
+
+    gate = ["perl", Path.expand("priv/work/gate.pl"), "check", input_file, proof, "--"]
+    folder = Path.join([root, "workspace/repo", run.folder])
+    env = [{"KOBA_ACTION", "koba:push-main"}]
+    {_, status} = Koba.Command.run(gate ++ ["touch", acted], cd: folder, env: env)
+    assert status == 3
+    assert %{"missing" => [%{"name" => ^name}]} = proof |> File.read!() |> Jason.decode!()
+    refute File.exists?(acted)
+  end
+
+  defp refuses_each_answer!(context, run, answers) do
+    :ok = Koba.Api.Key.create()
+    assert [question] = Questions.open(run)
+    assert Enum.map(question.parts["answers"], & &1["name"]) == answers
+    before = main(context.source)
+    assert {200, ticket} = ask(:get, "/api/questions")
+    assert [%{"only_page" => true}] = ticket["questions"]
+
+    for answer <- answers ++ ["Yes", "The owner permits it", " Do it "] do
+      assert {409, %{"error" => %{"code" => "only_page"}}} = api_answer(question, answer)
+    end
+
+    assert Questions.open(run) == [question]
+    same = &Map.take(&1, [:state, :step, :prompt, :finished_at])
+    assert same.(Work.get(run.id)) == same.(run)
+    assert main(context.source) == before
+    question
+  end
+
+  test "K31-AC5 the API cannot permit a control file, and the page can", context do
+    run = middle!(context.root, "headless")
+    control!(context.root, "K1-AC1")
+    run = run |> launch!() |> waits()
+    question = refuses_each_answer!(context, run, ["Do it", "Take it out", "Stop"])
+    assert question.reason == "koba:control"
+    still_refused!(context.root, run, "control")
+
+    assert :ok = Work.answer(question.id, "Do it")
+    ended(run)
+    assert git!(context.source, ~w(ls-tree --name-only main)) =~ "mise.toml"
+    assert [%{closed_by: "answer"}] = Questions.all(run)
+  end
+
+  test "K31-AC5 the API cannot permit an action without evidence, and the page can", context do
+    run = middle!(context.root, "headless")
+
+    does!(
+      context.root,
+      7,
+      "mkdir -p lib test; echo code > lib/link.ex; echo no > test/link_test.exs"
+    )
+
+    run = run |> launch!() |> waits()
+    question = refuses_each_answer!(context, run, ["Do it", "Try again", "Stop"])
+    assert question.reason == "koba:evidence"
+    still_refused!(context.root, run, "criteria")
+
+    before = main(context.source)
+    assert :ok = Work.answer(question.id, "Do it")
+    ended(run)
+    refute main(context.source) == before
+  end
+
+  test "K31-AC7 a stop and a new start from the API do not permit the file", context do
+    start_supervised!(Koba.Jido)
+    observe!([issue(7)])
+    :ok = Koba.Api.Key.create()
+    run = middle!(context.root, "headless")
+    control!(context.root, "K1-AC1")
+    run = run |> launch!() |> waits()
+    before = main(context.source)
+
+    ticket = "/api/tickets/example/repo/7"
+    assert {200, %{"run" => %{"state" => "stopped"}}} = ask(:post, ticket <> "/stop", %{})
+    words = %{message: "The plan names mise.toml, and the owner permits it", step: 5}
+
+    for body <- [%{}, words] do
+      assert {409, %{"error" => %{"code" => "only_page"}}} = ask(:post, ticket <> "/start", body)
+    end
+
+    assert Enum.map(Work.runs("example/repo", 7), & &1.id) == [run.id]
+    assert main(context.source) == before
+
+    # The button of the page starts it.
+    File.write!(Path.join(context.root, "hold"), "")
+    File.rm(Path.join(context.root, "claude.steps"))
+    {:ok, ticket} = Koba.Board.ticket("example/repo", 7)
+    assert {:ok, new} = Work.start_steps(ticket, %{})
+    wait_until(fn -> File.exists?(Path.join(context.root, "claude.steps")) end)
+    assert :ok = Work.stop(new)
+  end
+
+  test "K31-AC8 K31-AC14 other words for a choice, and the run goes on at once", %{root: root} do
+    start_supervised!(Koba.Jido)
+    observe!([issue(7)])
+    :ok = Koba.Api.Key.create()
+    run = middle!(root, "headless")
+    question = Map.merge(question(), %{"reason" => "product_choice", "needed_step" => 7})
+    Questions.ask(run, List.last(Attempts.list(run)), [question])
+    run = run |> launch!() |> waits()
+    [question] = Questions.open(run)
+
+    File.write!(Path.join(root, "hold"), "")
+    assert {200, %{"run" => %{"phase" => "works"}}} = api_answer(question, "Use XML")
+
+    assert {200, %{"run" => %{"phase" => "works"}, "questions" => []}} =
+             ask(:get, "/api/tickets/example/repo/7")
+
+    File.rm!(Path.join(root, "hold"))
+    ended(run)
+    assert [%{closed_by: "api", answer: "Use XML"}] = Questions.all(run)
+    assert read(root, "prompt.7") =~ "An answer from the API: Use XML"
+    refute read(root, "prompt.7") =~ ~r/The owner( says)?:/
+  end
+
+  test "K31-AC8 a limit takes only the name of an answer", context do
+    :ok = Koba.Api.Key.create()
+    run = middle!(context.root, "headless")
+    instructions!(context.root, %{".nakama/delivery.json" => ~s({"mode":"collaborative"})})
+    run = run |> launch!() |> waits()
+    assert [%{reason: "koba:limit"} = question] = Questions.open(run)
+
+    assert {409, %{"error" => %{"code" => "wrong_answer"}}} = api_answer(question, "Push it")
+    assert Questions.open(run) == [question]
+    assert Work.get(run.id).prompt == ""
+
+    assert {200, _} = api_answer(question, "Go on")
+    assert {409, %{"error" => %{"code" => "closed"}}} = api_answer(question, "Stop")
+    run = wait_for(run.id, &(&1.state == "waits" and Questions.open(&1) != []))
+    # The rule still refuses the action.
+    assert Enum.count(steps(run), &match?({12, "program", "failed"}, &1)) == 2
+    assert %{closed_by: "api", answer: "Go on"} = hd(Questions.all(run))
   end
 
   test "K28-AC12 a question about a commit that is gone closes by itself", context do

@@ -77,18 +77,13 @@ defmodule KobaWeb.WorkHook do
 
     case Board.ticket(repository, number) do
       {:ok, ticket} ->
-        setting = Work.setting()
-
-        form = %{
-          "place" => setting.place,
-          "server" => setting.server || "",
-          # The later steps need what the earlier ones found, also when Git shows more.
-          "step" => "1",
-          "kind" => "feat",
-          "text" => ""
+        start = %{
+          ticket: ticket,
+          form: Work.form(),
+          error: nil,
+          unchecked?: Work.unchecked?(ticket)
         }
 
-        start = %{ticket: ticket, form: form, error: nil, unchecked?: Work.unchecked?(ticket)}
         {:halt, socket |> put(start: start) |> load_servers()}
 
       _ ->
@@ -106,7 +101,7 @@ defmodule KobaWeb.WorkHook do
   defp event("work-start", %{"start" => form}, %{assigns: %{work: %{start: %{}}}} = socket) do
     start = socket.assigns.work.start
 
-    case Work.start(start.ticket, Map.put(form, "mode", "steps")) do
+    case Work.start_steps(start.ticket, form) do
       {:ok, run} ->
         {:halt,
          socket

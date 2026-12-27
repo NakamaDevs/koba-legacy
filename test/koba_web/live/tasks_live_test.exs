@@ -320,4 +320,18 @@ defmodule KobaWeb.TasksLiveTest do
   test "K12-AC8 an unknown task goes back to the list", %{conn: conn} do
     assert {:error, {:live_redirect, %{to: "/tasks"}}} = live(conn, ~p"/tasks/none")
   end
+
+  test "K31-AC20 the page says when the next read of the tickets can start", %{conn: conn} do
+    Koba.ApiFixture.tracker!([])
+    Koba.ApiFixture.observe!([])
+    poller = start_supervised!(Koba.Observer.Poller)
+    _ = :sys.get_state(poller)
+    assert_received {:tracker, _}
+
+    {:ok, view, _} = live(conn, ~p"/tasks")
+    view |> element("#run-read-tickets") |> render_click()
+    assert has_element?(view, "#flash-error", ~r/can start at \d\d:\d\d:\d\d UTC/)
+    _ = :sys.get_state(poller)
+    refute_received {:tracker, _}
+  end
 end

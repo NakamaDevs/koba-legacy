@@ -1,7 +1,8 @@
 defmodule Koba.Api do
   @moduledoc """
-  What a program can ask Koba: four actions that only read. Each one calls the same functions as the
-  pages, and `KobaWeb.Api` checks the access before. See `docs/specs/k29-use-koba-from-outside.md`.
+  What a program can ask Koba: four actions that only read, and `start`, `stop`, and `answer`. Each one
+  calls the same functions as the pages, and `KobaWeb.Api` checks the access before. See
+  `docs/specs/k29-use-koba-from-outside.md` and `docs/specs/k31-act-from-outside.md`.
 
   The pinned versions of Ash have known advisories. So this domain has no data layer, no policy, no
   attribute, and no relationship, and a request cannot select, filter, or sort.
@@ -16,6 +17,8 @@ defmodule Koba.Api do
     authorize? false
     log_errors? false
 
+    # The other three actions have no route here: `AshJsonApi` needs one more package for POST. The plug
+    # calls them itself.
     routes do
       base_route "/", Koba.Api.State do
         route :get, "/status", :status

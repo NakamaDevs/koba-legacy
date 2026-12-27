@@ -238,15 +238,47 @@ defmodule Koba.Tasks do
   @doc "A time on the clock of this computer."
   def clock(time), do: time |> Schedule.to_local() |> Calendar.strftime("%a %Y-%m-%d %H:%M")
 
+  # A person cannot start the read of the tickets again in this time, in seconds.
+  @rest 60
+
+  @doc """
+  Why a person cannot start this task now, or nil: a text, and the time of the next start. During a read,
+  this time is not known. Only the read of the tickets has this limit, and its regular reads do not.
+  """
+  def rest(%{"id" => "read-tickets" = id}) do
+    now = DateTime.utc_now(:second)
+    last = Repo.one(from r in Run, where: r.task_id == ^id, order_by: [desc: r.id], limit: 1)
+    until = last && last.finished_at && DateTime.add(last.finished_at, @rest)
+
+    cond do
+      last == nil ->
+        nil
+
+      until == nil ->
+        %{until: nil, text: "Koba reads the tickets now."}
+
+      DateTime.diff(until, now) in 1..@rest ->
+        time = Calendar.strftime(until, "%H:%M:%S UTC")
+
+        %{
+          until: until,
+          text: "Koba read the tickets a moment ago. The next read can start at #{time}."
+        }
+
+      true ->
+        nil
+    end
+  end
+
+  def rest(_task), do: nil
+
   @doc "Starts a task by hand."
   def start(task) do
-    if read?(task) do
-      case Process.whereis(task["process"]) do
-        nil -> {:error, "The reads of Koba are not on"}
-        pid -> send(pid, :run_now) && {:ok, :started}
-      end
-    else
-      Server.start(task)
+    cond do
+      not read?(task) -> Server.start(task)
+      Process.whereis(task["process"]) == nil -> {:error, "The reads of Koba are not on"}
+      rest = rest(task) -> {:error, rest.text}
+      true -> send(task["process"], :run_now) && {:ok, :started}
     end
   end
 

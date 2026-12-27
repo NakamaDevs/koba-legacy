@@ -51,10 +51,28 @@ defmodule Koba.ApiFixture do
     {home, home |> Path.join(".koba/api-key") |> File.read!() |> String.trim()}
   end
 
-  @doc "The port of a server that answers with this function, or with Koba."
-  def server!(function \\ &KobaWeb.Endpoint.call(&1, [])) do
-    options = [plug: {__MODULE__, function}, ip: {127, 0, 0, 1}, port: 0, startup_log: false]
-    server = start_supervised!({Bandit, options}, id: make_ref())
+  @doc "Sends a request with the key of `key!/0`, without a server. Gives the status and the answer."
+  def ask(method, address, body \\ nil) do
+    key = Koba.Work.home() |> Path.join(".koba/api-key") |> File.read!() |> String.trim()
+
+    conn =
+      method
+      |> Plug.Test.conn(address, body && Jason.encode!(body))
+      |> Map.put(:host, "localhost")
+      |> Plug.Conn.put_req_header("authorization", "Bearer " <> key)
+      |> Plug.Conn.put_req_header("content-type", "application/json")
+      |> KobaWeb.Endpoint.call([])
+
+    {conn.status, Jason.decode!(conn.resp_body)}
+  end
+
+  @doc """
+  The port of a server that answers with this function, or with Koba. With an ID, `stop_supervised!/1` can
+  stop it, and with a port, another one starts there.
+  """
+  def server!(function \\ &KobaWeb.Endpoint.call(&1, []), id \\ make_ref(), port \\ 0) do
+    options = [plug: {__MODULE__, function}, ip: {127, 0, 0, 1}, port: port, startup_log: false]
+    server = start_supervised!({Bandit, options}, id: id)
     {:ok, {_address, port}} = ThousandIsland.listener_info(server)
     port
   end
@@ -66,7 +84,8 @@ defmodule Koba.ApiFixture do
   def koba(home, port, arguments, environment \\ []) do
     folder = Path.join(home, "another folder")
     File.mkdir_p!(folder)
-    errors = Path.join(home, "errors.txt")
+    # Two commands can run at the same time.
+    errors = Path.join(home, "errors.#{System.unique_integer([:positive])}")
 
     {output, status} =
       System.cmd(
@@ -112,6 +131,24 @@ defmodule Koba.ApiFixture do
 
   def observe!(repository \\ "example/repo", issues),
     do: :ok = Observer.observe(repository, fn _ -> {:ok, %{issues: issues, tags: []}} end)
+
+  @doc """
+  Replaces GitHub and Linear with these issues, or with a function. Each read tells the test
+  `{:tracker, repository}`.
+  """
+  def tracker!(issues) do
+    test = self()
+
+    answer =
+      if is_function(issues), do: issues, else: fn _ -> {:ok, %{issues: issues, tags: []}} end
+
+    Application.put_env(:koba, :read_tracker, fn repository ->
+      send(test, {:tracker, repository})
+      answer.(repository)
+    end)
+
+    on_exit(fn -> Application.delete_env(:koba, :read_tracker) end)
+  end
 
   def close!(repository \\ "example/repo", number) do
     closed = %{

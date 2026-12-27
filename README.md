@@ -154,8 +154,8 @@ if you can: the `gh` token can also write, although Koba has no code that does.
 
 ### Use Koba without the pages
 
-`bin/koba` shows the state of the Koba that works on this computer. Make a link to it from a folder of your
-`PATH`, for example:
+`bin/koba` shows the state of the Koba that works on this computer, and it starts, follows, stops, and answers
+the run of a ticket. Make a link to it from a folder of your `PATH`, for example:
 
 ```sh
 ln -s "$PWD/bin/koba" ~/.local/bin/koba
@@ -166,11 +166,21 @@ koba status                   # the open questions, the agents, and the reposito
 koba show 'owner/name#7'      # one ticket with its steps, decisions, time, and cost
 koba show 'owner/name#APP-7'  # a Linear ticket
 koba status --json            # the answer of the API, for a program
+
+koba start 'owner/name#7'     # the same as the button, or the active run
+koba wait 'owner/name#7'      # until the run is done, failed, or needs a person
+koba answer 'owner/name#7' 'CSV'
+koba stop 'owner/name#7'      # the worktree stays
 ```
 
-`KOBA_PORT` names another port than 4150. The exit status says what went wrong: `koba --help` shows the list.
+`KOBA_PORT` names another port than 4150. The exit status says what occurred, and `koba --help` shows the list.
+For example, `koba wait` gives 6 for a run that is done, 7 for one that failed, and 8 for one that needs you.
 
-A program can also ask the API. It only reads:
+**Some questions need the page.** When a rule of Koba refused an action, or an agent asks for a permission, only
+the owner can answer on the page of the ticket. The command and the API refuse each answer to such a question,
+and they do not start the ticket again after you said no.
+
+A program can also ask the API:
 
 | Address | Answer |
 |---|---|
@@ -178,6 +188,14 @@ A program can also ask the API. It only reads:
 | `/api/tickets` | All open tickets, or those of `?repository=owner/name` |
 | `/api/tickets/owner/name/7` | One ticket with its run |
 | `/api/questions` | The questions that wait for you |
+
+These addresses act. Each one needs `POST`, the type `application/json`, and a JSON object:
+
+| Address | Fields |
+|---|---|
+| `/api/tickets/owner/name/7/start` | `kind`, `place`, `step`, and `message`, each one optional |
+| `/api/tickets/owner/name/7/stop` | None: `{}` |
+| `/api/questions/ID/answer` | `answer` |
 
 ```sh
 printf 'Authorization: Bearer %s\n' "$(cat ~/.koba/api-key)" |
@@ -187,9 +205,10 @@ printf 'Authorization: Bearer %s\n' "$(cat ~/.koba/api-key)" |
 - Koba makes the key in `~/.koba/api-key` when it starts. To get a new key, remove the file and start Koba
   again.
 - The API answers only this computer, and not through `tailscale serve`. Koba cannot see a raw tunnel.
-- Each program of your user can read the key, also an agent.
+- Each program of your user can read the key, also an agent. So a program can start and stop your tickets, and
+  this uses your allowance of the models.
 
-See [the rules](docs/specs/k29-use-koba-from-outside.md).
+See the rules [to read](docs/specs/k29-use-koba-from-outside.md) and [to act](docs/specs/k31-act-from-outside.md).
 
 ## Check
 
@@ -231,6 +250,7 @@ mise run git-hooks:install   # run it before each push
 - [K28: ask at once when only the owner can permit a change](docs/specs/k28-ask-at-once.md)
 - [K29: use Koba from an API, a command, and MCP](docs/specs/k29-use-koba-from-outside.md)
 - [K30: keep the Git commands of the tests out of the real repository](docs/specs/k30-tests-outside-the-repository.md)
+- [K31: start, follow, and answer a ticket from the API and the command](docs/specs/k31-act-from-outside.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)
 - `lib/koba/tickets/rules.ex` holds the state rules. They do not use Jido.

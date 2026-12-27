@@ -1,6 +1,7 @@
 # K29: Use Koba from an API, a command, and MCP
 
-Issue: #43. Release: `v0.23.0` for part 1. State: part 1 is released. Part 2 is #62 and part 3 is #63; both have no plan and no code yet.
+Issue: #43. Release: `v0.23.0` for part 1. State: part 1 is released. Part 2 is #62, with its own
+spec [K31](k31-act-from-outside.md). Part 3 is #63, and it has no plan and no code yet.
 
 ## Goal
 
@@ -14,7 +15,7 @@ Each part has its own run and its own release.
 | Part | What it gives | State |
 |---|---|---|
 | 1. Read | The API for the status, the tickets, one ticket, and the open questions. The commands `koba status` and `koba show` | This spec, `v0.23.0` |
-| 2. Act | `koba start`, `koba wait`, `koba stop`, and `koba answer` | Only the decisions of the issue |
+| 2. Act | `koba start`, `koba wait`, `koba stop`, and `koba answer` | [K31](k31-act-from-outside.md), `v0.24.0` |
 | 3. MCP | The read actions and `start`, with `ash_ai` | Only the decisions of the issue |
 
 All decisions and criteria below are for part 1, if they do not name another part.
@@ -36,6 +37,7 @@ All decisions and criteria below are for part 1, if they do not name another par
 **What the API gives**
 
 4. **There are four addresses, and each one only reads.** Each answer is JSON.
+   [K31](k31-act-from-outside.md) adds three addresses that act, and more fields for a run and a question.
 
    | Request | Answer |
    |---|---|
@@ -113,11 +115,13 @@ All decisions and criteria below are for part 1, if they do not name another par
     | 4 | Koba does not know this ticket |
     | 5 | The key is missing, or Koba refused the request |
 
+    [K31](k31-act-from-outside.md) adds the statuses 6 to 10.
+
 **Later parts, from the issue**
 
-20. **Part 2:** `start` calls the same function as the button. When a ticket has an active run, it gives this run
-    and starts nothing. `wait` ends when the run is done, failed, or needs a person, and each case has its own
-    exit status that is not in the table above.
+20. **Part 2, now in [K31](k31-act-from-outside.md):** `start` calls the same function as the button. When
+    a ticket has an active run, it gives this run and starts nothing. `wait` ends when the run is done, failed, or
+    needs a person, and each case has its own exit status that is not in the table above.
 21. **Part 3:** an AI application can read, and it can start a ticket. It has no tool to answer a question,
     permit an action without evidence, stop a run, change a setting, or send to Discord. An answer marks text of
     a ticket or an agent as data.
@@ -128,8 +132,8 @@ All decisions and criteria below are for part 1, if they do not name another par
   not a program of this user.
 - Koba cannot see a raw tunnel, such as SSH port forwarding, as in K26. Such a request still needs the key.
 - The pinned versions have 7 known advisories. The corrections are in `ash` 3.43.0 and `ash_json_api` 1.9.0,
-  which are younger than 7 days. Decision 3 keeps their functions out of use. The first change of part 2 must
-  look at newer versions.
+  which are younger than 7 days. Decision 3 keeps their functions out of use. They are 7 days old on 2027-01-02,
+  and the upgrade is not a part of K31.
 - The command sends the key to the program that listens on its port of loopback. When Koba does not run, another
   program of this computer can listen there. If this happens, make a new key, as in decision 11.
 - The state is as old as the last read of the tracker, as on the pages. The answer has the time of this read.
@@ -141,7 +145,8 @@ All decisions and criteria below are for part 1, if they do not name another par
 
 ## Criteria
 
-These are the criteria of part 1. Parts 2 and 3 add their own ones. All data in the tests is synthetic, and each
+These are the criteria of part 1. Parts 2 and 3 add their own ones. K31-AC18 replaces the list of actions in
+K29-AC2, and K29-AC15 is then only for the addresses of this spec. All data in the tests is synthetic, and each
 test has its own home folder.
 
 ```gherkin

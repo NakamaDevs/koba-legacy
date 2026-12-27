@@ -9,6 +9,7 @@ defmodule KobaWeb.ApiTest do
   alias Koba.{Repo, Trackers}
 
   @addresses ~w(/api/status /api/tickets /api/tickets/example/repo/1 /api/questions)
+  @acts ~w(/api/tickets/example/repo/1/start /api/tickets/example/repo/1/stop /api/questions/1/answer)
   @no_key %{
     "error" => %{"code" => "no_key", "text" => "This request does not have the key of Koba."}
   }
@@ -120,7 +121,8 @@ defmodule KobaWeb.ApiTest do
     wrong = String.duplicate("a", 43)
 
     for address <-
-          @addresses ++ ~w(/api /api/ /api/none /api/tickets/example/repo/99 /api/open_api),
+          @addresses ++
+            @acts ++ ~w(/api /api/ /api/none /api/tickets/example/repo/99 /api/open_api),
         method <- [:get, :post, :head],
         conn <- [
           conn,
@@ -167,7 +169,7 @@ defmodule KobaWeb.ApiTest do
         ) ++
         for(peer <- [{10, 0, 0, 2}, {100, 64, 0, 9}], do: %{good | remote_ip: peer})
 
-    for conn <- refused, address <- ["/api/none" | @addresses] do
+    for conn <- refused, address <- ["/api/none" | @addresses] ++ @acts do
       assert conn |> get(address) |> body(403) == @refused
     end
 
@@ -272,24 +274,29 @@ defmodule KobaWeb.ApiTest do
     end)
   end
 
-  test "K29-AC15 other methods do nothing", %{good: good} do
-    rows = fn ->
-      for table <-
-            ~w(work_runs work_attempts work_questions repository_reads jido_persistence_records),
-          {:ok, %{rows: rows}} <- [
-            Repo.query("SELECT * FROM #{table} ORDER BY 1", [], mode: :savepoint)
-          ],
-          do: {table, rows}
-    end
+  defp rows do
+    for table <-
+          ~w(work_runs work_attempts work_questions repository_reads jido_persistence_records),
+        {:ok, %{rows: rows}} <- [
+          Repo.query("SELECT * FROM #{table} ORDER BY 1", [], mode: :savepoint)
+        ],
+        do: {table, rows}
+  end
 
-    # The agents of the tickets still tidy their own records after the read of the setup.
+  # The agents of the tickets still tidy their own records after the read of the setup.
+  defp settled_rows do
     Koba.AgentFixture.wait_until(fn ->
-      now = rows.()
-      receive(do: (:never -> :ok), after: (200 -> now == rows.()))
+      now = rows()
+      receive(do: (:never -> :ok), after: (200 -> now == rows()))
     end)
 
-    before = rows.()
-    assert length(before) >= 4
+    rows = rows()
+    assert length(rows) >= 4
+    rows
+  end
+
+  test "K29-AC15 other methods do nothing", %{good: good} do
+    before = settled_rows()
 
     for method <- [:post, :put, :patch, :delete, :options, :head],
         address <- ["/api/none" | @addresses] do
@@ -303,8 +310,185 @@ defmodule KobaWeb.ApiTest do
     conn = post(good, "/api/status", %{"_method" => "GET"})
     body(conn, 405)
 
+    # The addresses that act permit only POST.
+    for method <- [:get, :put, :patch, :delete, :options, :head], address <- @acts do
+      conn = good |> put_req_header("content-type", "application/json")
+      conn = dispatch(conn, @endpoint, method, address, if(method != :get, do: "{}"))
+      answer = body(conn, 405)
+      if method != :head, do: assert(%{"error" => %{"code" => "only_post"}} = answer)
+      assert get_resp_header(conn, "allow") == ["POST"]
+    end
+
     assert actions() == []
-    assert rows.() == before
+    assert rows() == before
+  end
+
+  # A run that `stop` could end, and a question that `answer` could answer. Koba reads no tracker.
+  defp acts! do
+    tracker!([issue(1), issue(2), issue(3)])
+    run = run!(1, [mode: "steps", state: "waits"], [{7, "claude", "done", []}])
+    ask!(run)
+    [question] = Koba.Work.Questions.open(run)
+
+    [
+      {"/api/tickets/example/repo/2/start", %{"message" => "SECRET-WORDS"}},
+      {"/api/tickets/example/repo/3/start", %{}},
+      {"/api/tickets/example/repo/1/stop", %{}},
+      {"/api/questions/#{question.id}/answer", %{"answer" => "CSV"}}
+    ]
+  end
+
+  defp send_json(conn, address, body, type \\ "application/json") do
+    conn = if type, do: put_req_header(conn, "content-type", type), else: conn
+    post(conn, address, if(is_binary(body), do: body, else: Jason.encode!(body)))
+  end
+
+  test "K31-AC16 without access, nothing starts, stops, or changes", context do
+    %{conn: conn, good: good} = context
+    acts = acts!()
+    before = settled_rows()
+
+    for {address, body} <- acts do
+      for conn <- [conn, with_key(conn, ""), with_key(conn, String.duplicate("a", 43))],
+          do: assert(conn |> send_json(address, body) |> body(401) == @no_key)
+
+      for conn <- [
+            %{good | host: "example.test"},
+            %{good | remote_ip: {100, 64, 0, 9}},
+            put_req_header(good, "origin", "https://example.test"),
+            put_req_header(good, "origin", "null"),
+            put_req_header(good, "x-forwarded-for", "127.0.0.1"),
+            put_req_header(good, "tailscale-user-login", "owner@example.test")
+          ],
+          do: assert(conn |> send_json(address, body) |> body(403) == @refused)
+    end
+
+    assert actions() == []
+    assert rows() == before
+    refute_received {:tracker, _}
+  end
+
+  test "K31-AC17 a wrong request changes nothing", %{good: good} do
+    acts = acts!()
+    before = settled_rows()
+
+    for {address, body} <- acts do
+      for type <- [
+            "text/plain",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data; boundary=a",
+            "application/vnd.api+json",
+            "application/json; charset=utf-16",
+            "json"
+          ] do
+        assert %{"error" => %{"code" => "wrong_type"}} =
+                 good |> send_json(address, body, type) |> body(415)
+      end
+
+      long = Jason.encode!(%{"message" => String.duplicate("a", 16_000)})
+      assert %{"error" => %{"code" => "too_long"}} = good |> send_json(address, long) |> body(413)
+
+      for wrong <- ["", "[]", "null", "\"a\"", "{", "{} {}", <<123, 255, 125>>, ~s({"none": 1})] do
+        assert %{"error" => %{"code" => "wrong_body"}} =
+                 good |> send_json(address, wrong) |> body(400)
+      end
+    end
+
+    start = "/api/tickets/example/repo/2/start"
+
+    for wrong <- [
+          %{kind: "none"},
+          %{place: "mini"},
+          %{step: 0},
+          %{step: "7"},
+          %{message: ""},
+          %{may_push: true},
+          %{server: "mini"}
+        ],
+        do: good |> send_json(start, wrong) |> body(400)
+
+    # The adapter of the tests cannot send a body without a type.
+    conn = post(good, start)
+    assert %{"error" => %{"code" => "wrong_type"}} = body(conn, 415)
+
+    {answer, _} = List.last(acts)
+    for wrong <- [%{}, %{answer: " "}], do: good |> send_json(answer, wrong) |> body(400)
+
+    # An address that acts takes nothing from the query.
+    good |> send_json(answer <> "?answer=CSV", %{}) |> body(400)
+
+    assert actions() == []
+    assert rows() == before
+    refute_received {:tracker, _}
+  end
+
+  test "K31-AC17 the size counts bytes, and exactly 16,000 are good", %{good: good} do
+    body = fn size -> String.pad_trailing("{}", size) end
+    address = "/api/tickets/example/repo/1/stop"
+    assert %{"error" => _} = good |> send_json(address, body.(16_000)) |> body(409)
+    assert %{"error" => _} = good |> send_json(address, body.(16_001)) |> body(413)
+  end
+
+  test "K31-AC10 K31-AC6 each error has its status", %{good: good} do
+    ask = fn address, body, status ->
+      %{"error" => error} = good |> send_json(address, body) |> body(status)
+      assert Map.keys(error) == ["code", "text"]
+      error["code"]
+    end
+
+    start_supervised!({Task.Supervisor, name: Koba.Work.Programs})
+    start_supervised!({Koba.Work.Server, tick: nil})
+    assert ask.("/api/tickets/example/repo/1/stop", %{}, 409) == "no_run"
+    assert ask.("/api/tickets/example/none/1/start", %{}, 404) == "not_found"
+    assert ask.("/api/questions/99/answer", %{answer: "CSV"}, 404) == "unknown_question"
+    assert ask.("/api/questions/%20/answer", %{answer: "CSV"}, 404) == "unknown_question"
+    assert ask.("/api/tickets/example/repo/1%00/stop", %{}, 404) == "not_found"
+
+    run = run!(1, [mode: "steps", state: "waits"], [{12, "program", "returned", []}])
+    ask!(run, %{"reason" => "koba:control"})
+    [question] = Koba.Work.Questions.open(run)
+    address = "/api/questions/#{question.id}/answer"
+    assert ask.(address, %{answer: "CSV"}, 409) == "only_page"
+    assert Koba.Work.Questions.open(run) == [question]
+  end
+
+  test "K31-AC17 the key and the body are not in the log", %{key: key} do
+    port = server!()
+    level = Logger.level()
+    on_exit(fn -> Logger.configure(level: level) end)
+
+    ask = fn address, body ->
+      Req.post!("http://localhost:#{port}#{address}",
+        headers: [{"authorization", "Bearer " <> key}, {"content-type", "application/json"}],
+        body: body,
+        decode_body: false,
+        retry: false
+      )
+    end
+
+    log =
+      capture_log(fn ->
+        Logger.configure(level: :debug)
+        start = "/api/tickets/example/repo/1/start"
+        words = ~s({"message": "SECRET-WORDS", "none": "SECRET-WORDS"})
+        long = Jason.encode!(%{message: String.duplicate("SECRET-WORDS", 2_000)})
+        broken = [ask.(start, words), ask.(start, "{SECRET-WORDS"), ask.(start, long)]
+        assert Enum.map(broken, & &1.status) == [400, 400, 413]
+
+        # Without its table, the action has an error, and its text can have the request.
+        Repo.query!("ALTER TABLE work_questions RENAME TO gone")
+        question = ask.("/api/questions/12345/answer", ~s({"answer": "SECRET-WORDS"}))
+        assert question.status == 500
+        assert Jason.decode!(question.body)["error"]["code"] == "error"
+        for answer <- [question | broken], do: refute(inspect(answer) =~ ~r/SECRET|#{key}/)
+        Logger.configure(level: level)
+      end)
+
+    # The name of the error and its place, without its text.
+    assert log =~ "The API has an error: Ash.Error.Unknown"
+    assert log =~ "lib/koba/api/act.ex"
+    refute log =~ "SECRET"
+    refute log =~ key
   end
 
   test "K29-AC15 an unknown ticket and an unknown address give 404", %{good: good} do

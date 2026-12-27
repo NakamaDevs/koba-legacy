@@ -12,6 +12,8 @@ defmodule Koba.TasksTest do
     "only_changes" => true
   }
 
+  @tickets "read-tickets"
+
   setup do
     Phoenix.PubSub.subscribe(Koba.PubSub, "tasks")
     :ok
@@ -359,5 +361,87 @@ defmodule Koba.TasksTest do
   defp runs(task_id) do
     {runs, _count} = Tasks.history(task_id, 100)
     Repo.preload(runs, :items)
+  end
+
+  # The process that reads the tickets, after its first read.
+  defp poller! do
+    Koba.ApiFixture.tracker!([])
+    Koba.ApiFixture.observe!([])
+    poller = start_supervised!(Koba.Observer.Poller)
+    _ = :sys.get_state(poller)
+    assert_received {:tracker, "example/repo"}
+    poller
+  end
+
+  defp earlier!(seconds) do
+    Repo.update_all(
+      from(r in Tasks.Run, where: r.task_id == @tickets and not is_nil(r.finished_at)),
+      set: [finished_at: DateTime.add(DateTime.utc_now(:second), -seconds)]
+    )
+  end
+
+  test "K31-AC20 a person cannot start the read of the tickets again for 60 seconds" do
+    task = Tasks.find(@tickets)
+    assert Tasks.rest(task) == nil
+    poller = poller!()
+
+    assert %{until: %DateTime{} = until, text: text} = Tasks.rest(task)
+    assert DateTime.diff(until, DateTime.utc_now()) in 50..60
+    assert text =~ Calendar.strftime(until, "%H:%M:%S UTC")
+    for _ <- 1..3, do: assert(Tasks.start(task) == {:error, text})
+
+    # A message that was on its way before the read ended.
+    for _ <- 1..3, do: send(poller, :run_now)
+    _ = :sys.get_state(poller)
+    refute_received {:tracker, _}
+
+    earlier!(59)
+    assert {:error, _} = Tasks.start(task)
+    earlier!(60)
+    assert Tasks.rest(task) == nil
+
+    # Two pages at the same moment: both can send it, and Koba reads one time.
+    :ok = :sys.suspend(poller)
+    for _ <- 1..3, do: assert({:ok, :started} = Tasks.start(task))
+    :ok = :sys.resume(poller)
+    _ = :sys.get_state(poller)
+    assert_received {:tracker, "example/repo"}
+    refute_received {:tracker, _}
+
+    # The regular read has no limit, and the other reads have none.
+    send(poller, :read)
+    _ = :sys.get_state(poller)
+    assert_received {:tracker, "example/repo"}
+    Tasks.record("read-pulls", "schedule", [{"pulls", fn -> :ok end}])
+    assert Tasks.rest(Tasks.find("read-pulls")) == nil
+  end
+
+  test "K31-AC20 a person cannot start the read during a read" do
+    poller!()
+    earlier!(61)
+    test = self()
+
+    Koba.ApiFixture.tracker!(fn _ ->
+      send(test, {:reads, self()})
+
+      receive do
+        :finish -> {:ok, %{issues: [], tags: []}}
+      end
+    end)
+
+    task = Tasks.find(@tickets)
+    {:ok, :started} = Tasks.start(task)
+    assert_receive {:reads, reader}
+    assert {:error, "Koba reads the tickets now."} = Tasks.start(task)
+    assert %{until: nil} = Tasks.rest(task)
+    send(reader, :finish)
+    _ = :sys.get_state(Koba.Observer.Poller)
+    assert %{until: %DateTime{}} = Tasks.rest(task)
+  end
+
+  test "K31-AC20 a broken read does not stop the next one" do
+    Tasks.open(@tickets, "schedule")
+    poller!()
+    assert %{until: %DateTime{}} = Tasks.rest(Tasks.find(@tickets))
   end
 end

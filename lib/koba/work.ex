@@ -96,6 +96,24 @@ defmodule Koba.Work do
 
   defp id(repository, number), do: {String.downcase(repository), to_string(number)}
 
+  @doc "The fields of the form before a person changes one."
+  def form do
+    setting = setting()
+
+    %{
+      "place" => setting.place,
+      "server" => setting.server || "",
+      # The later steps need what the earlier ones found, also when Git shows more.
+      "step" => "1",
+      "kind" => "feat",
+      "text" => ""
+    }
+  end
+
+  @doc "Starts a run with steps, as the page and the API do. A field that is missing has the value of `form/0`."
+  def start_steps(ticket, fields),
+    do: start(ticket, form() |> Map.merge(fields) |> Map.put("mode", "steps"))
+
   @doc """
   Starts an agent for a ticket of `Koba.Board`. The options are the fields of the form: `place`,
   `server`, `kind`, `step`, `text`, and `may_push`. With `mode` as "steps", each step is a program

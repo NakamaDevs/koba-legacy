@@ -458,10 +458,10 @@ defmodule Koba.Work.Runner do
 
   @doc """
   Saves the answer of the owner. Gives `:go` when the run goes on, or `:stop`. A question of Koba also
-  accepts other words, and then the next sessions get them.
+  accepts other words, and then the next sessions get them. For `by`, see `Questions.answered/2`.
   """
-  def answer(question, answer) do
-    Questions.answered([{question, answer}])
+  def answer(question, answer, by \\ "answer") do
+    Questions.answered([{question, answer}], by)
     run = Work.get(question.run_id)
 
     cond do

@@ -1,7 +1,7 @@
 defmodule KobaWeb.TicketsLive do
   use KobaWeb, :live_view
 
-  alias Koba.{Board, Cleanup, Observer, Pulls, Trackers, Workspace}
+  alias Koba.{Board, Cleanup, Observer, Pulls, Tasks, Trackers, Workspace}
 
   # A browser needs seconds for a table with a thousand tickets.
   @limit 150
@@ -13,9 +13,10 @@ defmodule KobaWeb.TicketsLive do
       Workspace.subscribe()
       Cleanup.subscribe()
       Pulls.subscribe()
+      Tasks.subscribe()
     end
 
-    {:ok, assign(socket, page_title: "Tickets")}
+    {:ok, socket |> assign(page_title: "Tickets", rest_timer: nil) |> rest()}
   end
 
   @impl true
@@ -29,9 +30,39 @@ defmodule KobaWeb.TicketsLive do
   end
 
   @impl true
+  def handle_event("read_now", _params, socket) do
+    socket =
+      case "read-tickets" |> Tasks.find() |> Tasks.start() do
+        {:error, message} -> put_flash(socket, :error, message)
+        {:ok, _} -> clear_flash(socket)
+      end
+
+    {:noreply, rest(socket)}
+  end
+
+  @impl true
   def handle_info(event, socket)
       when event in [:observed, :workspace_observed, :cleanup_observed, :pulls_observed],
       do: {:noreply, load(socket)}
+
+  def handle_info(event, socket) when event in [:read_rest, {:task_changed, "read-tickets"}],
+    do: {:noreply, rest(socket)}
+
+  def handle_info({:task_changed, _}, socket), do: {:noreply, socket}
+
+  # When Koba can read the tickets again. Nothing says that this time came, so a timer looks again.
+  defp rest(socket) do
+    if timer = socket.assigns.rest_timer, do: Process.cancel_timer(timer)
+    rest = "read-tickets" |> Tasks.find() |> Tasks.rest()
+
+    timer =
+      if connected?(socket) && rest && rest.until do
+        wait = max(DateTime.diff(rest.until, DateTime.utc_now(), :millisecond), 0)
+        Process.send_after(self(), :read_rest, wait)
+      end
+
+    assign(socket, rest: rest, rest_timer: timer)
+  end
 
   defp load(socket) do
     only = socket.assigns.only
@@ -104,6 +135,21 @@ defmodule KobaWeb.TicketsLive do
         <p id="last-good-read" class="text-sm text-muted-foreground">
           Last good read: {read_time(@board.read_at)}
         </p>
+        <div class="my-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <.button
+            id="read-now"
+            size="sm"
+            variant="outline"
+            class="gap-1.5"
+            phx-click="read_now"
+            disabled={@rest != nil}
+          >
+            <.lucide name="lucide-refresh-cw" /> Read now
+          </.button>
+          <p :if={@rest} id="read-rest" class="text-sm text-muted-foreground" role="status">
+            {@rest.text}
+          </p>
+        </div>
         <.link
           id="plan-link"
           navigate={plan_path(@only)}

@@ -2,26 +2,36 @@ defmodule KobaWeb.Api do
   @moduledoc """
   Answers each request under `/api`. It is the first plug of the endpoint, so the page of errors for
   development and the parser of a body never get such a request, which has the key. See
-  `docs/specs/k29-use-koba-from-outside.md`.
+  `docs/specs/k29-use-koba-from-outside.md`, and `docs/specs/k31-act-from-outside.md` for the addresses
+  that act.
 
-  The order is: where the request comes from, its key, its method, and then `Koba.Api`.
+  The order is: where the request comes from, its key, its method, its body, and then `Koba.Api`.
   """
   import Plug.Conn
 
   require Logger
 
-  alias Koba.Api.Key
+  alias Koba.Api.{Act, Key, State}
   alias KobaWeb.{Access, ApiRouter}
 
   @texts %{
     "refused" => "Koba does not answer this kind of request.",
     "no_key" => "This request does not have the key of Koba.",
     "only_get" => "Koba permits only GET here.",
+    "only_post" => "Koba permits only POST here.",
+    "wrong_type" => "The body must have the type application/json.",
+    "too_long" => "The body has more than 16,000 bytes.",
+    "wrong_body" => "The body must be a JSON object.",
     "wrong_address" => "The address has a part that Koba cannot read.",
     "no_address" => "Koba does not know this address.",
     "not_found" => "Koba does not know this ticket.",
     "error" => "Koba has an error. Its log has the reason."
   }
+
+  # The other errors of an action have the status 409.
+  @missing ~w(not_found unknown_question)
+  # In bytes.
+  @longest 16_000
 
   def init(options), do: options
 
@@ -31,12 +41,81 @@ defmodule KobaWeb.Api do
     cond do
       not (Access.local?(conn) and own_origin?(conn)) -> error(conn, 403, "refused")
       Key.check(key(conn)) != :ok -> error(conn, 401, "no_key")
+      action = action(path) -> act(conn, path, action)
       conn.method != "GET" -> conn |> put_resp_header("allow", "GET") |> error(405, "only_get")
       true -> read(conn, path)
     end
   end
 
   def call(conn, _options), do: conn
+
+  # The addresses that act. All others only read.
+  defp action(["tickets", _owner, _name, _number, action]) when action in ~w(start stop),
+    do: action
+
+  defp action(["questions", _id, "answer"]), do: "answer"
+  defp action(_path), do: nil
+
+  defp act(%{method: "POST"} = conn, path, action) do
+    with {:path, true} <- {:path, Enum.all?(path, &readable?/1)},
+         {:type, true} <- {:type, json?(conn)},
+         {:ok, text, conn} <- text(conn),
+         {:ok, body} <- Jason.decode(text),
+         {:ok, fields} <- Act.check(action, body) do
+      run(conn, input(action, Enum.map(path, &URI.decode/1), fields))
+    else
+      {:path, false} -> error(conn, 404, "not_found")
+      {:type, false} -> error(conn, 415, "wrong_type")
+      {:long, conn} -> error(conn, 413, "too_long")
+      # This text names a field that Koba knows, and never a value.
+      {:error, "" <> text} -> error(conn, 400, "wrong_body", text)
+      {:error, _} -> error(conn, 400, "wrong_body")
+    end
+  end
+
+  defp act(conn, _path, _action),
+    do: conn |> put_resp_header("allow", "POST") |> error(405, "only_post")
+
+  defp input("answer", ["questions", id, _], fields),
+    do: {:answer, %{id: id, answer: fields["answer"]}}
+
+  defp input("start", ["tickets", owner, name, number, _], fields),
+    do: {:start, %{repository: "#{owner}/#{name}", number: number, fields: fields}}
+
+  defp input("stop", ["tickets", owner, name, number, _], _fields),
+    do: {:stop, %{repository: "#{owner}/#{name}", number: number}}
+
+  defp run(conn, {action, arguments}) do
+    answer = State |> Ash.ActionInput.for_action(action, arguments) |> Ash.run_action!()
+
+    status =
+      case answer do
+        %{error: %{code: code}} when code in @missing -> 404
+        %{error: _} -> 409
+        _ -> 200
+      end
+
+    conn |> put_status(status) |> answer(answer)
+  catch
+    kind, reason -> broken(conn, kind, reason, __STACKTRACE__)
+  end
+
+  defp json?(conn) do
+    with [type] <- get_req_header(conn, "content-type"),
+         {:ok, "application", "json", more} <- Plug.Conn.Utils.content_type(type) do
+      String.downcase(Map.get(more, "charset", "utf-8")) == "utf-8"
+    else
+      _ -> false
+    end
+  end
+
+  defp text(conn) do
+    case read_body(conn, length: @longest) do
+      {:ok, text, conn} when byte_size(text) <= @longest -> {:ok, text, conn}
+      {:error, reason} -> {:error, reason}
+      {_more, _text, conn} -> {:long, conn}
+    end
+  end
 
   defp own_origin?(conn) do
     own = "#{conn.scheme}://#{conn |> get_req_header("host") |> List.first(conn.host)}"
@@ -96,13 +175,20 @@ defmodule KobaWeb.Api do
   defp ask(conn) do
     conn |> ApiRouter.call(ApiRouter.init([])) |> halt()
   catch
-    kind, reason ->
-      # Only the error, and not the request.
-      Logger.error(
-        "The API has an error: " <> Exception.format(kind, reason, places(__STACKTRACE__))
-      )
+    kind, reason -> broken(conn, kind, reason, __STACKTRACE__)
+  end
 
-      error(conn, 500, "error")
+  defp broken(conn, kind, reason, stack) do
+    Logger.error("The API has an error: " <> about(conn.method, kind, reason, stack))
+    error(conn, 500, "error")
+  end
+
+  # Only the error, and not the request. The text of an error can have a value of a body.
+  defp about("GET", kind, reason, stack), do: Exception.format(kind, reason, places(stack))
+
+  defp about(_method, kind, reason, stack) do
+    name = if is_exception(reason), do: inspect(reason.__struct__), else: to_string(kind)
+    name <> "\n" <> Exception.format_stacktrace(places(stack))
   end
 
   # The place of an error can have the values of a call.
@@ -126,8 +212,15 @@ defmodule KobaWeb.Api do
     conn |> put_status(500) |> body("error")
   end
 
-  defp error(conn, status, code),
-    do: conn |> put_status(status) |> body(code) |> Map.put(:state, :set) |> send_resp() |> halt()
+  defp error(conn, status, code, text \\ nil),
+    do: conn |> put_status(status) |> answer(%{error: %{code: code, text: text || @texts[code]}})
+
+  defp answer(conn, answer) do
+    conn
+    |> put_resp_content_type("application/json")
+    |> send_resp(conn.status, Jason.encode!(answer))
+    |> halt()
+  end
 
   defp body(conn, code) do
     conn

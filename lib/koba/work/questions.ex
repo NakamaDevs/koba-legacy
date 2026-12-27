@@ -140,15 +140,18 @@ defmodule Koba.Work.Questions do
   def select(question, answer),
     do: question |> Ecto.Changeset.change(selected: answer) |> Repo.update!()
 
-  @doc "The agent has these answers. A read of the message can be first, so the state does not count."
-  def answered(answers) do
+  @doc """
+  The agent has these answers. A read of the message can be first, so the state does not count. `by` is
+  "answer" for the owner on the page, and "api" for a program.
+  """
+  def answered(answers, by \\ "answer") do
     for {question, answer} <- answers do
       question
       |> Ecto.Changeset.change(
         state: "answered",
         selected: nil,
         answer: answer,
-        closed_by: "answer",
+        closed_by: by,
         closed_at: now()
       )
       |> Repo.update!()

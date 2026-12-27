@@ -1,10 +1,19 @@
 defmodule Koba.ApiCommandTest do
-  @moduledoc "The command `bin/koba`. See `docs/specs/k29-use-koba-from-outside.md`."
+  @moduledoc """
+  The command `bin/koba`. See `docs/specs/k29-use-koba-from-outside.md` and
+  `docs/specs/k31-act-from-outside.md`.
+  """
   use KobaWeb.ConnCase, async: false
 
   import ExUnit.CaptureLog
   import Koba.ApiFixture
   import Plug.Conn
+
+  alias Koba.{AgentFixture, Work}
+  alias Koba.Work.{Attempts, Questions}
+
+  @ticket "example/repo#1"
+  @quick [{"KOBA_WAIT_EVERY", "0.05"}, {"KOBA_WAIT_LIMIT", "20"}]
 
   setup do
     start_supervised!(Koba.Jido)
@@ -281,5 +290,496 @@ defmodule Koba.ApiCommandTest do
       end)
 
     assert log == ""
+  end
+
+  # A place for real runs, with a false Claude and a false Rex. The home folder of this place gets a key.
+  defp agents!(context, hold \\ true) do
+    root = AgentFixture.agents!()
+    if hold, do: File.write!(Path.join(root, "hold"), "")
+    on_exit(fn -> File.rm_rf(Path.join(root, "hold")) end)
+    tracker!([issue(1), issue(2)])
+    start_supervised!(Koba.Observer.Once)
+    observe!([issue(1), issue(2)])
+    :ok = Koba.Api.Key.create()
+    Map.merge(context, %{root: root, home: Work.home()})
+  end
+
+  # Rex takes the first tab and says nothing more, so no process of Koba works in the background.
+  defp quiet!(context) do
+    File.write!(Path.join(context.root, "silent"), "")
+    Work.save_setting(place: "rex", server: nil, folders: %{})
+    context
+  end
+
+  defp settled(run),
+    do: AgentFixture.wait_for(run.id, &(&1.block != nil or &1.finished_at != nil))
+
+  # A server that tells the test about each request.
+  defp told!(id \\ :told, port \\ 0) do
+    test = self()
+
+    server!(
+      fn conn ->
+        conn = KobaWeb.Endpoint.call(conn, [])
+        send(test, :looked)
+        conn
+      end,
+      id,
+      port
+    )
+  end
+
+  defp later(context, port, arguments, environment \\ @quick),
+    do: Task.async(fn -> koba(context.home, port, arguments, environment) end)
+
+  # Two more looks, so that the second one began after this call.
+  defp looks! do
+    forget()
+    for _ <- 1..2, do: assert_receive(:looked, 5_000)
+  end
+
+  defp forget do
+    receive do
+      :looked -> forget()
+    after
+      0 -> :ok
+    end
+  end
+
+  test "K31-AC1 koba start starts the same run as the button", context do
+    context = context |> agents!() |> quiet!()
+    port = server!()
+    {:ok, ticket} = Koba.Board.ticket("example/repo", 1)
+    {:ok, button} = Work.start_steps(ticket, Work.form())
+
+    text = koba!(context, port, ["start", "example/repo#2"])
+    assert text =~ "Koba started a run"
+    assert text =~ "koba wait 'example/repo#2'"
+
+    same = &Map.take(&1, [:mode, :place, :server, :step, :prompt, :may_push, :parts])
+    [api] = Work.runs("example/repo", 2)
+    assert same.(settled(button)) == same.(settled(api))
+  end
+
+  test "K31-AC1 each value of koba start goes to Koba as it is", context do
+    test = self()
+
+    port =
+      server!(fn conn ->
+        {:ok, body, conn} = read_body(conn)
+        type = get_req_header(conn, "content-type")
+        send(test, {:asked, conn.method, conn.request_path, type, Jason.decode!(body)})
+        answer = %{started: true, run: %{state: "starting", step: 7, cost: 0.0}}
+        conn |> put_resp_content_type("application/json") |> send_resp(200, Jason.encode!(answer))
+      end)
+
+    values = ~w(--kind fix --place rex --step 7 --message)
+    # A value can look like an option.
+    for message <- ["Größe \u{1F600}\n'x' $HOME", "--json", "--help"] do
+      koba!(context, port, ["start", "example/repo#APP-1"] ++ values ++ [message])
+
+      assert_received {:asked, "POST", "/api/tickets/example/repo/APP-1/start",
+                       ["application/json"], body}
+
+      assert body == %{"kind" => "fix", "place" => "rex", "step" => 7, "message" => message}
+    end
+
+    koba!(context, port, ["start", @ticket])
+    assert_received {:asked, "POST", _, _, body}
+    assert body == %{}
+  end
+
+  test "K31-AC2 K31-AC10 a second start gives the active run, and stop ends it", context do
+    context = context |> agents!() |> quiet!()
+    port = server!()
+
+    [first, second] =
+      [later(context, port, ["start", @ticket]), later(context, port, ["start", @ticket])]
+      |> Task.await_many(30_000)
+
+    assert {_, "", 0} = first
+    assert {_, "", 0} = second
+    texts = Enum.sort([elem(first, 0), elem(second, 0)])
+    assert [active, new] = Enum.sort_by(texts, &(&1 =~ "Koba started a run"))
+    assert active =~ "had no effect"
+    assert new =~ "Koba started a run"
+    assert [run] = Work.runs("example/repo", 1)
+    settled(run)
+
+    text = koba!(context, port, ["start", @ticket, "--step", "9"])
+    assert text =~ "started nothing"
+    assert text =~ ~r/^Run: +working|starting/m
+
+    assert koba!(context, port, ["stop", @ticket]) =~ "Koba stopped the run"
+    assert {"", errors, 9} = koba(context.home, port, ["stop", @ticket])
+    assert errors =~ "no active run"
+    assert Work.get(run.id).state == "stopped"
+    assert File.dir?(Path.join([context.root, "workspace/repo", run.folder]))
+  end
+
+  test "K31-AC4 a start that Koba does not do", context do
+    context = agents!(context)
+    observe!("example/other", [issue(1)])
+    tracker!([issue(1)])
+    observe!([issue(1)])
+    close!(2)
+    port = server!()
+
+    failed = fn ticket, status, text ->
+      assert {"", errors, ^status} = koba(context.home, port, ["start", ticket])
+      assert errors =~ text
+    end
+
+    failed.("example/repo#99", 4, "does not know")
+    failed.("example/repo#98", 10, "seconds")
+    failed.("example/none#1", 4, "does not know")
+    failed.("example/repo#2", 10, "closed")
+    tracker!(fn _ -> {:error, "no network"} end)
+    capture_log(fn -> failed.("example/other#7", 10, "could not read") end)
+    assert Work.runs("example/repo", 2) == []
+  end
+
+  test "K31-AC9 which question koba answer answers", context do
+    context = agents!(context)
+    observe!([issue(1), issue(2), issue(3)])
+    ended = [mode: "steps", state: "failed", finished_at: ~U[2026-12-26 11:00:00Z]]
+    run = run!(1, ended, [{7, "claude", "done", []}])
+
+    questions =
+      for {text, reason} <- [
+            {"First?", "product_choice"},
+            {"Second?", "product_choice"},
+            {"Permit it?", "koba:control"}
+          ],
+          do: Map.merge(AgentFixture.question(), %{"question" => text, "reason" => reason})
+
+    Questions.ask(run, List.last(Attempts.list(run)), questions)
+    other = run!(2, ended, [{7, "claude", "done", []}])
+    ask!(other, %{"reason" => "koba:evidence"})
+    [foreign] = Questions.open(other)
+    [first, second, control] = Questions.open(run)
+    port = server!()
+
+    answer = fn ticket, arguments, status ->
+      {output, errors, found} = koba(context.home, port, ["answer", ticket | arguments])
+      assert found == status, errors
+      output <> errors
+    end
+
+    text = answer.(@ticket, ["CSV"], 2)
+    assert text =~ "--question #{first.id}"
+    assert text =~ "--question #{second.id}"
+    refute text =~ "Permit it?"
+    assert answer.(@ticket, ["CSV", "--question", "#{foreign.id}"], 2) =~ "ID"
+    assert answer.(@ticket, ["CSV", "--question", "x/../y"], 2) =~ "ID"
+    assert length(Questions.open(run)) == 3
+
+    assert answer.(@ticket, ["Größe XML", "--question", "#{first.id}"], 0) =~ "#{first.id}"
+    assert answer.(@ticket, ["JSON", "--question", "#{first.id}"], 10) =~ "closed"
+
+    # Only one is left that the API can answer.
+    assert answer.(@ticket, ["CSV"], 0) =~ "#{second.id}"
+    assert answer.(@ticket, ["Do it"], 10) =~ "only the page"
+    assert answer.(@ticket, ["Do it", "--question", "#{control.id}"], 10) =~ "Only the owner"
+    assert answer.("example/repo#3", ["CSV"], 10) =~ "no open question"
+    assert answer.("example/repo#9", ["CSV"], 4) =~ "does not know"
+
+    assert [%{answer: "Größe XML", closed_by: "api"}, %{answer: "CSV"}, %{state: "open"}] =
+             Questions.all(run)
+
+    text = koba!(context, port, ["show", "example/repo#2"])
+    assert text =~ "Only the page of the ticket can answer this."
+    refute text =~ "--question"
+  end
+
+  test "K31-AC11 koba wait ends with the state of the run", context do
+    ends = [
+      {[state: "waits", step: 20], 6},
+      {[state: "failed"], 7},
+      {:ask, 8},
+      {[state: "waits", step: 15], 8},
+      {[state: "waits"], 8},
+      {[state: "stopped"], 9},
+      {[state: "interrupted"], 9},
+      {[state: "ended"], 9}
+    ]
+
+    observe!(for number <- 1..9, do: issue(number))
+    port = told!()
+
+    commands =
+      for {{change, status}, number} <- Enum.with_index(ends, 1) do
+        run = run!(number, [mode: "steps"], [{7, "claude", "done", []}])
+        {later(context, port, ["wait", "example/repo##{number}"]), run, change, status}
+      end
+
+    for _ <- 1..30, do: assert_receive(:looked, 5_000)
+    for {command, _, _, _} <- commands, do: refute(Task.yield(command, 0))
+
+    for {_, run, change, _} <- commands do
+      if change == :ask do
+        ask!(run)
+        Work.update(run, state: "waits")
+      else
+        Work.update(run, change)
+      end
+    end
+
+    for {command, _, change, status} <- commands do
+      assert {output, errors, ^status} = Task.await(command, 20_000)
+      assert output =~ ~r/^Run: /m
+      assert errors =~ "step 7, Tests and code"
+      if change == :ask, do: assert(output =~ "Which format does the export use?")
+    end
+
+    assert {"", errors, 9} = koba(context.home, port, ["wait", "example/repo#9"], @quick)
+    assert errors =~ "no agent"
+  end
+
+  test "K31-AC12 koba wait goes on for a limit, a review, and a later question", context do
+    observe!([issue(1)])
+    run = run!(1, [mode: "steps"], [{10, "claude", "working", []}])
+    ask!(run, %{"needed_step" => 16})
+    port = told!()
+    command = later(context, port, ["wait", @ticket])
+    looks!()
+
+    for change <- [
+          [message: "Claude is at its limit until 14:00"],
+          [message: "Koba waits for the review of another person", step: 14]
+        ] do
+      Work.update(Work.get(run.id), change)
+      looks!()
+      refute Task.yield(command, 0)
+    end
+
+    # The question is still open, so the run needs a person.
+    Work.update(Work.get(run.id), state: "failed")
+    assert {_, errors, 8} = Task.await(command, 20_000)
+    # Each new step is there one time.
+    assert length(Regex.scan(~r/^step 14, /m, errors)) == 1
+  end
+
+  test "K31-AC13 a restart of Koba does not end koba wait", context do
+    observe!([issue(1)])
+    run = run!(1, mode: "steps")
+    port = told!()
+    command = later(context, port, ["wait", @ticket])
+    looks!()
+
+    # Nothing is on the port, then errors come, and then text of another program.
+    :ok = stop_supervised(:told)
+    refute Task.yield(command, 300)
+    test = self()
+
+    for {status, text} <- [{500, "{}"}, {503, ~s({"error": {}})}, {200, "<html>"}, {404, "No"}] do
+      server!(
+        fn conn ->
+          send(test, :looked)
+          answer(status, text).(conn)
+        end,
+        :broken,
+        port
+      )
+
+      looks!()
+      refute Task.yield(command, 0)
+      :ok = stop_supervised(:broken)
+    end
+
+    told!(:again, port)
+    looks!()
+    refute Task.yield(command, 0)
+    Work.update(run, state: "waits", step: 20)
+    assert {output, errors, 6} = Task.await(command, 20_000)
+    assert output =~ ~r/^Run: /m
+    assert errors =~ "does not answer now"
+  end
+
+  test "K31-AC13 koba wait ends at its limit, and at once without the first answer", context do
+    observe!([issue(1)])
+    run!(1, mode: "steps")
+    port = told!()
+    short = [{"KOBA_WAIT_EVERY", "0.05"}, {"KOBA_WAIT_LIMIT", "0.5"}]
+    command = later(context, port, ["wait", @ticket], short)
+    looks!()
+    :ok = stop_supervised(:told)
+    assert {"", errors, 3} = Task.await(command, 20_000)
+    assert errors =~ "did not answer"
+
+    # The usual limit is ten minutes, and this does not wait for it.
+    assert {"", errors, 3} = koba(context.home, port, ["wait", @ticket])
+    assert errors =~ "Is it started?"
+
+    for {name, value} <- [{"KOBA_WAIT_EVERY", "0"}, {"KOBA_WAIT_LIMIT", "soon"}] do
+      assert {"", errors, 2} = koba(context.home, port, ["wait", @ticket], [{name, value}])
+      assert errors =~ name
+    end
+  end
+
+  test "K31-AC14 koba wait directly after koba answer", context do
+    context = agents!(context, false)
+    question = Map.merge(AgentFixture.question(), %{"reason" => "product_choice"})
+    question = Map.put(question, "needed_step", 4)
+    handoff = %{result: "done", summary: "Good.", questions: [question]}
+    File.write!(Path.join(context.root, "handoff.3"), Jason.encode!(handoff))
+    port = told!()
+
+    koba!(context, port, ["start", @ticket, "--place", "headless", "--step", "3"])
+    assert {output, _, 8} = koba(context.home, port, ["wait", @ticket], @quick)
+    assert output =~ "Which format does the export use?"
+    [run] = Work.runs("example/repo", 1)
+    assert Attempts.open(Attempts.list(run)) == nil
+
+    File.write!(Path.join(context.root, "hold"), "")
+    assert koba!(context, port, ["answer", @ticket, "CSV"]) =~ "has the answer"
+    command = later(context, port, ["wait", @ticket])
+    for _ <- 1..3, do: looks!()
+    refute Task.yield(command, 0)
+
+    koba!(context, port, ["stop", @ticket])
+    assert {_, _, 9} = Task.await(command, 20_000)
+  end
+
+  test "K31-AC15 koba wait follows only the run that it saw first", context do
+    observe!([issue(1)])
+    run = run!(1, mode: "steps")
+    port = told!()
+    command = later(context, port, ["wait", @ticket])
+    looks!()
+
+    {:ok, _} =
+      Koba.Repo.transaction(fn ->
+        Work.update(run, state: "stopped", finished_at: ~U[2026-12-26 11:00:00Z])
+        run!(1, mode: "steps", started_at: ~U[2026-12-26 11:00:01Z])
+      end)
+
+    assert {_, errors, 9} = Task.await(command, 20_000)
+    assert errors =~ "another run"
+  end
+
+  test "K31-AC21 --json gives only the last answer of the API", context do
+    answers = %{
+      "start" => ~s({"started": true, "run": {"id": "a", "phase": "works"}}),
+      "stop" => ~s({"run": {"id": "a"},  "more": 1}),
+      "answer" => ~s({"question": 5, "run": {"id": "a"}})
+    }
+
+    done = ~s({"run": {"id": "a", "phase": "done"}, "step": null, "questions": []})
+    ticket = ~s({"questions": [{"id": 5, "only_page": false}], "closed_questions": []})
+
+    port =
+      server!(fn conn ->
+        text = if conn.method == "GET", do: ticket, else: answers[List.last(conn.path_info)]
+        answer(200, text).(conn)
+      end)
+
+    for arguments <- [["start", @ticket], ["stop", @ticket], ["answer", @ticket, "CSV"]],
+        do: assert(koba!(context, port, arguments ++ ["--json"]) == answers[hd(arguments)])
+
+    assert {^done, errors, 6} =
+             koba(context.home, server!(answer(200, done)), ["wait", @ticket, "--json"])
+
+    refute errors =~ "{"
+  end
+
+  test "K31-AC21 each error of an action has its exit status", context do
+    for {status, code, exit} <- [
+          {400, "wrong_body", 2},
+          {413, "too_long", 2},
+          {415, "wrong_type", 2},
+          {401, "no_key", 5},
+          {403, "refused", 5},
+          {404, "not_found", 4},
+          {409, "no_run", 9},
+          {409, "only_page", 10},
+          {409, "new_code", 10},
+          {500, "error", 1}
+        ] do
+      text = Jason.encode!(%{error: %{code: code, text: "Because \e[31mof this."}})
+      port = server!(answer(status, text))
+      assert {"", errors, ^exit} = koba(context.home, port, ["start", @ticket, "--json"])
+      refute errors =~ "\e"
+      if exit in [2, 4, 9, 10], do: assert(errors =~ "of this.")
+    end
+
+    # Another program on this port.
+    for {status, text} <- [{404, "Not found"}, {200, "<html>"}, {409, "[]"}] do
+      assert {"", _, 1} =
+               koba(context.home, server!(answer(status, text)), ["stop", @ticket])
+    end
+
+    text = Jason.encode!(%{error: %{code: "unknown_question", text: "Koba does not know it."}})
+    ticket = ~s({"questions": [{"id": 5, "only_page": false}], "closed_questions": []})
+
+    port =
+      server!(fn conn ->
+        if conn.method == "GET",
+          do: answer(200, ticket).(conn),
+          else: answer(404, text).(conn)
+      end)
+
+    assert {"", _, 10} = koba(context.home, port, ["answer", @ticket, "CSV"])
+  end
+
+  test "K31-AC21 an action without an answer is not sent again", context do
+    test = self()
+
+    port =
+      server!(fn conn ->
+        send(test, :sent)
+        # The connection ends without an answer.
+        Process.exit(self(), :kill)
+        conn
+      end)
+
+    capture_log(fn ->
+      assert {"", errors, 3} = koba(context.home, port, ["stop", @ticket])
+      assert errors =~ "can be done"
+      assert errors =~ "koba show 'example/repo#1'"
+    end)
+
+    assert_received :sent
+    refute_received :sent
+  end
+
+  test "K31-AC21 wrong arguments change nothing", context do
+    test = self()
+
+    port =
+      server!(fn conn ->
+        send(test, :asked)
+        send_resp(conn, 500, "")
+      end)
+
+    for arguments <- [
+          ["start"],
+          ["start", "example/repo"],
+          ["start", @ticket, "more"],
+          ["start", @ticket, "--step"],
+          ["start", @ticket, "--step", "x"],
+          ["start", @ticket, "--step", "7", "--step", "8"],
+          ["start", @ticket, "--question", "1"],
+          ["start", @ticket, "--server", "mini"],
+          ["stop", @ticket, "--kind", "fix"],
+          ["wait"],
+          ["answer", @ticket],
+          ["answer", @ticket, "Do", "it"],
+          ["show", @ticket, "--kind", "fix"]
+        ] do
+      assert {"", errors, 2} = koba(context.home, port, arguments)
+      assert errors =~ "Usage:"
+    end
+
+    assert {"", errors, 2} = koba(context.home, port, ["start", @ticket, "--message", <<255>>])
+    assert errors =~ "UTF-8"
+    refute_received :asked
+  end
+
+  test "K31-AC21 the help names each command and each exit status", context do
+    text = koba!(context, 1, ["--help"])
+    for name <- ~w(status show start wait stop answer), do: assert(text =~ "  koba #{name} ")
+    for status <- 0..10, do: assert(text =~ ~r/\b#{status} [A-Za-z]/)
+    for name <- ~w(PORT WAIT_EVERY WAIT_LIMIT), do: assert(text =~ "KOBA_#{name}")
   end
 end

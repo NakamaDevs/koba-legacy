@@ -2,7 +2,7 @@ defmodule Koba.Api.State do
   @moduledoc "The actions of `Koba.Api`. It has no data of its own: `Koba.Api.Answer` makes each map."
   use Ash.Resource, domain: Koba.Api, extensions: [AshJsonApi.Resource]
 
-  alias Koba.Api.Answer
+  alias Koba.Api.{Act, Answer}
 
   # Without this, Ash removes the spaces of a text, and makes nil from a blank one.
   @as_it_is [trim?: false, allow_empty?: true]
@@ -42,5 +42,38 @@ defmodule Koba.Api.State do
     action :questions, :map do
       run fn _input, _context -> {:ok, Answer.questions()} end
     end
+
+    # `Koba.Api.Act.check/2` looked at the fields of the body before Ash gets them.
+    action :start, :map do
+      argument :repository, :string, allow_nil?: false, constraints: @as_it_is
+      argument :number, :string, allow_nil?: false, constraints: @as_it_is
+      argument :fields, :map, allow_nil?: false
+
+      run fn %{arguments: ticket}, _context ->
+        done(Act.start(ticket.repository, ticket.number, ticket.fields))
+      end
+    end
+
+    action :stop, :map do
+      argument :repository, :string, allow_nil?: false, constraints: @as_it_is
+      argument :number, :string, allow_nil?: false, constraints: @as_it_is
+
+      run fn %{arguments: ticket}, _context ->
+        done(Act.stop(ticket.repository, ticket.number))
+      end
+    end
+
+    action :answer, :map do
+      argument :id, :string, allow_nil?: false, constraints: @as_it_is
+      argument :answer, :string, allow_nil?: false, constraints: @as_it_is
+
+      run fn %{arguments: question}, _context ->
+        done(Act.answer(question.id, question.answer))
+      end
+    end
   end
+
+  # `KobaWeb.Api` gives this error its status. Another error is an exception.
+  defp done({:ok, answer}), do: {:ok, answer}
+  defp done({:error, code, text}), do: {:ok, %{error: %{code: code, text: text}}}
 end

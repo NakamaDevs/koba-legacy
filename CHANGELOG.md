@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added
+
+- `koba start`, `koba wait`, `koba stop`, and `koba answer` start, follow, stop, and answer the run of a ticket
+  from a terminal. The API has the same actions for a program. A new ticket starts at once, because Koba reads
+  its repository first.
+- The API and the command never give the yes of the owner. Koba refuses each answer from there to a question
+  about an action that the gate refused, or about a permission. Only the page can answer it.
+- The page of a ticket says when an answer came from the API.
+- The page Tickets has a button "Read now". Koba reads at most one time in 60 seconds, and the page says when the
+  next read can start.
+
+### Fixed
+
+- An open page of a ticket shows an answer that came from another page at once, also when the agent already
+  works.
+
 ## [0.23.2] - 2026-12-27
 
 ### Fixed

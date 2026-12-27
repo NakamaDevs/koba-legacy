@@ -1,6 +1,7 @@
 defmodule KobaWeb.TicketsLiveTest do
   use KobaWeb.ConnCase, async: false
 
+  import Ecto.Query, only: [from: 2]
   import Phoenix.LiveViewTest
 
   alias Koba.Observer
@@ -229,5 +230,95 @@ defmodule KobaWeb.TicketsLiveTest do
     {open, _} = :binary.match(html, "All open tickets")
     {done, _} = :binary.match(html, "still on this computer")
     assert open < done
+  end
+
+  # The tracker has these tickets, and Koba read them before the last minute.
+  defp poller!(issues) do
+    Koba.ApiFixture.tracker!(issues)
+    poller = start_supervised!(Koba.Observer.Poller)
+    _ = :sys.get_state(poller)
+    assert_received {:tracker, _}
+    earlier!()
+    poller
+  end
+
+  defp earlier! do
+    Koba.Repo.update_all(from(r in Koba.Tasks.Run, where: r.task_id == "read-tickets"),
+      set: [finished_at: DateTime.add(DateTime.utc_now(:second), -61)]
+    )
+  end
+
+  test "K31-AC19 Read now shows a new ticket without a reload", %{conn: conn} do
+    first = Koba.ApiFixture.issue(1)
+    poller = poller!([first])
+    {:ok, view, _} = live(conn, ~p"/tickets")
+    refute has_element?(view, "#ticket-example-repo-9")
+
+    Koba.ApiFixture.tracker!([first, Koba.ApiFixture.issue(9)])
+    view |> element("#read-now", "Read now") |> render_click()
+    _ = :sys.get_state(poller)
+    assert has_element?(view, "#ticket-example-repo-9")
+    assert_received {:tracker, "example/repo"}
+  end
+
+  test "K31-AC20 two pages make one read, and both say when the next one can start", %{
+    conn: conn
+  } do
+    poller = poller!([])
+    pages = for _ <- 1..2, do: conn |> live(~p"/tickets") |> elem(1)
+
+    # Both clicks come before the read starts.
+    :ok = :sys.suspend(poller)
+    for page <- pages, do: page |> element("#read-now") |> render_click()
+    :ok = :sys.resume(poller)
+    _ = :sys.get_state(poller)
+    assert_received {:tracker, _}
+    refute_received {:tracker, _}
+
+    for page <- pages do
+      assert has_element?(page, "#read-now[disabled]")
+      assert has_element?(page, "#read-rest", ~r/can start at \d\d:\d\d:\d\d UTC/)
+      # A click of an old page, or of a script.
+      assert render_click(page, "read_now") =~ "can start at"
+    end
+
+    _ = :sys.get_state(poller)
+    refute_received {:tracker, _}
+
+    # A page that opens now says the same.
+    {:ok, new, _} = live(conn, ~p"/tickets")
+    assert has_element?(new, "#read-now[disabled]")
+
+    earlier!()
+
+    for page <- [new | pages] do
+      send(page.pid, :read_rest)
+      refute has_element?(page, "#read-now[disabled]")
+      refute has_element?(page, "#read-rest")
+    end
+
+    new |> element("#read-now") |> render_click()
+    _ = :sys.get_state(poller)
+    assert_received {:tracker, _}
+  end
+
+  test "K31-AC20 the button comes back by itself, and other tasks change nothing", %{conn: conn} do
+    poller!([])
+
+    Koba.Repo.update_all(from(r in Koba.Tasks.Run, where: r.task_id == "read-tickets"),
+      set: [finished_at: DateTime.add(DateTime.utc_now(:second), -58)]
+    )
+
+    {:ok, view, _} = live(conn, ~p"/tickets")
+    assert has_element?(view, "#read-now[disabled]")
+    Koba.Tasks.broadcast("read-pulls")
+    Koba.Tasks.broadcast(1)
+    assert has_element?(view, "#read-now[disabled]")
+    Koba.AgentFixture.wait_until(fn -> not has_element?(view, "#read-now[disabled]") end)
+  end
+
+  test "K31-AC19 Read now without the reads of Koba", %{conn: conn} do
+    {:ok, view, _} = live(conn, ~p"/tickets")
+    assert view |> element("#read-now") |> render_click() =~ "The reads of Koba are not on"
   end
 end
