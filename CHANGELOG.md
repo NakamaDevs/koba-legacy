@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-27
+
 ### Fixed
 
 - A Git command of a test cannot change the real repository. Git now looks only in the folder that the test
