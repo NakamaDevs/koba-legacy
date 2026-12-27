@@ -72,6 +72,8 @@ days old on 2027-01-02. This spec changes K29 only where it says so.
       for exactly that change.
     - The gate refused the last action of the newest run in a way that only the owner can permit, and the run
       stopped before Koba asked.
+    - The newest run stopped during its last action (step 12, 16, or 17), or Koba did not read the end of this
+      action. The gate could refuse it, and Koba does not know the result, so it does not start the ticket.
 12. **No other way exists.** The API cannot accept all recommendations, send a message to a run, send it to
     another step, permit a push, press a key in a terminal, or trust a repository.
 
@@ -148,6 +150,8 @@ days old on 2027-01-02. This spec changes K29 only where it says so.
 
 - An agent of this user can read the key. So it can start and stop each ticket, use the allowance of the models,
   and answer a `product_choice` or a limit. It cannot permit an action that the gate refused.
+- After an API stop during step 12, 16, or 17, only the page can start the ticket, also when the gate refused
+  nothing.
 - "Go on" for a limit starts the count from zero. A program can do this again and again, and each time costs.
 - An agent can also use the pages with a browser on this computer. This spec does not change that.
 - The message of `start` is text for the sessions, as from the page. The gate does not read it.
@@ -211,6 +215,7 @@ Scenario: K31-AC7 No way around the gate with a new run
   Then no new run starts, and the exit status is 10
   And the same is true when the owner answered "Stop" or "Take it out" on the page
   And the same is true when the stop comes after the refusal of the gate and before the question
+  And the same is true when the stop comes before Koba reads this refusal
   And the button on the page can start the ticket
 
 Scenario: K31-AC8 Answers from the API

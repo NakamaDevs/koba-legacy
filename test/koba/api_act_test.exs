@@ -177,6 +177,42 @@ defmodule Koba.ApiActTest do
     settled(id)
   end
 
+  test "K31-AC7 a stop between the refusal of the gate and its read", %{root: root} do
+    quiet!(root)
+    run = run!(1, [mode: "steps", step: 12], [{12, "program", "working", []}])
+    [attempt] = Attempts.list(run)
+    folder = Path.join([Work.home(), ".koba/runs", run.id, attempt.id])
+    File.mkdir_p!(folder)
+    text = "mise.toml is not in the plan"
+    missing = [%{name: "control", step: nil, text: text}]
+
+    result = %{
+      status: 3,
+      handoff: %{summary: text},
+      proof: %{result: "missing", missing: missing}
+    }
+
+    line = Jason.encode!(%{event: "program", at: 1, result: result})
+    File.write!(Path.join(folder, "events.jsonl"), line <> "\n")
+
+    # The line is there, and it is a refusal, but nobody read it.
+    {:ok, lines} = Work.file(run, ".koba/runs/#{run.id}/#{attempt.id}/events.jsonl")
+    assert {%{state: "returned"}, nil} = Koba.Work.Outcome.read(lines, attempt)
+    assert {:ok, %{run: %{state: "stopped"}}} = Act.stop("example/repo", "1")
+    assert [%{state: "stopped", proof: nil}] = Attempts.list(run)
+    assert Questions.all(run) == []
+
+    words = %{"message" => "The plan names mise.toml", "step" => 5}
+
+    for fields <- [%{}, words],
+        do: assert({:error, "only_page", _} = Act.start("example/repo", "1", fields))
+
+    assert runs() == 1
+    {:ok, ticket} = Board.ticket("example/repo", 1)
+    assert {:ok, new} = Work.start_steps(ticket, %{})
+    settled(new.id)
+  end
+
   test "K31-AC8 an answer uses the name that the API shows", %{root: _root} do
     ended = [mode: "steps", state: "failed", finished_at: ~U[2026-12-26 11:00:00Z]]
     run = run!(1, ended, [{7, "claude", "done", []}])

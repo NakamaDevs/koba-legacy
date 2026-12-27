@@ -5,7 +5,7 @@ defmodule Koba.PermissionTest do
   import Koba.AgentFixture, only: [agents!: 0, question: 0, wait_until: 1]
   import Koba.ApiFixture, only: [run!: 3, ask!: 2]
 
-  alias Koba.Work
+  alias Koba.{Repo, Work}
   alias Koba.Work.{Attempts, Permission, Questions, Server}
 
   setup do
@@ -126,6 +126,37 @@ defmodule Koba.PermissionTest do
     refute Permission.start?(returned.(2, %{"name" => "data", "step" => nil}))
     # A step can make this evidence.
     assert Permission.start?(returned.(3, %{"name" => "criteria", "step" => 7}))
+  end
+
+  test "K31-AC7 a stop hides the result of the gate, so the page decides" do
+    tried = fn number, tries -> waits!(number, tries) end
+    status = &[proof: %{"status" => &1}]
+
+    for {step, number} <- Enum.with_index([12, 16, 17], 1),
+        state <- ~w(starting working waits stopped failed) do
+      refute Permission.start?(tried.(number * 100, [{step, "program", state, []}])), state
+      Repo.delete_all(Koba.Work.Run)
+    end
+
+    # Koba ended this one, and did not read its result.
+    refute Permission.start?(tried.(1, [{12, "program", "failed", [proof: %{"stuck" => true}]}]))
+
+    # A page can send the run back before Koba reads the refusal. The next action of the run tells it.
+    back = [{12, "program", "stopped", [old: true]}, {7, "claude", "stopped", []}]
+    refute Permission.start?(tried.(2, back))
+    assert Permission.start?(tried.(3, back ++ [{12, "program", "done", status.(0)}]))
+
+    # The gate did not refuse these, or they do not ask it.
+    assert Permission.start?(tried.(4, [{12, "program", "failed", status.(1)}]))
+    assert Permission.start?(tried.(5, [{9, "program", "stopped", []}]))
+    assert Permission.start?(tried.(6, [{16, "claude", "stopped", []}]))
+
+    # The owner answered the question about this refusal, and the run went on.
+    refused = [proof: %{"missing" => [%{"name" => "data", "step" => nil}]}]
+    run = tried.(7, [{12, "program", "returned", refused}])
+    koba!(run, "evidence")
+    Questions.answered([{only(run), "Do it"}])
+    assert Permission.start?(run)
   end
 
   test "K31-AC7 a question that Koba asks again counts" do

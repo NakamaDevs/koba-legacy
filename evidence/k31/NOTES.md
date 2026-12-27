@@ -13,6 +13,11 @@ page permits it.
 To show that this test can fail, the check in `Koba.Work.Server` was off for a moment. Both tests of K31-AC5 and the
 test of K31-AC6 for the function then failed, because the answer was accepted. With the check, they pass.
 
+The review found a gap: the gate refused a control file, and an API stop came before Koba read this line. Then
+`koba start` made a new run. Two tests of K31-AC7 show this order, one in `api_act_test` and one in
+`permission_test`. Both failed before the correction, and both pass with it. Koba now starts nothing from the API
+when it did not read the end of the last action.
+
 ## The commands
 
 [commands.txt](commands.txt) has the output of the real `bin/koba` against an own server on the port 4197, with its

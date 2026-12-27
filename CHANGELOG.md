@@ -9,6 +9,7 @@
   its repository first.
 - The API and the command never give the yes of the owner. Koba refuses each answer from there to a question
   about an action that the gate refused, or about a permission. Only the page can answer it.
+  After a stop during a push, a release, or a deployment, only the page can start the ticket again.
 - The page of a ticket says when an answer came from the API.
 - The page Tickets has a button "Read now". Koba reads at most one time in 60 seconds, and the page says when the
   next read can start.
