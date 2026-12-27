@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.23.2] - 2026-12-27
+
 ### Fixed
 
 - The page shows which command a step runs when the step is a program. Before, Koba did not get this line, and the
