@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-27
+
 ### Changed
 
 - Koba sees the end of each program at once. Before, it looked only each 0.1 s, so a short Git command took
