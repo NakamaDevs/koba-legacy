@@ -1,6 +1,6 @@
 # K32: Run the full tests in less than half of the time
 
-Issue: #61. Release: the next free patch version. State: built, not released.
+Issue: #61. Release: `v0.25.1`. State: released.
 
 ## Goal
 

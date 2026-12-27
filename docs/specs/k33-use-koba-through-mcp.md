@@ -1,7 +1,7 @@
 # K33: Use Koba from an AI application through MCP
 
-Issue: #63, part 3 of #43. Release: `v0.25.0`. State: code, tests, and the
-proof with the official clients. See [the evidence](../../evidence/k33/NOTES.md).
+Issue: #63, part 3 of #43. Release: `v0.25.0`. State: released.
+See [the evidence](../../evidence/k33/NOTES.md).
 
 ## Goal
 

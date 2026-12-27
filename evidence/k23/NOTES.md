@@ -150,3 +150,35 @@ Koba, which is a check after the release.
 | Picture | What it shows |
 |---|---|
 | [program-375-light](program-375-light.png), [program-1280-dark](program-1280-dark.png) | The commands of a step that is a program |
+
+### Acceptance after the release, 2026-12-27
+
+With the commit `6487d66` of the tag `v0.23.2`.
+
+**The Koba of the owner on port 4150 does not have the correction yet.** Its checkout is at `afee37d`, 2 commits behind
+`origin/main`, and its process started before the release. This step only reads, so it did not update this Koba.
+A real program that works there still shows no command.
+
+So the check had two parts. The released `program.pl` ran in a scratch folder, with a copy of the input of the real
+step 9 of this ticket. It could not call the real Koba. Then a second server on port 4198 had the released code and the
+real database. PostgreSQL permitted only reads, and a test write gave `read_only_sql_transaction`.
+
+| Check | Seen |
+|---|---|
+| The 115 real attempts of a program before the correction | None has a line "Koba runs" |
+| The old `program.pl` with two commands that only read | Only the line `program`, and 5 warnings of Perl in the terminal |
+| The released `program.pl` with the same two commands | One `note` "Koba runs ..." for each command, in their order, then `program`. No warning |
+| A command that ends with status 10, and two new looks | One `note`, one `program`, then one `again` for each new look |
+| `perl -wc` for the 6 files `priv/work/*.pl` | No warning |
+| The current step, from the real step 9 and the lines above | While the program works: "Koba runs" and the commands, the newest first. When it waits, looks again, or ended: no command |
+| The real pages of tickets 42, 43, 44, 59, 60, and 62 on both servers | The same state, step, and last events. Two of them had a session of Claude that worked |
+
+The current step was HTML from the real component. The state of step 9 was changed to `working` only in memory. No
+browser opened it in this step.
+
+Not seen on the real Koba: a program that works and shows its command, and a program that waits longer than 60
+minutes. Only the test of K23-AC58 shows that the watch does not end it. After the owner updates and starts the real
+Koba, look at the page of a ticket while step 9 works.
+
+**Later on the same day, on the real Koba.** Port 4150 ran v0.24.0, which has this correction. At 20:38 UTC, the page of
+#61 showed "Koba runs mise run verify" while step 9 worked. A wait of more than 60 minutes is still not seen.

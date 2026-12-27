@@ -1,6 +1,6 @@
 # K31: Start, follow, and answer a ticket from the API and the command
 
-Issue: #62, part 2 of #43. Release: `v0.24.0`. State: built, not released.
+Issue: #62, part 2 of #43. Release: `v0.24.0`. State: released.
 
 ## Goal
 

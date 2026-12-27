@@ -282,3 +282,34 @@ the old code was not measured on `e917101`.
 
 During these runs, `main` moved to `7283c73` (0.25.0). It changes only `mix.exs`, with the number of the version, and
 `CHANGELOG.md`. The branch is on this commit now, and its digest is the same as in the ten runs.
+
+## Acceptance of 0.25.1 on the real system (step 19)
+
+2026-12-27, 15:18 to 15:24 local time. The tag `v0.25.1`, `origin/main`, and the worktree were all on `7e84570`. The release is
+public and is the latest one. The digest is the same as in the ten runs on `e917101`.
+
+**The end of a program.** `git --version` ran 20 times with each `priv/run.pl`, with an open and quiet input, as Koba gives it.
+The load was about 6:
+
+| `priv/run.pl` | Fastest | Median |
+|---|---|---|
+| The checkout of the running server, 0.24.0 | 115 ms | 121 ms |
+| The release 0.25.1 | 25 ms | 26 ms |
+
+The output and the status were the same each time. With a limit of 1 s, a program with a child gave the status 124, and no
+child was left. A first measurement read from `/dev/zero`, so the script never waited. It does not count.
+
+**One complete `mise run verify`,** without `nice`: status 0, 248 s, 854 tests, 0 failures, at a load of 5.4 to 10.2. No other
+full test run was seen. The most connections in all databases were 38, with the 10 of the running Koba. The script looked about
+each 3 s, so it can miss a short maximum. The list of the databases was the same before and after.
+
+**A stop.** `TERM` went to `scripts/test_run.pl` after 15 s, when its three databases existed. It ended after 2 s with the
+status 143. No test process of the worktree and no new database was left.
+
+**The real Koba** on port 4150 had the same process before and after.
+
+**Not accepted: the running server.** It started at 10:15 from the checkout at `916547e`, and it still reports 0.24.0. So it
+does not use the faster `priv/run.pl` yet. This step only reads, so it did not update that checkout or start the server again. The
+time of the old tests was not measured again: 248 s is not a new proof for K32-AC6.
+
+**Later on the same day.** The Koba on port 4150 started again with 0.25.1, so it uses the faster `priv/run.pl`.

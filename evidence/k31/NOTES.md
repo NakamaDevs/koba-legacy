@@ -119,3 +119,49 @@ the commands, and 8 for "Read now".
   starts it again.
 - For these tests, the code came first or at the same time, so nobody saw them fail: `once_test`, and the new cases
   in `api_test` and `koba_web/api_test`.
+
+## Acceptance on the real data
+
+2026-12-27, with the commit `916547e` of the tag `v0.24.0`. The release on GitHub is there, and is not a draft.
+
+**The Koba of the owner on port 4150 still runs 0.23.1.** Its checkout is behind `origin/main`, so `start`, `wait`,
+`stop`, and `answer` do not work there yet. This step only reads, so it did not update or start this Koba again.
+
+So a second server had the released code on port 4199, with the real database. PostgreSQL permitted only reads in
+each of its connections, and a test write gave `read_only_sql_transaction`. No process that starts agents or reads
+a tracker ran. It had its own key. The requests that act named only the invented ticket `example/repo#1` and an
+invented question.
+
+| Check | Seen |
+|---|---|
+| The API of 0.24.0 and of the real 0.23.1 | The same 72 repositories, 1,297 open tickets, and 80 tickets one by one, without the new fields. None of the 80 had a run of Koba |
+| `koba wait` for 4 real runs that are done | Exit status 6 for each. `--json` gave the answer of the API, byte for byte |
+| `koba wait` for the real run of this ticket | It did not end while the run worked |
+| `koba wait` for 4 tickets without a run | 9 |
+| `start`, `stop`, and `answer` for the invented ticket | 4, 9, and 4. A wrong step gave 2, no Koba 3, and no key 5 |
+| Each address that acts: no key, a wrong key, another `Host`, another `Origin`, a header of a proxy | 401, 401, 403, 403, 403 |
+| Each address that acts: `GET`, another type, a long body, a list, an unknown field | 405, 415, 413, 400, 400 |
+| The start rule of decision 11 for the newest run of each of the 15 tickets with a run | "Yes" for 14. "No" for 1: a stop closed its question without a reason, as table 3 says |
+| The pages Tickets (1280 and 375 pixels) and one ticket (1280 pixels) in Chromium | Correct, with "Read now". Nobody clicked it |
+
+The tests of the rule ran again with this commit, with synthetic data: `permission_test` (16), `runner_test` with
+K31-AC5 (32), and `api_act_test` with `koba_web/api_test` (32). All passed.
+
+**One defect: `koba wait` shows its steps too late in a pipe or a file.** In a terminal, each step comes at once.
+Without a terminal, Perl keeps the text of the standard error until the command ends, because of the UTF-8 layer.
+So a program does not see the steps during the wait, and a command that is killed loses them. The text "Koba does
+not answer now" has the same problem. The exit statuses and the standard output are correct, and no criterion
+fails, but decision 20 says that the command shows each new step. The correction is `STDERR->autoflush(1)` after
+the `binmode` of `STDERR` in `bin/koba`, with a test that reads the standard error before the end. A small Perl
+program showed that this works. This step changed no code.
+
+One error of this check: the first start of the second server used the home folder of the owner, for about 12
+seconds. It got no request, and it changed no file there, because the key was already there. The second start had
+its own home folder.
+
+Not seen on the real data: a start, a stop, or an answer of a real ticket, a click on "Read now", and an open
+question, because there was none. The start of the real Koba with v0.24.0 is also open.
+
+**Later on the same day, on the real Koba.** Port 4150 ran v0.24.0. `koba start` started the real ticket #63 with its
+kind, place, and message, and `koba wait` followed it to step 20 and ended with 6. `koba stop` and `koba answer` were
+not used for a real ticket.

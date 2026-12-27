@@ -81,5 +81,48 @@ K29. The work of the request itself did not grow: 270k reductions for Home in bo
 ## Not tested
 
 - **Claude Code itself with `headersHelper`.** A test runs the command of `README.md` with `sh` and checks its JSON.
+  It came later: see "Acceptance on the real data".
 - A real tracker, a real Claude, a real Rex, and the Koba of the owner.
 - The start time of Koba before and after the packages.
+
+## Acceptance on the real data
+
+2026-12-27, with the commit `7283c73` of the tag `v0.25.0`.
+
+**The Koba of the owner on port 4150 does not have MCP yet.** It says `0.24.0`, its checkout is 5 commits behind
+`origin/main`, and `/api/mcp` gives 404. This step only reads, so it did not update or start this Koba again.
+
+So a second server had the released code on port 4199, with an own home folder and key, and with a copy of the real
+database. PostgreSQL permitted only reads there, and a test write gave `read_only_sql_transaction`. It had no
+background program, so it started no agent and read no tracker. The server, the copy, and the folder are removed.
+
+| Check | Seen |
+|---|---|
+| `tools/list` | The five tools. `start` has the hints of an action that can be final, the others only read |
+| Revisions | 2025-11-25 with `initialize`, and 2026-07-28 with `server/discover`, the list, and `status` |
+| `status`, `tickets`, `questions` | `data` is the answer of the API: 72 repositories, 1,299 open tickets, and 0 questions |
+| `tickets` of one repository | The answer of the API for all 48 repositories with open tickets |
+| `ticket` | The answer of the API for 57 tickets, 38 of GitHub and 19 of Linear, in 10 kinds of state, 5 with a run. The number and its text give the same |
+| The Koba of the owner | Its API has the same number of open tickets for all 72 repositories |
+| `stop`, `answer`, `save_setting`, `publish`, `read_now` | "Tool not found" |
+| `ticket` and `start` for the invented `example/none` | `isError: true` with `not_found` |
+| 6 calls with wrong arguments | `wrong_arguments`, without the value |
+| No key, a wrong key | 401 |
+| Another `Host`, another `Origin`, a header of a proxy | 403 |
+| `GET` and `DELETE`, another type, a long body | 405, 415, 413 |
+| Not JSON, a list, a list in `_json` | 400 |
+| 180 answers | No key and no path of the home folder. The key and the wrong values are not in the log |
+
+**Claude Code 2.1.358 connects with the command of `README.md`.** Only the port was another one, and Claude Code had its
+own settings folder. `claude mcp get koba` said "Connected". Without the file of the key, it said that the server gave
+401. The settings had no key, and the command to remove Koba worked. The MCP servers in the settings of the owner were
+the same before and after.
+
+The log had one error. Another program on this computer asked for the page `/`, and the check of the migrations
+could not write to the database that only reads. The normal server can write.
+
+**Not seen on the real data:** a start of a run, because no real ticket can start here; an open question, because
+there was none; a model that uses the tools; and MCP on port 4150. The owner must update and start the real Koba first.
+
+**Later on the same day, on the real Koba.** Port 4150 runs v0.25.1. `tools/list` gave the five tools, `status` gave
+the real state, `stop` gave "Tool not found", and a call without a key gave 401. `start` was not called there.
