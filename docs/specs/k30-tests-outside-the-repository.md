@@ -1,6 +1,6 @@
 # K30: Keep the Git commands of the tests out of the real repository
 
-Issue: #59. Release: `v0.23.1`. State: in work.
+Issue: #59. Release: `v0.23.1`. State: released.
 
 ## Goal
 

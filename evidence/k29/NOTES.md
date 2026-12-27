@@ -59,7 +59,8 @@ is `0.22.1`, because the release comes later.
 
 ## Not tested
 
-- Koba with the real data of the owner, and the real key file. The server for the pages had its own home folder.
+- The real key file of the owner. The server for the pages had its own home folder. The real data came later:
+  see "Acceptance on the real data".
 - A second user of this computer, and a real proxy or `tailscale serve`. The tests send their headers.
 - `mise run verify` as one command. Its parts ran: the format, the compiler with warnings as errors, and all
   tests. The build of the assets ran before the change, which touches no asset. The look for secrets ran on the changed folders, and not on the Git history.
@@ -68,3 +69,45 @@ is `0.22.1`, because the release comes later.
 
 One early version of a test gave an empty `KOBA_PORT`. The command then used the port 4150, and sent one read with
 a synthetic key to the Koba of the owner. This Koba has no API yet and answered 404. The test does not do this now.
+
+## Acceptance on the real data
+
+2026-12-26, with the commit `91c9fcc` of the tag `v0.23.0`.
+
+**The Koba of the owner on port 4150 does not have the API yet.** Its process started before the release, and its
+checkout is 3 commits behind `origin/main`. `GET /api/status` gives 404, and `~/.koba/api-key` is missing. This
+step only reads, so it did not update or start this Koba again.
+
+So a second server had the released code on port 4199, with the real database. PostgreSQL permitted only reads in
+each of its connections, and a test write gave `read_only_sql_transaction`. It had its own home folder with a new
+key, and no background program, so it started no agent and read no tracker.
+
+| Check | Seen |
+|---|---|
+| `koba status` in another folder | 0.23.0, the tickets that wait, the 2 agents that worked, and the repositories. Exit status 0 |
+| Numbers of `/api/status` and of the real Home | The same on all 35 cards. The API has 72 repositories and 1,295 open tickets |
+| State and step | The step is the same in the list, one ticket, the real page, and `koba show`, for 48 tickets: 31 of GitHub and 17 of Linear. The state is the same too, and each state has one text on the page |
+| `koba show` for this ticket | The steps that started, with their tries, decisions, time, and cost |
+| A ticket without a run, and one with an old run without steps | No run, and a run without a list of steps |
+| No key, a wrong key, the key in the URL | 401 with the same text, for 3 addresses |
+| Another `Host`, another `Origin`, `null`, 2 headers of a proxy | 403 |
+| `POST`, `PUT`, `PATCH`, `DELETE` with wrong JSON | 405 |
+| An unknown ticket, an unknown address, a blank repository | 404, 404, 400 |
+| A filter, a sort, and fields in the URL | No change of the repositories |
+| `--json` | The answer of the API for a closed ticket, byte for byte |
+| Wrong arguments, no Koba, an unknown ticket, no key | Exit status 2, 3, 4, 5 |
+| A proxy in the terminal that does not work | No effect |
+| 51 answers | No key, no field for a message or an event, and no real path |
+
+Two differences in the first comparison were not defects. The script read the step of an old run on one page, and
+the ticket on this page had the step of the API. One answer had the invented path `/Users/a/inc` directly after
+`-I`. The limits of the spec name such a path.
+
+One ticket gave the status 500 at first, because the second server started without `Koba.Jido`, which reads the
+saved tickets. The normal start of Koba always has it. With it, each ticket gave 200.
+
+Not seen on the real data: an open question, because there was none, and the start of the real Koba with a new
+key.
+
+The last check came on 2026-12-27, after the start of the real Koba on port 4150 with v0.23.1. Koba made its key
+with the mode 0600. `koba status` and `koba show` gave the real state, and a request without the key got 401.

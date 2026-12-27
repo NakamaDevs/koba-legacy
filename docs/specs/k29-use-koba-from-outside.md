@@ -1,6 +1,6 @@
 # K29: Use Koba from an API, a command, and MCP
 
-Issue: #43. Release: `v0.23.0` for part 1. State: part 1 is in work. Parts 2 and 3 have no plan and no code yet.
+Issue: #43. Release: `v0.23.0` for part 1. State: part 1 is released. Part 2 is #62 and part 3 is #63; both have no plan and no code yet.
 
 ## Goal
 
