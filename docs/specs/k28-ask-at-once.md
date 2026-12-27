@@ -1,6 +1,6 @@
 # K28: Ask at once when only the owner can permit a change
 
-Issue: #44. Release: `v0.22.1`. State: in work. This spec changes decisions 17, 19, 20, and 56 of
+Issue: #44. Release: `v0.22.1`. State: released. This spec changes decisions 17, 19, 20, and 56 of
 [K23](k23-steps-to-the-end.md).
 
 ## Goal

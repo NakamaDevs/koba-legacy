@@ -12,7 +12,8 @@ have the same statuses, and Koba can read both.
 - **Release:** the first release that has the work, for example `v0.7.0`.
 - **Target Date:** the date of delivery. The Roadmap view uses it.
 - **Milestone:** one for each area: `Tickets v1`, `Workspace v1`, `Clean-up v1`,
-  `Agents v1`, `Interface v1`, and `Tooling and setup`.
+  `Agents v1`, `Interface v1`, `Self-delivery v1`, `Proof and walkthroughs v1`,
+  `Telemetry v1`, `Server v1`, and `Tooling and setup`.
 - **Labels:** one `component:*` label for each part that the issue touches.
 
 Issues 15 to 20 were written on 2026-12-25 for work that was already released.

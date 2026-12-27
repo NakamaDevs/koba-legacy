@@ -1,6 +1,6 @@
 # K23: Each step as a program or a small session
 
-Issue: #33. Release: v0.22.0. State: on `main`, before its first real ticket. On 2026-12-26 the owner asked for steps 1 to 20 without
+Issue: #33. Release: v0.22.0. State: released. Its first real ticket was #42. On 2026-12-26 the owner asked for steps 1 to 20 without
 an action of the owner. Only something that the spec does not answer may stop the work.
 
 ## Goal
