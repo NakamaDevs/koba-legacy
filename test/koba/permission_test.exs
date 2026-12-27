@@ -159,6 +159,39 @@ defmodule Koba.PermissionTest do
     assert Permission.start?(run)
   end
 
+  test "K31-AC7 a limit about an action without a result does not hide it" do
+    stuck = [{12, "program", "failed", [proof: %{"stuck" => true}]}]
+    unread = [{12, "program", "failed", []}]
+    refused = [proof: %{"missing" => [%{"name" => "control", "step" => nil}]}]
+
+    # Koba asks a limit after two attempts that hang, or after four without a result.
+    cases = [
+      {stuck ++ stuck, false},
+      {List.duplicate(hd(unread), 4), false},
+      {[{12, "program", "returned", refused}], false},
+      # Koba read this result, and the gate did not refuse the action.
+      {stuck ++ [{12, "program", "failed", [proof: %{"stuck" => true, "status" => 1}]}], true}
+    ]
+
+    for {{tries, start?}, number} <- Enum.with_index(cases, 1) do
+      run = waits!(number, tries)
+      koba!(run, "limit")
+      assert %{reason: "koba:limit", state: "open"} = only(run)
+      assert Permission.start?(run) == start?
+
+      Questions.close(Questions.open(run), "stop", nil)
+      assert Permission.start?(run) == start?
+      Questions.reopen([only(run)])
+
+      # The API can give each of these answers.
+      for answer <- ["Stop", "Go on"] do
+        Questions.answered([{only(run), answer}], "api")
+        assert %{answer: ^answer, closed_by: "api"} = only(run)
+        assert Permission.start?(run) == start?
+      end
+    end
+  end
+
   test "K31-AC7 a question that Koba asks again counts" do
     run = waits!(1)
     koba!(run, "evidence")

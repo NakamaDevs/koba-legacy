@@ -32,8 +32,9 @@ defmodule Koba.Work.Permission do
       (question.state == "open" or question.closed_by == "stop" or question.answer == "Stop")
   end
 
-  # The gate refused the last action, and the run stopped before Koba asked. Without a question, only the
-  # state of this action tells it.
+  # The gate refused the last action, and the run stopped before Koba asked. Then only the state of this
+  # action tells it. A question that needs the page tells it too, and `with_the_owner?/1` looks at it. A
+  # limit does not: Koba asks it after actions without a result, and the API can answer it.
   defp refused?(run, questions) do
     action =
       run
@@ -43,7 +44,7 @@ defmodule Koba.Work.Permission do
 
     cond do
       action == nil -> false
-      Enum.any?(questions, &(&1.attempt_id == action.id)) -> false
+      Enum.any?(questions, &(&1.attempt_id == action.id and not answer?(&1))) -> false
       action.state == "returned" -> only_the_owner?(action.proof)
       true -> unknown?(action)
     end

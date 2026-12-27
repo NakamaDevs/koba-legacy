@@ -18,6 +18,11 @@ The review found a gap: the gate refused a control file, and an API stop came be
 `permission_test`. Both failed before the correction, and both pass with it. Koba now starts nothing from the API
 when it did not read the end of the last action.
 
+The second review found one more order. After two actions that hang, or four without a result, Koba asks a limit about
+the last one. This question hid the state of the action, so an API stop or the answer "Stop" let `koba start` make a
+new run. The test "a limit about an action without a result does not hide it" in `permission_test` failed before the
+correction, and it passes with it. When Koba read a result that is not a refusal, the API can still start the ticket.
+
 ## The commands
 
 [commands.txt](commands.txt) has the output of the real `bin/koba` against an own server on the port 4197, with its
