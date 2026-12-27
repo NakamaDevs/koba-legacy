@@ -47,6 +47,7 @@ defmodule Koba.Connector.State do
       {:ok, clone}, _found -> clone
       {:exit, :timeout}, {name, _directory} -> unknown(name)
     end)
+    |> Message.acceptable()
   end
 
   defp unknown(name) do
@@ -68,25 +69,54 @@ defmodule Koba.Connector.State do
     end
   end
 
-  # The search follows no link below the folder. Git can also have its data in another place.
+  # The search follows no link below the folder. Git can also have its data in another place, or use the
+  # data of another repository.
   defp clones(root) do
     for path <- Local.clones(root.path, Enum.map(root.skip, &Path.relative_to(&1, root.path))),
         directory = if(path == ".", do: root.path, else: Path.join(root.path, path)),
         inside?(directory, root),
-        inside?(real(git_folder(directory)), root),
+        git = real(git_folder(directory)),
+        inside?(git, root),
+        common(git) == git,
+        own_data?(git, root),
         name = name(root, directory),
         Message.folder?(name),
         do: {name, directory}
   end
 
-  # In a submodule, `.git` is a file that names the folder.
+  # In a submodule and in a worktree, `.git` is a file that names the folder.
   defp git_folder(directory) do
     git = Path.join(directory, ".git")
 
     case File.read(git) do
-      {:ok, "gitdir: " <> folder} -> Path.expand(String.trim(folder), directory)
+      {:ok, "gitdir: " <> folder} -> named(folder, directory)
       _ -> git
     end
+  end
+
+  # The folder with the branches. The Git folder of a worktree names the one of its clone.
+  defp common(git) do
+    case File.read(Path.join(git, "commondir")) do
+      {:ok, folder} -> real(named(folder, git))
+      _ -> git
+    end
+  end
+
+  # Git removes only the ends of lines.
+  defp named(folder, from), do: folder |> String.replace(~r/[\r\n]+\z/, "") |> Path.expand(from)
+
+  # `git-new-workdir` makes a clone whose branches are links to another one.
+  defp own_data?(git, root) do
+    Enum.all?(~w(HEAD config packed-refs refs), fn name ->
+      path = Path.join(git, name)
+      match?({:error, _}, File.read_link(path)) or inside?(real(path), root)
+    end)
+  end
+
+  # Git keeps an old entry of a worktree. Its folder can be missing, or have another repository now.
+  defp worktree_of?(folder, clone) do
+    git = real(git_folder(folder))
+    Path.dirname(git) == Path.join(clone, "worktrees") and common(git) == clone
   end
 
   defp read({name, directory}, roots, limit) do
@@ -99,16 +129,20 @@ defmodule Koba.Connector.State do
   defp read(name, directory, main, worktrees, roots, limit) do
     {inside, outside} =
       worktrees
-      |> Enum.map(&{place(real(&1.folder), roots), &1})
+      |> Enum.map(&real(&1.folder))
+      |> Enum.map(&{place(&1, roots), &1})
       |> Enum.split_with(&elem(&1, 0))
 
-    # Git also knows a worktree whose folder somebody deleted.
-    inside = Enum.filter(inside, fn {_name, worktree} -> File.dir?(worktree.folder) end)
+    # Two entries can name the same folder.
+    clone = real(git_folder(directory))
+
+    inside =
+      inside |> Enum.uniq() |> Enum.filter(fn {_name, path} -> worktree_of?(path, clone) end)
 
     %{
       "folder" => name,
       "repository" => Git.repository(directory, limit),
-      "branch" => text(main.branch),
+      "branch" => main.branch,
       "changes" => changes(directory, roots, limit),
       "last_commit_at" => Git.last_commit_at(directory, ["--branches"], limit),
       "worktrees" => Enum.map(inside, &worktree(&1, roots, limit)),
@@ -116,12 +150,13 @@ defmodule Koba.Connector.State do
     }
   end
 
-  defp worktree({name, worktree}, roots, limit) do
+  # The list of Git can have the branch of an old entry, so the folder says which one it has.
+  defp worktree({name, path}, roots, limit) do
     %{
       "folder" => name,
-      "branch" => text(worktree.branch),
-      "changes" => changes(worktree.folder, roots, limit),
-      "last_commit_at" => Git.last_commit_at(worktree.folder, [], limit)
+      "branch" => Git.branch(path, limit),
+      "changes" => changes(path, roots, limit),
+      "last_commit_at" => Git.last_commit_at(path, [], limit)
     }
   end
 
@@ -134,8 +169,7 @@ defmodule Koba.Connector.State do
   # The name of a worktree, or nil when it is outside all folders.
   defp place(path, roots) do
     root = Enum.find(roots, &inside?(path, &1))
-    name = root && name(root, path)
-    if name && Message.folder?(name), do: name
+    root && name(root, path)
   end
 
   defp inside?(path, root) do
@@ -147,8 +181,6 @@ defmodule Koba.Connector.State do
 
   defp name(root, path) when path == root.path, do: root.name
   defp name(root, path), do: Path.join(root.name, Path.relative_to(path, root.path))
-
-  defp text(branch), do: branch && String.replace_invalid(branch)
 
   # The path without a link, and with each name as the disk has it: on macOS, `Old` and `old` are the
   # same folder. A part that is missing stays as it is.

@@ -83,6 +83,65 @@ defmodule Koba.Computers.MessageTest do
     assert {:ok, _} = Message.from_computer("folder", %{"id" => "a", "clone" => clone})
   end
 
+  # For each field, values that the server refuses.
+  @bad %{
+    "folder" => ["", "/etc", "work/../x", "a\nb", String.duplicate("a", 1_001), nil],
+    "repository" => [
+      "https://example.test/a/b",
+      "example/" <> String.duplicate("a", 101),
+      String.duplicate("a", 101) <> "/app"
+    ],
+    "branch" => [String.duplicate("a", 501), "a\u0085b", "a\nb", <<255>>, 1],
+    "changes" => [-1, 10_000_001, 1.5, "1"],
+    "last_commit_at" => ["yesterday", String.duplicate("1", 41), 1],
+    "worktrees_outside" => [-1, 10_000_001, "1"]
+  }
+
+  test "K34-AC1 the computer sends a clone with a bad value, and the others stay the same" do
+    other = %{@clone | "folder" => "work/other"}
+    assert Enum.sort(["worktrees" | Map.keys(@bad)]) == Enum.sort(Map.keys(@clone))
+
+    for {field, values} <- @bad, value <- values do
+      bad = %{@clone | field => value}
+      state = &%{@state | "clones" => &1}
+      assert {:error, _} = Message.from_computer("state", state.([bad, other]))
+      clones = Message.acceptable([bad, other])
+      assert {:ok, _} = Message.from_computer("state", state.(clones))
+
+      # No message can have a clone without a name.
+      if field == "folder",
+        do: assert(clones == [other]),
+        else: assert(clones == [%{@clone | field => nil}, other])
+
+      if is_map_key(@worktree, field) do
+        worktree = %{@worktree | field => value}
+        good = %{@worktree | "folder" => "work/app/.worktrees/y"}
+        bad = %{@clone | "worktrees" => [worktree, good]}
+        assert {:error, _} = Message.from_computer("state", state.([bad, other]))
+        assert [clone, ^other] = clones = Message.acceptable([bad, other])
+        assert {:ok, _} = Message.from_computer("state", state.(clones))
+
+        if field == "folder" do
+          # The page then says that not all worktrees are known.
+          assert %{"worktrees" => [^good], "worktrees_outside" => nil} = clone
+        else
+          assert clone == %{@clone | "worktrees" => [%{@worktree | field => nil}, good]}
+        end
+      end
+    end
+  end
+
+  test "K34-AC1 the computer sends no clone and no worktree two times, and not too many" do
+    many = for n <- 1..2_001, do: %{@worktree | "folder" => "work/app/#{n}"}
+    twice = %{@clone | "worktrees" => [@worktree, @worktree]}
+    long = %{@clone | "folder" => "work/long", "worktrees" => many}
+
+    assert [@clone, long] = clones = Message.acceptable([twice, @clone, long])
+    assert length(long["worktrees"]) == 2_000
+    assert long["worktrees_outside"] == nil
+    assert {:ok, _} = Message.from_computer("state", %{@state | "clones" => clones})
+  end
+
   test "K34-AC14 one wrong field refuses the complete message" do
     # A name with HTML is a correct name, and the page shows it as text.
     html = put_in(@clone["branch"], "<script>alert(1)</script>")

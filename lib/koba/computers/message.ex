@@ -80,23 +80,46 @@ defmodule Koba.Computers.Message do
       not Enum.any?(String.split(folder, "/"), &(&1 in ["", ".", ".."]))
   end
 
-  defp clone?(%{} = clone) do
-    fields?(clone, @clone) and work?(clone) and known?(clone["worktrees_outside"]) and
-      repository?(clone["repository"]) and items?(clone["worktrees"], &worktree?/1)
+  @doc """
+  The same clones, for the computer before it sends them, so that one value cannot make the server
+  refuse the others. A value that the server refuses is nil, which says "not known". An item with a
+  name that no message can have, and a second item with the same name, are not in the list.
+  `worktrees_outside` is nil when a worktree is missing for its name or for the longest list.
+  """
+  def acceptable(clones), do: clones |> Enum.map(&acceptable_clone/1) |> named()
+
+  defp acceptable_clone(%{"worktrees" => all} = clone) do
+    worktrees = all |> Enum.map(&known(&1, @worktree)) |> named()
+    complete? = length(worktrees) <= @most and Enum.all?(all, &folder?(&1["folder"]))
+    outside = if complete?, do: clone["worktrees_outside"]
+
+    %{clone | "worktrees" => Enum.take(worktrees, @most), "worktrees_outside" => outside}
+    |> known(@clone)
   end
 
-  defp clone?(_other), do: false
+  defp known(item, names),
+    do: Map.new(names, &{&1, if(good?(&1, item[&1]), do: item[&1])})
 
-  defp worktree?(%{} = worktree), do: fields?(worktree, @worktree) and work?(worktree)
-  defp worktree?(_other), do: false
+  defp named(items),
+    do: items |> Enum.filter(&folder?(&1["folder"])) |> Enum.uniq_by(& &1["folder"])
 
-  defp work?(item) do
-    folder?(item["folder"]) and (item["branch"] == nil or text?(item["branch"], 500)) and
-      known?(item["changes"]) and time?(item["last_commit_at"])
-  end
+  defp clone?(clone), do: item?(clone, @clone)
+  defp worktree?(worktree), do: item?(worktree, @worktree)
 
-  defp fields?(map, names),
-    do: map_size(map) == length(names) and Enum.all?(names, &is_map_key(map, &1))
+  defp item?(%{} = item, names),
+    do: map_size(item) == length(names) and Enum.all?(names, &field?(item, &1))
+
+  defp item?(_other, _names), do: false
+
+  defp field?(item, name), do: is_map_key(item, name) and good?(name, item[name])
+
+  # The rule of each field of a clone and of a worktree, for both sides.
+  defp good?("folder", folder), do: folder?(folder)
+  defp good?("repository", name), do: repository?(name)
+  defp good?("branch", branch), do: branch == nil or text?(branch, 500)
+  defp good?("last_commit_at", time), do: time?(time)
+  defp good?("worktrees", worktrees), do: items?(worktrees, &worktree?/1)
+  defp good?(name, number) when name in ~w(changes worktrees_outside), do: number?(number)
 
   # No folder can be in the list two times.
   defp items?(items, check) do
@@ -110,7 +133,7 @@ defmodule Koba.Computers.Message do
     do: is_binary(name) and name =~ ~r"\A[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\z"
 
   # Nil says that Git gave no answer.
-  defp known?(number),
+  defp number?(number),
     do: number == nil or (is_integer(number) and number in 0..10_000_000)
 
   # Nil says that Git gave no answer, and this text says that there is no commit.

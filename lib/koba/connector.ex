@@ -381,8 +381,9 @@ defmodule Koba.Connector do
   defp give(state, {name, fields}, id) do
     fields = Map.put(fields, "id", id)
 
-    # The server also counts the frame around the fields.
-    if byte_size(Jason.encode!(fields)) + 200 < Message.longest_from_computer() do
+    # The server also counts the frame around the fields, and the clones.
+    if Message.fits?(fields["clones"] || []) and
+         byte_size(Jason.encode!(fields)) + 200 < Message.longest_from_computer() do
       push(state, :state, "computer", name, fields)
     else
       Logger.error("The state has too many clones for one message. Name fewer folders.")

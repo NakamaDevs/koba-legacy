@@ -82,7 +82,8 @@ defmodule KobaWeb.ComputerLive do
   defp changes(number), do: plural(number, "changed file")
 
   defp branch(%{"branch" => nil, "changes" => nil}), do: "branch not known"
-  defp branch(item), do: item["branch"] || "no branch"
+  # Nil also says that no message can have this name.
+  defp branch(item), do: item["branch"] || "no known branch"
 
   defp last_commit(%{"last_commit_at" => nil}), do: "not known"
   defp last_commit(%{"last_commit_at" => "none"}), do: "none"

@@ -185,6 +185,12 @@ defmodule KobaWeb.ComputersLiveTest do
     assert render(page) =~ "connector.json has an error"
   end
 
+  test "a branch that no message can have is not the same as no branch", %{conn: conn} do
+    id = saved!("one", [clone(%{"branch" => nil})])
+    {:ok, page, _html} = live(conn, ~p"/computers/#{id}")
+    assert has_element?(page, "[data-clone='work/app']", "no known branch")
+  end
+
   test "K34-AC14 HTML of a computer is plain text", %{conn: conn} do
     html = "<script>alert(1)</script>"
     id = saved!("<i>x</i>", [clone(%{"branch" => html, "folder" => "work/<b>app<b>"})])

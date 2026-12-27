@@ -71,6 +71,27 @@ defmodule Koba.ConnectorTest do
     assert clone(second)["branch"] == "main"
   end
 
+  test "K34-AC14 the connector does not send more clones than the server accepts", context do
+    Computers.subscribe()
+    one = computer!(context.tmp_dir, "one", context.port)
+    id = add!(one)
+    connector = connect!(one, id)
+    settle(connector, id)
+    [clone] = Computers.get(id).state.clones
+    clone = Map.delete(clone, "read_at")
+    clones = for n <- 1..2_001, do: %{clone | "folder" => "work/#{n}"}
+    ref = make_ref()
+    :sys.replace_state(connector, &%{&1 | reading: {%{ref: ref}, "many"}})
+
+    log =
+      capture_log(fn ->
+        send(connector, {ref, {"state", %{"version" => "1", "rex" => "off", "clones" => clones}}})
+        assert_receive {:computer_refused, ^id, "file_error"}, 5_000
+      end)
+
+    assert log =~ "too many clones"
+  end
+
   test "K34-AC2 K34-AC3 an add makes a private key, and a refused one keeps the old key",
        context do
     one = computer!(context.tmp_dir, "one", context.port)

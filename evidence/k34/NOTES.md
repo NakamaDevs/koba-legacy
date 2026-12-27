@@ -106,6 +106,28 @@ code then added the computer.
 
 `mise run verify` passes after these corrections: 927 tests, 0 failures.
 
+## The corrections after the third review
+
+The review had two findings. Both are corrected, with the same causes in other places. The new tests of the connector ran
+first with the code from before the corrections, and failed. The two tests of `Koba.Computers.Message.acceptable/1`
+failed there because this function did not exist. The test of the text "no known branch" came after its code.
+
+| Finding | Correction | With the old code |
+|---|---|---|
+| One value that the server refuses stopped the complete state | The computer checks each field with the rules of the server, from one place in `Koba.Computers.Message`. A bad value is null | The server refused the state |
+| A worktree that Git lists two times stopped the complete state | It is there one time. Its branch comes from its folder, because the list of Git can have the branch of the old entry | The state had the wrong branch |
+| K34-AC7: an old entry showed a worktree of a clone outside the folders | The connector reads a worktree only when its Git folder belongs to this clone. The test also has an independent clone, a normal folder, and the clone itself at this path | The state had the worktree |
+| The same cause: `commondir`, or links as from `git-new-workdir`, gave a clone the branches of a repository outside | Such a clone is not in the state | Both clones were in the state |
+| The same cause: more than 2,000 clones | The connector sends `refused` with `file_error`, and its terminal says why | The server refused the state without a clear reason |
+
+A server on port 4575 and a real connector, with own home folders and an own database, had six clones: a good one, one
+with a branch of 605 characters, one with U+0085 in its branch, one with a GitHub name of 101 characters, one with a
+worktree that Git lists two times, and one with an old entry for a worktree of a clone outside. All six were on the page,
+and nothing of the clone outside. Chromium showed them without an error and without a page wider than the screen:
+[1280 pixels](bad-values-1280.png), [375 pixels](bad-values-375.png).
+
+`mise run verify` passes after these corrections: 936 tests, 0 failures. `main` had no new commit.
+
 ## Limits of this proof
 
 - No computer slept. A network that stops without a close takes the place of it.

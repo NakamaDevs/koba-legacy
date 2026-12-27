@@ -23,6 +23,12 @@ defmodule Koba.Connector.Git do
          else: (_ -> nil)
   end
 
+  @doc "The branch of a worktree, or nil when it has none and without a good answer."
+  def branch(directory, limit) do
+    with {:ok, branch} <- run(directory, ~w(symbolic-ref -q HEAD), limit),
+         do: branch |> String.trim_trailing("\n") |> String.replace_prefix("refs/heads/", "")
+  end
+
   @doc "The repository on GitHub, or nil."
   def repository(directory, limit) do
     with {:ok, text} <- run(directory, ~w(config --get remote.origin.url), limit),

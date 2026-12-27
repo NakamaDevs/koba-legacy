@@ -175,6 +175,129 @@ defmodule Koba.Connector.StateTest do
     refute inspect(clone) =~ "linked"
   end
 
+  defp accepted!(context) do
+    state = State.all(context.settings, "false")
+    assert {:ok, _} = Message.from_computer("state", Map.put(state, "id", nil))
+    Map.new(state["clones"], &{&1["folder"], &1})
+  end
+
+  test "K34-AC1 a value that the server refuses does not stop the other clones", context do
+    long = Enum.map_join(1..6, "/", fn _ -> String.duplicate("a", 100) end)
+    name = String.duplicate("a", 101)
+
+    for {folder, branch} <- [{"long", long}, {"line", "a\u0085b"}] do
+      clone = repository!(Path.join(context.folder, folder), "git@github.com:Example/x.git")
+      git!(clone, ["worktree", "add", "-q", "--detach", ".worktrees/x"])
+      git!(clone, ["symbolic-ref", "HEAD", "refs/heads/" <> branch])
+      git!(Path.join(clone, ".worktrees/x"), ["symbolic-ref", "HEAD", "refs/heads/" <> branch])
+    end
+
+    repository!(Path.join(context.folder, "name"), "git@github.com:Example/#{name}.git")
+    strange = Path.join(context.folder, "name/a\u0085b")
+    git!(Path.join(context.folder, "name"), ["worktree", "add", "-q", "-b", "x", strange])
+
+    clones = accepted!(context)
+    assert %{"branch" => "main", "repository" => "Example/app"} = clones["work/app"]
+
+    for folder <- ["work/long", "work/line"] do
+      assert %{"branch" => nil, "repository" => "Example/x"} = clones[folder]
+      assert [%{"branch" => nil}] = clones[folder]["worktrees"]
+    end
+
+    assert %{"repository" => nil, "branch" => "main"} = clones["work/name"]
+    # This worktree is in the folders, so it is not one outside.
+    assert %{"worktrees" => [], "worktrees_outside" => nil} = clones["work/name"]
+  end
+
+  test "K34-AC1 a worktree that Git lists two times is there one time", context do
+    for name <- ~w(a b),
+        do:
+          git!(context.app, ["worktree", "add", "-q", "-b", "feat/#{name}", ".worktrees/#{name}"])
+
+    # The folder of `a` is gone, and `b` is now at its place.
+    trees = Path.join(context.app, ".worktrees")
+    File.rm_rf!(Path.join(trees, "a"))
+    File.rename!(Path.join(trees, "b"), Path.join(trees, "a"))
+
+    one = [%{"folder" => "work/app/.worktrees/a", "branch" => "feat/b"}]
+
+    read = fn ->
+      for w <- accepted!(context)["work/app"]["worktrees"], do: Map.take(w, ~w(folder branch))
+    end
+
+    assert read.() == one
+    git!(context.app, ["worktree", "repair", ".worktrees/a"])
+    assert length(String.split(git!(context.app, ~w(worktree list)), ".worktrees/a ")) == 3
+    assert read.() == one
+  end
+
+  test "K34-AC7 an old entry of a worktree shows no other repository", context do
+    path = Path.join(context.folder, "wt")
+    git!(context.app, ["worktree", "add", "-q", "-b", "feat/x", path])
+    outside = repository!(Path.join(context.tmp_dir, "outside"), "git@github.com:Example/no.git")
+
+    # The path is now a worktree of a clone outside the folders.
+    File.rm_rf!(path)
+    git!(outside, ["worktree", "add", "-q", "-b", "private", path])
+    assert git!(context.app, ~w(worktree list)) =~ "work/wt"
+    assert accepted!(context) |> Map.keys() == ["work/app"]
+    assert %{"worktrees" => [], "worktrees_outside" => 0} = accepted!(context)["work/app"]
+
+    # The path is now a clone.
+    File.rm_rf!(path)
+    repository!(path, "git@github.com:Example/other.git")
+    clones = accepted!(context)
+    assert %{"worktrees" => [], "worktrees_outside" => 0} = clones["work/app"]
+    assert %{"repository" => "Example/other"} = clones["work/wt"]
+
+    # The path is now a normal folder.
+    File.rm_rf!(path)
+    File.mkdir!(path)
+    assert %{"worktrees" => []} = accepted!(context)["work/app"]
+
+    # The path is now the clone itself.
+    File.rm_rf!(path)
+    File.rename!(context.app, path)
+    assert %{"work/wt" => %{"worktrees" => []}} = accepted!(context)
+  end
+
+  test "K34-AC7 a clone with the branches of another repository is not in the state", context do
+    outside = repository!(Path.join(context.tmp_dir, "outside"), "git@github.com:Example/no.git")
+
+    # The first one is the way of `git-new-workdir`.
+    linked = Path.join(context.folder, "linked/.git")
+    File.mkdir_p!(linked)
+    File.cp!(Path.join(outside, ".git/HEAD"), Path.join(linked, "HEAD"))
+
+    for name <- ~w(config refs objects),
+        do: File.ln_s!(Path.join(outside, ".git/" <> name), Path.join(linked, name))
+
+    common = Path.join(context.folder, "common/.git")
+    File.mkdir_p!(common)
+    File.cp!(Path.join(outside, ".git/HEAD"), Path.join(common, "HEAD"))
+    File.write!(Path.join(common, "commondir"), Path.join(outside, ".git") <> "\n")
+
+    # Git reads both.
+    for git <- [linked, common],
+        do: assert(git!(Path.dirname(git), ~w(log -1 --format=%s)) == "first")
+
+    assert Map.keys(accepted!(context)) == ["work/app"]
+  end
+
+  test "K34-AC7 a worktree of a submodule belongs to it, also with a relative path", context do
+    library = repository!(Path.join(context.tmp_dir, "library"), "git@github.com:Example/l.git")
+    git!(context.app, ["submodule", "add", "-q", library, "library"])
+    git!(Path.join(context.app, "library"), ["worktree", "add", "-q", "-b", "x", "../wt"])
+    file = Path.join(context.app, "wt/.git")
+    assert File.read!(file) =~ "/modules/library/worktrees/wt"
+
+    for text <- [File.read!(file), "gitdir: ../.git/modules/library/worktrees/wt\n"] do
+      File.write!(file, text)
+      clone = accepted!(context)["work/app/library"]
+      assert [%{"folder" => "work/app/wt", "branch" => "x"}] = clone["worktrees"]
+    end
+  end
+
   test "K34-AC7 the folder of the file can be below a link", context do
     git!(context.app, ["worktree", "add", "-q", "-b", "feat/x", ".worktrees/x"])
     link = Path.join(context.tmp_dir, "link")

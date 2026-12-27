@@ -103,7 +103,9 @@ from another address is not possible in this release. Part 1 is the base for the
 20. **The server does not trust a computer.** It checks each field of a message, and refuses one with an unknown field
     or with more than 1,000,000 bytes. The last good state stays. A computer can change only its own state, and the
     page shows each value as plain text. A state has at most 2,000 clones. Single clones (`folder`) cannot make it larger
-    than one message `state` can be: the server refuses the clone.
+    than one message `state` can be: the server refuses the clone. The computer uses the same rules before it sends a
+    state, so one clone cannot stop the others: a value that the server would refuse is null, and no folder is there two
+    times. With more than 2,000 clones, it sends `refused` with `file_error`.
 21. **The computer sends its state** when it connects, every 5 minutes, and when the owner presses "Read again". That
     button is there for the computer (`read`) and for each clone (`read_folder`). The computer does one read at a time:
     a request during a read gets the result of the next one. One command of Git has 30 seconds, one clone has 2
@@ -129,10 +131,12 @@ from another address is not possible in this release. Part 1 is the base for the
     the connector does not start. When this occurs later, it refuses each request with `file_error`.
 24. **The server names a clone as `work/app`,** the name of the folder and the path below it. The connector accepts only
     a name that its own search found in the folders of the file. It refuses an absolute path, `..`, and a link that
-    goes out of the folder, before it starts a program there.
+    goes out of the folder, before it starts a program there. A clone whose Git folder uses the branches of another
+    repository, with `commondir` or with a link that goes out, is also not in the state.
 25. **A worktree outside the folders of the file stays private.** The connector does not read it, and sends only the
     number of such worktrees. A clone or a worktree in a folder can also name a work folder outside, with
-    `core.worktree`. The connector does not look for changes there, and `changes` is null.
+    `core.worktree`. The connector does not look for changes there, and `changes` is null. Git also keeps old entries of
+    worktrees. The connector reads a worktree only when its Git folder belongs to this clone.
 
 **The data**
 
@@ -145,7 +149,9 @@ from another address is not possible in this release. Part 1 is the base for the
     | Each worktree | `folder` (relative to the folder of the file), `branch`, `changes` (a number or null), and `last_commit_at` |
 
     Null in a number says that Git gave no good answer. The page then says "not known", and never "no changes".
-    `last_commit_at` is a time, `"none"` when Git says that there is no commit, or null when Git gave no good answer.
+    Null in `branch` or `repository` says that there is none, or that Koba cannot send its name. The page then says "no
+    known branch", or shows no repository. `last_commit_at` is a time, `"none"` when Git says that there is no
+    commit, or null when Git gave no good answer.
 
     Code, names of changed files, commit messages, transcripts, keys, logins, absolute paths, and the address of a
     remote stay on the computer. An address of a remote can have a token.
@@ -201,6 +207,10 @@ These decisions of the ticket stay for part 2. This spec gets their details befo
   state, except in a folder that the search does not open, such as `vendor`.
 - With a Git before 2.43, a clone without a commit has "Last commit: not known" in place of "none".
 - The connector skips a folder whose `.git` file it cannot read. Only its terminal says so.
+- Koba cannot send a name that is too long or has a character that cannot be printed. The limits are 1,000 characters for
+  a folder, 500 for a branch, and 100 for the owner and for the name of a repository. A clone in a folder with such a
+  name is not in the state, and nothing says so. For such a worktree, and for more than 2,000 worktrees, the page says
+  "Worktrees not known" at the clone.
 
 ## Criteria of part 1
 
