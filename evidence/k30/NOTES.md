@@ -84,6 +84,9 @@ With these corrections, two complete `mise run verify` at the same time in the c
 each, 0 failures, none skipped, 600 s and 604 s. The commit, the refs, the worktrees, the configuration, and the
 status of the clone stayed the same, and it got no folder `tmp/`.
 
+Then `koba:base` stopped at these conflicts on the branch, as expected. The correction of step 6 did the same move
+on the branch, with the three points above.
+
 ## Limits
 
 - Some tests start a program of Koba, or a false agent, that uses Git by itself. Koba removes the `GIT_`

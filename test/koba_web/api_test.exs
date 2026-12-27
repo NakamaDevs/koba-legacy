@@ -370,7 +370,8 @@ defmodule KobaWeb.ApiTest do
     # The false tracker and the false programs do see a read.
     {:error, _} = Trackers.ticket("example/repo", "1", Koba.Workspace.config())
     assert_received :tracker_asked
-    System.cmd("git", ["status"])
+    for name <- ~w(git gh), do: assert(System.find_executable(name) == Path.join(bin, name))
+    System.cmd(Path.join(bin, "git"), ["status"])
     assert File.read!(log) == "git\n"
   end
 
