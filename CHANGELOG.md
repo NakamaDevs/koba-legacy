@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-27
+
 ### Added
 
 - `koba start`, `koba wait`, `koba stop`, and `koba answer` start, follow, stop, and answer the run of a ticket
