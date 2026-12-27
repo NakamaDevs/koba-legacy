@@ -16,6 +16,16 @@ are at least 7 days old on hex.pm. No package that was there before has another 
   for each part: 727 tests, 0 failures (170, 202, 208, and 147). After that, only texts in `docs/` and
   `evidence/` changed.
 
+## The corrections after the review
+
+- A blank part of the address of a ticket gave 500, and `%207` gave ticket 7. Now Koba changes no part, and both
+  give 404. A blank `?repository=` gave the tickets of all repositories. Now it gives 400. The new cases in the
+  tests of K29-AC4 and K29-AC15 failed before the correction.
+- The test of the command for K29-AC5 now also has the closed ticket. It passed without a change of the code.
+- After the corrections, all tests ran again in four parts, each in its own copy and database: 727 tests, 0
+  failures (170, 147, 208, and 202). The format, the compiler with warnings as errors, the build of the assets,
+  and the look for secrets in the Git history passed too.
+
 ## The pages
 
 The time of a page in milliseconds. Two servers, one with the old code and one with the new code, had the same

@@ -40,7 +40,7 @@ All decisions and criteria below are for part 1, if they do not name another par
    | Request | Answer |
    |---|---|
    | `GET /api/status` | The version of Koba, the time of the last good read, the number of open questions, and for each repository: its name, and the number of open tickets, started tickets, tickets that wait for the owner, and tickets in work on this computer |
-   | `GET /api/tickets` | Each open ticket: repository, number, title, URL, state, what it waits for, step, and the state of its active agent. `?repository=OWNER/NAME` gives one repository |
+   | `GET /api/tickets` | Each open ticket: repository, number, title, URL, state, what it waits for, step, and the state of its active agent. `?repository=OWNER/NAME` gives one repository. A blank name gives the status 400, and not all repositories |
    | `GET /api/tickets/OWNER/NAME/NUMBER` | One ticket, as in decision 6 |
    | `GET /api/questions` | The questions that wait for the owner, as on Home |
 
@@ -164,6 +164,7 @@ Scenario: K29-AC4 The tickets
   Given open tickets of GitHub and Linear in two repositories
   When a program asks for /api/tickets, and then for one repository
   Then the first answer has all of them, and the second one has only those of the repository
+  And a request with a blank name of a repository gets the status 400
 
 Scenario: K29-AC5 The same state
   Given a ticket without an agent, and tickets whose agent works, asks, failed, and is done, and a closed one
@@ -327,6 +328,8 @@ access.
 
 - `ash_json_api` answers a request with the content type `application/json` with 415. The plug removes the
   headers, so a test sends this header.
+- Ash removes the spaces of a text and makes nil from a blank one. The arguments switch this off, so a blank
+  part of an address is an unknown ticket, and `%207` is not ticket 7.
 - An unknown ticket must give 404, but another error of the store must give 500 and not 404.
 - A new package can make the pages slower. Changes 0 and 8 measure them.
 - #59 changes the Git fixture of the tests, and its release `0.22.2` changes `CHANGELOG.md`, `mix.exs`, and both

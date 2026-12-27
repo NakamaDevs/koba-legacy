@@ -74,9 +74,11 @@ defmodule KobaWeb.Api do
   defp query(conn, path) do
     case {path, fetch_query_params(conn).query_params} do
       {["tickets"], %{"repository" => repository}} ->
-        if is_binary(repository) and String.printable?(repository),
-          do: {:ok, URI.encode_query(repository: repository)},
-          else: :error
+        # A blank name is an error of the caller, and not a question for all repositories.
+        if is_binary(repository) and String.printable?(repository) and
+             String.trim(repository) != "",
+           do: {:ok, URI.encode_query(repository: repository)},
+           else: :error
 
       _ ->
         {:ok, ""}

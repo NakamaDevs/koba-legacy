@@ -4,6 +4,9 @@ defmodule Koba.Api.State do
 
   alias Koba.Api.Answer
 
+  # Without this, Ash removes the spaces of a text, and makes nil from a blank one.
+  @as_it_is [trim?: false, allow_empty?: true]
+
   resource do
     require_primary_key? false
   end
@@ -18,14 +21,14 @@ defmodule Koba.Api.State do
     end
 
     action :tickets, :map do
-      argument :repository, :string
+      argument :repository, :string, constraints: @as_it_is
       run fn input, _context -> {:ok, Answer.tickets(input.arguments[:repository])} end
     end
 
     action :ticket, :map do
-      argument :owner, :string, allow_nil?: false
-      argument :name, :string, allow_nil?: false
-      argument :number, :string, allow_nil?: false
+      argument :owner, :string, allow_nil?: false, constraints: @as_it_is
+      argument :name, :string, allow_nil?: false, constraints: @as_it_is
+      argument :number, :string, allow_nil?: false, constraints: @as_it_is
 
       run fn %{arguments: ticket}, _context ->
         case Answer.ticket("#{ticket.owner}/#{ticket.name}", ticket.number) do

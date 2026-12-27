@@ -83,15 +83,18 @@ defmodule Koba.ApiCommandTest do
   end
 
   test "K29-AC5 koba show has the state and the step of the API", context do
-    observe!(for number <- 1..5, do: issue(number, board_status: "In Progress"))
+    observe!(for number <- 1..6, do: issue(number, board_status: "In Progress"))
     run!(2)
     ask!(run!(3, [state: "waits", mode: "steps", step: 4], [{4, "claude", "done", []}]))
     run!(4, state: "failed", step: 9)
     run!(5, state: "waits", step: 20)
+    run!(6, state: "waits", step: 11)
+    observe!(for number <- 1..5, do: issue(number, board_status: "In Progress"))
+    close!(6)
     port = server!()
 
     lines =
-      for number <- 1..5 do
+      for number <- 1..6 do
         text = koba!(context, port, ["show", "example/repo##{number}"])
         [_, state] = Regex.run(~r/^State: +([a-z ]+)/m, text)
         [_, step] = Regex.run(~r/^Step: +(\d+) of 20/m, text)
@@ -109,6 +112,7 @@ defmodule Koba.ApiCommandTest do
              {"building", "7"},
              {"waiting answer", "4"},
              {"building", "9"},
+             {"done", "20"},
              {"done", "20"}
            ]
   end

@@ -96,12 +96,24 @@ defmodule KobaWeb.ApiTest do
     assert %{"tickets" => [_, _, _]} = good |> get("/api/tickets") |> body(200)
     actions()
 
-    for query <- ["repository[]=example/repo", "repository=%ff", "repository=%00"] do
+    # A blank name, for example from an empty variable of a script, is not all repositories.
+    for query <- [
+          "repository[]=example/repo",
+          "repository=%ff",
+          "repository=%00",
+          "repository=",
+          "repository",
+          "repository=%20",
+          "repository=%C2%A0"
+        ] do
       assert %{"error" => %{"code" => "wrong_address"}} =
                good |> get("/api/tickets?" <> query) |> body(400)
     end
 
     assert actions() == []
+
+    # Koba does not change a name.
+    assert %{"tickets" => []} = good |> get(address <> "%20example/repo") |> body(200)
   end
 
   test "K29-AC10 without the key, each address has the same answer", %{conn: conn, key: key} do
@@ -299,6 +311,14 @@ defmodule KobaWeb.ApiTest do
     for number <- ["99", "APP-1", "0", "1%00", "%ff", "%zz", "99999999999999999999"] do
       assert %{"error" => %{"code" => "not_found"}} =
                good |> get("/api/tickets/example/repo/" <> number) |> body(404)
+    end
+
+    # Koba does not remove a space, so a part with one is another name.
+    for ticket <-
+          ~w(example/repo/%20 example/repo/%201 example/repo/1%20 example/repo/%C2%A0) ++
+            ~w(%20/repo/1 %20example/repo/1 example/%20/1 example/repo%20/1) do
+      assert %{"error" => %{"code" => "not_found"}} =
+               good |> get("/api/tickets/" <> ticket) |> body(404)
     end
 
     for address <- ~w(/api /api/none /api/schema /api/open_api /api/tickets/example/repo) do
