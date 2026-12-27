@@ -5,11 +5,15 @@
 104 test/koba/watch_test.exs
 41 test/koba/step_session_test.exs
 33 test/koba/work_test.exs
+32 test/koba/api_command_test.exs
+26 test/koba/api_act_test.exs
+21 test/koba_web/api_test.exs
 20 test/koba/questions_test.exs
 15 test/koba_web/live/questions_live_test.exs
 14 test/koba_web/live/planner_live_test.exs
 12 test/koba/gate_test.exs
 10 test/koba_web/live/agents_live_test.exs
+9 test/koba/permission_test.exs
 9 test/koba_web/live/session_live_test.exs
 8 test/koba/model_test.exs
 8 test/koba_web/live/sessions_live_test.exs
@@ -20,7 +24,6 @@
 5 test/koba/instructions_test.exs
 5 test/koba/program_checks_test.exs
 5 test/koba_web/live/plan_live_test.exs
-4 test/koba/api_command_test.exs
 4 test/koba/command_test.exs
 4 test/koba/sessions_test.exs
 3 test/koba/sessions/checkpoint_test.exs

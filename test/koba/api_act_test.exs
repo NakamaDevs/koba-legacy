@@ -52,7 +52,7 @@ defmodule Koba.ApiActTest do
       {:ok, ticket} = Board.ticket("example/repo", 1)
       {:ok, button} = Work.start_steps(ticket, form)
       assert {:ok, %{started: true} = answer} = Act.start("example/repo", "2", fields)
-      [button, api] = for id <- [button.id, answer.run.id], do: settled(id)
+      [button, api] = for id <- [button.id, answer.run.id], do: wait_for_session(id)
       assert same(button) == same(api)
       assert Path.dirname(button.branch) == Path.dirname(api.branch)
 

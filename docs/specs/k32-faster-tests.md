@@ -209,3 +209,11 @@ again.
 `6487d66`. #62 adds tests to `runner_test.exs`, `work_test.exs`, `api_command_test.exs`, and other files, and it adds
 `permission_test.exs`, `api_act_test.exs`, and `once_test.exs`. It does not change a file that this ticket changes in
 `mise.toml`, `scripts/`, `config/`, `priv/`, or `test/`. So the times here do not include the tests of #62.
+
+After the rebase on `916547e`, one `verify` had 1 failure and took 226 s at a load of 6 to 9. The failure came from a race
+in a test of K31-AC1, which the test of #62 had. Two tests of K31-AC1 now wait for the session of step 2, and
+`scripts/test_times.txt` has the slow files of #62. After that, one complete `verify` took 248 s, at a load of 8.0 to 9.5.
+Ten more with `nice` took 244 to 261 s. Each one had 826 tests and 0 failures. `main` has 813 tests, and none is missing.
+
+The old code was not measured on `916547e`, so the 38 % is only for `6487d66`. The time is longer than 214 s, because
+#62 added 71 tests, and most of its slow ones run one after the other.

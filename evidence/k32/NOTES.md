@@ -9,7 +9,8 @@ and change ran in two scratch clones without a remote. Other work ran on the com
   without a run. The base has 742 tests, the change has 752, and no name is missing. No test is skipped.
 - `runs.csv`: the complete runs that count. `code` is `before` or `after`, `priority` is `plain` or `nice`, and
   `other_run` says if another full test run worked at the same time.
-- `not-counted.csv`: all other runs, each with its reason.
+- `not-counted.csv`: all other runs on `6487d66`, each with its reason.
+- `runs-new-base.csv`: the complete runs after the rebase on `916547e`, with the corrections of step 11.
 - `test/koba/test_proof_test.exs` reads the first three files and compares them with K32-AC5, K32-AC6, and K32-AC7.
 
 `digest` is the digest of the measured files. This command gives it in a checkout:
@@ -92,3 +93,46 @@ time, at a load of 5 to 19:
   times, 755 tests, 0 failures. In one row, before the last correction, it needed 503 s with 752 tests and 0 failures.
 
 No page changed, so there is no look in a browser.
+
+## After the rebase on `916547e` (step 11)
+
+`main` moved to `916547e` (0.24.0, #62). It has 813 tests and the branch has 826, and no name is missing. The names
+come from `__ex_unit__().tests`, as before. One name of `6487d66` is not on `main`: #62 changed
+`K29-AC2 the domain has only four actions that read`, and this ticket did not. The 13 new tests are the 10 of this ticket and the 3 of
+`test_proof_test.exs`, which these runs include.
+
+**A race in two tests of #62.** Step 10 had one failure in `K31-AC1 the button and the API start the same run`:
+`[{1, "program"}, {2, "claude"}]` against `[{1, "program"}]`. The test stopped its wait at the first tab, but the
+program of step 1 ends, and then step 2 starts. `K31-AC1 koba start starts the same run as the button` had the same
+wait. Both now wait until the last attempt is a session of Claude in its tab. Each assertion stays.
+
+- With 1.5 s before each step of the second run, for this trial only, the old form of the first test failed with the
+  same text. The old form of the second one passed, but its wait had the same defect. Both new forms passed.
+- 36 runs of both tests, six at the same time, at a load of 20 to 68: 0 failures.
+
+`scripts/test_times.txt` got the slow files of #62. The estimate of the parts is 258, 258, and 257 s.
+
+One complete `mise run verify`, and then ten with `nice`, all with the same digest. Each one had 826 tests, 0 failures,
+none skipped, and status 0:
+
+| Run | Time | Load | Other full run seen |
+|---|---|---|---|
+| One without `nice` | 248 s | 9.5 to 8.0 | no |
+| 1 | 254 s | 7.7 to 5.3 | no |
+| 2 | 247 s | 4.8 to 13.0 | no |
+| 3 | 249 s | 10.8 to 14.0 | no |
+| 4 | 253 s | 12.4 to 11.7 | no |
+| 5 | 245 s | 9.4 to 6.8 | yes |
+| 6 | 249 s | 7.6 to 6.5 | yes |
+| 7 | 244 s | 4.8 to 6.9 | no |
+| 8 | 251 s | 5.2 to 7.7 | no |
+| 9 | 261 s | 5.8 to 10.7 | no |
+| 10 | 247 s | 10.0 to 6.0 | no |
+
+"yes" means that the script saw more than three `test_part.sh` at one look. The tests of the parts and each `$(...)`
+of the script also start one for a short time, so it can be wrong.
+
+**Not measured:** the time of the old code on `916547e`. K32-AC6 has its proof only on `6487d66`.
+
+The logs have lines with `erl_child_setup: failed with error 32`. They are not new: one run of part 2 with the old
+`priv/run.pl` has 4 of them, and part 2 of the eleven runs has 1 to 6.
