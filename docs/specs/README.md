@@ -36,11 +36,12 @@ earlier one then names it.
 | [K29](k29-use-koba-from-outside.md) | Use Koba from an API, a command, and MCP | [#43](https://github.com/NakamaDevs/koba/issues/43) | part 1: `v0.23.0` |
 | [K30](k30-tests-outside-the-repository.md) | Keep the Git commands of the tests out of the real repository | [#59](https://github.com/NakamaDevs/koba/issues/59) | `v0.23.1` |
 | [K31](k31-act-from-outside.md) | Start, follow, and answer a ticket from the API and the command | [#62](https://github.com/NakamaDevs/koba/issues/62) | `v0.24.0` |
+| [K33](k33-use-koba-through-mcp.md) | Use Koba from an AI application through MCP | [#63](https://github.com/NakamaDevs/koba/issues/63) | `v0.25.0`, not released |
 
 ## Not written yet
 
 These issues have the status `Needs spec` on the [board](../project-board.md). The next free
-number is K32.
+number is K34. K32 is for [#61](https://github.com/NakamaDevs/koba/issues/61).
 
 | Issue | What the spec must decide |
 |---|---|

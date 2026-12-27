@@ -6,7 +6,7 @@ defmodule Koba.ApiTest do
   import Phoenix.LiveViewTest
 
   alias Koba.{Board, Observer, Repo, Work}
-  alias Koba.Api.State
+  alias Koba.Api.{State, Tools}
 
   @now ~U[2026-12-26 10:00:00Z]
 
@@ -39,21 +39,28 @@ defmodule Koba.ApiTest do
              DateTime.to_iso8601(Observer.report("example/repo").last_good_read)
   end
 
-  test "K31-AC18 the domain has the four actions that read, and start, stop, and answer" do
+  test "K31-AC18 K33-AC2 the domain has the actions of the API and of the tools" do
     assert Application.get_env(:koba, :ash_domains) == [Koba.Api]
-    assert Ash.Domain.Info.resources(Koba.Api) == [State]
+    assert Enum.sort(Ash.Domain.Info.resources(Koba.Api)) == [State, Tools]
 
-    actions = Ash.Resource.Info.actions(State)
+    names = fn resource -> Enum.sort(Enum.map(Ash.Resource.Info.actions(resource), & &1.name)) end
+    assert names.(State) == [:answer, :questions, :start, :status, :stop, :ticket, :tickets]
+    assert names.(Tools) == [:questions, :start, :status, :ticket, :tickets]
 
-    assert Enum.sort(Enum.map(actions, & &1.name)) ==
-             [:answer, :questions, :start, :status, :stop, :ticket, :tickets]
+    for resource <- [State, Tools] do
+      actions = Ash.Resource.Info.actions(resource)
+      assert Enum.all?(actions, &(&1.type == :action and &1.returns == Ash.Type.Map))
+      assert Ash.Resource.Info.fields(resource) == []
+      assert Ash.Resource.Info.relationships(resource) == []
+      assert Ash.DataLayer.data_layer(resource) == Ash.DataLayer.Simple
+      assert Ash.Resource.Info.authorizers(resource) == []
+    end
 
-    assert Enum.all?(actions, &(&1.type == :action and &1.returns == Ash.Type.Map))
-
-    assert Ash.Resource.Info.fields(State) == []
-    assert Ash.Resource.Info.relationships(State) == []
-    assert Ash.DataLayer.data_layer(State) == Ash.DataLayer.Simple
-    assert Ash.Resource.Info.authorizers(State) == []
+    # No tool uses an action of the API directly, so `stop` and `answer` are not tools.
+    tools = for tool <- AshAi.Info.tools(Koba.Api), do: {tool.name, tool.resource, tool.action}
+    assert Enum.sort(tools) == for(name <- names.(Tools), do: {name, Tools, name})
+    assert Enum.sort(KobaWeb.Mcp.tools()) == names.(Tools)
+    assert AshAi.Info.mcp_resources(Koba.Api) == []
 
     routes = AshJsonApi.Domain.Info.routes(Koba.Api)
 

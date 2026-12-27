@@ -9,7 +9,8 @@ defmodule KobaWeb.ApiTest do
   alias Koba.{Repo, Trackers}
 
   @addresses ~w(/api/status /api/tickets /api/tickets/example/repo/1 /api/questions)
-  @acts ~w(/api/tickets/example/repo/1/start /api/tickets/example/repo/1/stop /api/questions/1/answer)
+  @acts ~w(/api/tickets/example/repo/1/start /api/tickets/example/repo/1/stop /api/questions/1/answer) ++
+          ~w(/api/mcp)
   @no_key %{
     "error" => %{"code" => "no_key", "text" => "This request does not have the key of Koba."}
   }
@@ -519,7 +520,10 @@ defmodule KobaWeb.ApiTest do
     end)
   end
 
-  test "K29-AC15 a read asks nothing from GitHub, Linear, or Git", %{good: good, home: home} do
+  test "K29-AC15 K33-AC4 a read asks nothing from GitHub, Linear, or Git", %{
+    good: good,
+    home: home
+  } do
     bin = Path.join(home, "bin")
     log = Path.join(home, "programs.log")
     File.mkdir_p!(bin)
@@ -548,6 +552,20 @@ defmodule KobaWeb.ApiTest do
     Req.default_options(retry: false, adapter: Koba.ApiFixture)
 
     for address <- @addresses, do: good |> get(address) |> body(200)
+
+    for {name, input} <- [
+          {"status", %{}},
+          {"tickets", %{}},
+          {"ticket", %{"repository" => "example/repo", "number" => 1}},
+          {"questions", %{}}
+        ] do
+      params = %{"name" => name, "arguments" => %{"input" => input}}
+      message = %{"jsonrpc" => "2.0", "id" => 1, "method" => "tools/call", "params" => params}
+
+      assert %{"result" => %{"isError" => false}} =
+               good |> send_json("/api/mcp", message) |> json_response(200)
+    end
+
     refute_received :tracker_asked
     refute File.exists?(log)
 

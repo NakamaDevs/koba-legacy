@@ -210,6 +210,43 @@ printf 'Authorization: Bearer %s\n' "$(cat ~/.koba/api-key)" |
 
 See the rules [to read](docs/specs/k29-use-koba-from-outside.md) and [to act](docs/specs/k31-act-from-outside.md).
 
+### Use Koba from an AI application
+
+An AI application on this computer can use Koba through MCP, at `http://127.0.0.1:4150/api/mcp`. It gets five tools:
+
+| Tool | What it does |
+|---|---|
+| `status`, `tickets`, `ticket`, `questions` | They only read, and they give the answers of the API |
+| `start` | It starts a ticket with the rules of `koba start`, or gives the active run |
+
+No tool answers a question, stops a run, changes a setting, or sends to Discord.
+
+For Claude Code, run this command one time. `headersHelper` reads the key from its file for each connection, so the
+settings do not have the key:
+
+```sh
+claude mcp add-json --scope user koba "$(cat <<'JSON'
+{
+  "type": "http",
+  "url": "http://127.0.0.1:4150/api/mcp",
+  "headersHelper": "printf '{\"Authorization\": \"Bearer %s\"}' \"$(cat ~/.koba/api-key)\""
+}
+JSON
+)"
+```
+
+`claude mcp get koba` says if the connection works, and `claude mcp remove --scope user koba` removes it. Another
+application needs the same address and the header `Authorization: Bearer KEY`. If it can only save this header as
+text, its settings then have the key. An application that only starts a program (stdio), or that connects from a
+cloud, cannot use Koba.
+
+- **Let the application ask you before it calls `start`.** A run uses your allowance of the models, and it can push,
+  merge, and release. A text in a ticket can try to make a model start one. Koba marks these texts as data, but a
+  model can still obey them.
+- An application that can also run commands can use `koba stop` and `koba answer`.
+
+See [the rules](docs/specs/k33-use-koba-through-mcp.md).
+
 ## Check
 
 ```sh
@@ -251,6 +288,7 @@ mise run git-hooks:install   # run it before each push
 - [K29: use Koba from an API, a command, and MCP](docs/specs/k29-use-koba-from-outside.md)
 - [K30: keep the Git commands of the tests out of the real repository](docs/specs/k30-tests-outside-the-repository.md)
 - [K31: start, follow, and answer a ticket from the API and the command](docs/specs/k31-act-from-outside.md)
+- [K33: use Koba from an AI application through MCP](docs/specs/k33-use-koba-through-mcp.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)
 - `lib/koba/tickets/rules.ex` holds the state rules. They do not use Jido.

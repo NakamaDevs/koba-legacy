@@ -478,7 +478,8 @@ The tests have the identifiers in their names. The tests of the command run the 
 on a free port. K31-AC5 runs the real `priv/work/gate.pl` in a synthetic repository, because a check of only the
 answer does not prove that the action stays refused.
 
-K31-AC18 replaces the domain of K29-AC2. K29-AC15 stays for the addresses that read.
+K31-AC18 replaces the domain of K29-AC2, and K33-AC2 of [K33](k33-use-koba-through-mcp.md) adds the
+tools of MCP to it. K29-AC15 stays for the addresses that read.
 
 `evidence/k31/` gets:
 

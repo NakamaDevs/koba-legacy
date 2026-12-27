@@ -3,7 +3,7 @@ defmodule KobaWeb.Api do
   Answers each request under `/api`. It is the first plug of the endpoint, so the page of errors for
   development and the parser of a body never get such a request, which has the key. See
   `docs/specs/k29-use-koba-from-outside.md`, and `docs/specs/k31-act-from-outside.md` for the addresses
-  that act.
+  that act. `/api/mcp` is for an AI application, see `docs/specs/k33-use-koba-through-mcp.md`.
 
   The order is: where the request comes from, its key, its method, its body, and then `Koba.Api`.
   """
@@ -11,8 +11,8 @@ defmodule KobaWeb.Api do
 
   require Logger
 
-  alias Koba.Api.{Act, Key, State}
-  alias KobaWeb.{Access, ApiRouter}
+  alias Koba.Api.{Act, Fault, Key, State}
+  alias KobaWeb.{Access, ApiRouter, Mcp}
 
   @texts %{
     "refused" => "Koba does not answer this kind of request.",
@@ -54,6 +54,7 @@ defmodule KobaWeb.Api do
     do: action
 
   defp action(["questions", _id, "answer"]), do: "answer"
+  defp action(["mcp"]), do: "mcp"
   defp action(_path), do: nil
 
   defp act(%{method: "POST"} = conn, path, action) do
@@ -61,8 +62,10 @@ defmodule KobaWeb.Api do
          {:type, true} <- {:type, json?(conn)},
          {:ok, text, conn} <- text(conn),
          {:ok, body} <- Jason.decode(text),
-         {:ok, fields} <- Act.check(action, body) do
-      run(conn, input(action, Enum.map(path, &URI.decode/1), fields))
+         {:ok, fields} <- check(action, body) do
+      if action == "mcp",
+        do: mcp(conn, fields),
+        else: run(conn, input(action, Enum.map(path, &URI.decode/1), fields))
     else
       {:path, false} -> error(conn, 404, "not_found")
       {:type, false} -> error(conn, 415, "wrong_type")
@@ -75,6 +78,17 @@ defmodule KobaWeb.Api do
 
   defp act(conn, _path, _action),
     do: conn |> put_resp_header("allow", "POST") |> error(405, "only_post")
+
+  # `ash_ai` reads this field as a list of messages, and one request has one message.
+  defp check("mcp", %{"_json" => _}), do: {:error, "The body must be one message."}
+  defp check("mcp", %{} = message), do: {:ok, message}
+  defp check(action, body), do: Act.check(action, body)
+
+  defp mcp(conn, message) do
+    Mcp.call(conn, message)
+  catch
+    kind, reason -> broken(conn, kind, reason, __STACKTRACE__)
+  end
 
   defp input("answer", ["questions", id, _], fields),
     do: {:answer, %{id: id, answer: fields["answer"]}}
@@ -178,23 +192,10 @@ defmodule KobaWeb.Api do
     kind, reason -> broken(conn, kind, reason, __STACKTRACE__)
   end
 
-  defp broken(conn, kind, reason, stack) do
-    Logger.error("The API has an error: " <> about(conn.method, kind, reason, stack))
-    error(conn, 500, "error")
-  end
-
   # Only the error, and not the request. The text of an error can have a value of a body.
-  defp about("GET", kind, reason, stack), do: Exception.format(kind, reason, places(stack))
-
-  defp about(_method, kind, reason, stack) do
-    name = if is_exception(reason), do: inspect(reason.__struct__), else: to_string(kind)
-    name <> "\n" <> Exception.format_stacktrace(places(stack))
-  end
-
-  # The place of an error can have the values of a call.
-  defp places(stack) do
-    for {module, name, arguments, place} <- stack,
-        do: {module, name, if(is_list(arguments), do: length(arguments), else: arguments), place}
+  defp broken(conn, kind, reason, stack) do
+    Fault.log(kind, reason, stack, text: conn.method == "GET")
+    error(conn, 500, "error")
   end
 
   # The errors of Ash have another form, and some have text of the request.

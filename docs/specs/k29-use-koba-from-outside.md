@@ -1,7 +1,8 @@
 # K29: Use Koba from an API, a command, and MCP
 
 Issue: #43. Release: `v0.23.0` for part 1. State: part 1 is released. Part 2 is #62, with its own
-spec [K31](k31-act-from-outside.md). Part 3 is #63, and it has no plan and no code yet.
+spec [K31](k31-act-from-outside.md). Part 3 is #63, with its own spec
+[K33](k33-use-koba-through-mcp.md).
 
 ## Goal
 
@@ -16,7 +17,7 @@ Each part has its own run and its own release.
 |---|---|---|
 | 1. Read | The API for the status, the tickets, one ticket, and the open questions. The commands `koba status` and `koba show` | This spec, `v0.23.0` |
 | 2. Act | `koba start`, `koba wait`, `koba stop`, and `koba answer` | [K31](k31-act-from-outside.md), `v0.24.0` |
-| 3. MCP | The read actions and `start`, with `ash_ai` | Only the decisions of the issue |
+| 3. MCP | The read actions and `start`, with `ash_ai` | [K33](k33-use-koba-through-mcp.md), `v0.25.0` |
 
 All decisions and criteria below are for part 1, if they do not name another part.
 
@@ -122,9 +123,9 @@ All decisions and criteria below are for part 1, if they do not name another par
 20. **Part 2, now in [K31](k31-act-from-outside.md):** `start` calls the same function as the button. When
     a ticket has an active run, it gives this run and starts nothing. `wait` ends when the run is done, failed, or
     needs a person, and each case has its own exit status that is not in the table above.
-21. **Part 3:** an AI application can read, and it can start a ticket. It has no tool to answer a question,
-    permit an action without evidence, stop a run, change a setting, or send to Discord. An answer marks text of
-    a ticket or an agent as data.
+21. **Part 3, now in [K33](k33-use-koba-through-mcp.md):** an AI application can read, and it can start
+    a ticket. It has no tool to answer a question, permit an action without evidence, stop a run, change a
+    setting, or send to Discord. An answer marks text of a ticket or an agent as data.
 
 ## Limits
 

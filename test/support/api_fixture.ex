@@ -100,6 +100,9 @@ defmodule Koba.ApiFixture do
 
   def command, do: Path.expand("bin/koba")
 
+  @doc "Runs a command of README.md with this home folder. Gives its output and its exit status."
+  def documented(command, home), do: System.cmd("sh", ["-c", command], env: [{"HOME", home}])
+
   @doc "Sends each action of the domain to the test as `{:action, name}`."
   def watch_actions! do
     test = self()
