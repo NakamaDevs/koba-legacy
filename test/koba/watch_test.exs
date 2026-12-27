@@ -307,6 +307,14 @@ defmodule Koba.WatchTest do
     log = Path.join(root, "rex.log")
     wait_until(fn -> File.exists?(log) and File.read!(log) =~ ~r/^send -s/m end)
     assert [%{finished_at: nil}] = stays(run, 20)
+
+    # Rex comes back between two looks. In a look, it could refuse the text and then answer, and that
+    # is an error of the step.
+    wait_until(fn ->
+      %{reads: reads, runners: runners} = :sys.get_state(Koba.Work.Server)
+      Enum.empty?(reads) and runners == %{}
+    end)
+
     for name <- ~w(lost deaf), do: File.rm!(Path.join(root, name))
     look_for(run.id, fn run -> hd(attempts(run)).reminded end)
     assert [%{finished_at: nil}] = attempts(run)

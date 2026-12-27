@@ -28,10 +28,45 @@ defmodule Koba.CommandTest do
     refute "SSH_AUTH_SOCK" in names
   end
 
+  test "K32-AC1 the end of a program ends the wait at once" do
+    times =
+      for _ <- 1..20 do
+        {time, result} = :timer.tc(fn -> Command.run(["sh", "-c", "echo out; exit 3"]) end)
+        assert result == {"out\n", 3}
+        div(time, 1000)
+      end
+
+    # A look each 0.1 s is only for a signal that comes too early.
+    assert Enum.min(times) < 100, "The times in ms: #{inspect(times)}"
+  end
+
+  test "K32-AC1 the output directly before the end is complete" do
+    code = ~s(print "x" x 150_000, "end"; exit 4)
+
+    for _ <- 1..5 do
+      assert {output, 4} = Command.run(["perl", "-e", code])
+      assert byte_size(output) == 150_003
+      assert String.ends_with?(output, "xend")
+    end
+  end
+
+  test "K32-AC2 a passed limit ends the program and its children" do
+    file = Path.join(System.tmp_dir!(), "koba-pid-#{System.unique_integer([:positive])}")
+    on_exit(fn -> File.rm(file) end)
+
+    # The child is in its own process group, so a signal to the group does not end it.
+    child = ~s(setpgrp; open F, ">", shift; print F $$; close F; sleep 60)
+    code = ~s(perl -e '#{child}' "#{file}" & wait)
+
+    assert {_, 124} = Command.run(["sh", "-c", code], timeout: 2)
+    assert gone?(File.read!(file))
+  end
+
   test "a time limit ends the program" do
     assert {_, 124} = Command.run(["sleep", "30"], timeout: 0)
   end
 
+  # Also for K32-AC2: the other end of a program.
   test "K12-AC7 the programs end with the process that started them" do
     file = Path.join(System.tmp_dir!(), "koba-pid-#{System.unique_integer([:positive])}")
     on_exit(fn -> File.rm(file) end)

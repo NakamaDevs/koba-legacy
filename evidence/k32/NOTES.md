@@ -1,0 +1,94 @@
+# Evidence for K32: run the full tests in less than half of the time
+
+Date: 2026-12-27. The base is `6487d66`, and `origin/main` was the same commit at that time. macOS with 10 cores. Base
+and change ran in two scratch clones without a remote. Other work ran on the computer, so each line has its load.
+
+## The files
+
+- `names-before.txt` and `names-after.txt`: the names of all tests, read from `__ex_unit__().tests` of each module
+  without a run. The base has 742 tests, the change has 752, and no name is missing. No test is skipped.
+- `runs.csv`: the complete runs that count. `code` is `before` or `after`, `priority` is `plain` or `nice`, and
+  `other_run` says if another full test run worked at the same time.
+- `not-counted.csv`: all other runs, each with its reason.
+- `test/koba/test_proof_test.exs` reads the first three files and compares them with K32-AC5, K32-AC6, and K32-AC7.
+
+`digest` is the digest of the measured files. This command gives it in a checkout:
+
+```sh
+git ls-files -co --exclude-standard -- assets config lib priv scripts test mise.toml mix.lock | sort -u |
+  grep -v '^test/koba/test_proof_test.exs$' |
+  while read -r f; do [ ! -e "$f" ] || shasum -a 256 "$f"; done | shasum -a 256
+```
+
+`test_proof_test.exs` is not a part of it, because it needs the result of the runs. Its 3 tests are not in the 752.
+
+## The time
+
+| Run | Before | Load | After | Load |
+|---|---|---|---|---|
+| 1 | 572 s | 5.4 to 10.9 | 253 s | 8.6 to 23.8 |
+| 2 | 555 s | 7.3 to 5.1 | 214 s | 5.5 to 9.0 |
+| 3 | 557 s | 8.1 to 4.3 | 211 s | 3.8 to 7.9 |
+| Median | **557 s** | | **214 s** | |
+
+The time after is 38 % of the time before. Each run had status 0 and 0 failures. They ran in this order:
+before, after, before, after, before, after.
+
+## Ten runs
+
+Each run used `nice` and new seeds. Each one had 752 tests, 0 failures, and status 0.
+
+| Run | Time | Load |
+|---|---|---|
+| 1 | 212 s | 8.0 to 10.3 |
+| 2 | 223 s | 10.0 to 7.8 |
+| 3 | 213 s | 7.0 to 7.9 |
+| 4 | 213 s | 6.6 to 7.6 |
+| 5 | 218 s | 6.6 to 13.3 |
+| 6 | 214 s | 11.3 to 8.6 |
+| 7 | 224 s | 6.9 to 14.1 |
+| 8 | 228 s | 12.3 to 14.4 |
+| 9 | 229 s | 11.3 to 12.5 |
+| 10 | 214 s | 10.9 to 6.7 |
+
+The session of the agent stopped during the tenth run, at 07:37 local time, and this ended the run. That run has no result and
+no line. The tenth line is a new run, about two minutes later, with the same digest.
+
+## The runs that do not count
+
+- **Another full test run at the same time.** #62 ran its own checks. A timed run at that time is not in the medians.
+- **A wrong `PATH`, three runs.** One start of the measuring script loaded the profile of the login shell. Then
+  `~/.local/bin` came before the shims of mise. 19 tests of the base and 4 of the change failed with "Not logged in". One
+  of these runs also had another full test run beside it. **This is an old defect of the tests, and it is not
+  corrected here:** `Koba.Command` looks for `claude` in the `PATH` of Koba, and not in the one that the test gives.
+  With this order, the tests start the real `claude`, with a false home folder and without a sign-in. The base has the
+  same failures, so `mise run verify` depends on the order in `PATH`.
+- **The first series of ten, with one failure.** Nine runs passed. In the eighth, `K23-AC46 a missing handoff waits
+  until Rex is back` failed. The false Rex came back in the middle of a look: it refused the text, and then it answered
+  the next question. Koba correctly makes an error of this. The base has the same test and the same code. With a refusal
+  of 1 second and a look at the end, the old test failed 6 of 8 times, and the corrected one 0 of 25 times. The test
+  now waits for the end of the look before Rex comes back. It proves the same as before. Then all ten runs started
+  again.
+
+The six timed runs are older than this correction, so `after` has another digest there. The difference is only
+this wait in `watch_test.exs`. The ten runs with the final code took the same time.
+
+## The tests failed first
+
+- K32-AC1: on the old `priv/run.pl`, the fastest of 20 runs took 120 ms. The limit is 100 ms.
+- K30-AC6, and two tests of K32-AC4: they found no part in the old `mise.toml`.
+- The tests of K32-AC2 and K32-AC8 passed also before the change. They protect what must stay.
+
+`runner_test`, `step_session_test`, `watch_test`, `gate_test`, and `action_test` passed after the change of `run.pl`:
+133 tests, 0 failures. These tests show no program of Koba that needed the 0.1 s after its end.
+
+## The last checks, with the proof test
+
+`test_proof_test.exs` failed with the first series of ten, and it passes with the final one. Then these ran at the same
+time, at a load of 5 to 19:
+
+- One complete `mise run verify`: status 0, 755 tests, 0 failures, 243 s.
+- `mix precommit` in three parts, each with the files of `scripts/test_parts.exs` and its own database: status 0 three
+  times, 755 tests, 0 failures. In one row, before the last correction, it needed 503 s with 752 tests and 0 failures.
+
+No page changed, so there is no look in a browser.

@@ -8,6 +8,9 @@ use POSIX qw(WNOHANG);
 
 my ($limit, $input, @command) = @ARGV;
 
+# The end of the program ends the wait of `select` at once. Without this, Koba sees it at the next look.
+$SIG{CHLD} = sub { };
+
 my $pid = fork();
 die "no process: $!" unless defined $pid;
 
@@ -32,6 +35,8 @@ sub tree {
 }
 
 sub stop {
+    # Here, the end of one child must not make the time for the others shorter.
+    $SIG{CHLD} = 'DEFAULT';
     my @all = tree();
     kill 'TERM', -$pid, @all;
     for (1 .. 20) {
@@ -54,6 +59,7 @@ while (1) {
 
     my $ready = '';
     vec($ready, fileno(STDIN), 1) = 1;
+    # The signal can come directly before this line, so look again after 0.1 s.
     if (select($ready, undef, undef, 0.1) > 0) {
         stop(143) unless sysread(STDIN, my $ignored, 1024);
     }

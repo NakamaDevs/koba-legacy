@@ -291,6 +291,7 @@ mise run git-hooks:install   # run it before each push
 - [K29: use Koba from an API, a command, and MCP](docs/specs/k29-use-koba-from-outside.md)
 - [K30: keep the Git commands of the tests out of the real repository](docs/specs/k30-tests-outside-the-repository.md)
 - [K31: start, follow, and answer a ticket from the API and the command](docs/specs/k31-act-from-outside.md)
+- [K32: run the full tests in less than half of the time](docs/specs/k32-faster-tests.md)
 - [K33: use Koba from an AI application through MCP](docs/specs/k33-use-koba-through-mcp.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)

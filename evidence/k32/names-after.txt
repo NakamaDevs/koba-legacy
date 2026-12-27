@@ -1,0 +1,752 @@
+Koba.ActionTest: test K23-AC20 a pull request waits for a person, or gets a request for changes
+Koba.ActionTest: test K23-AC20 a server that refuses the push
+Koba.ActionTest: test K23-AC36 a push to main without a pull request obeys the route
+Koba.ActionTest: test K23-AC36 a repository without a route needs an approval, or its own word
+Koba.ActionTest: test K23-AC36 only solo and agent merge without an approval
+Koba.ActionTest: test K23-AC36 the approval is for this commit, and from a person who can write
+Koba.ActionTest: test K23-AC44 a long push keeps its connection
+Koba.ActionTest: test K23-AC44 a push that ended with an error, but the server has the commit
+Koba.ActionTest: test K23-AC44 the SSH command of the owner stays
+Koba.ActionTest: test K23-AC9 K23-AC25 a push to main, and a second start changes nothing
+Koba.ActionTest: test K23-AC9 K23-AC25 a release, a stop in the middle, and a second start
+Koba.ActionTest: test K23-AC9 a pull request, and its merge with the expected commit
+Koba.ActionTest: test a tag on another commit stays, and nothing is pushed
+Koba.ActionTest: test newer commits on the server stay, and the branch needs a new base
+Koba.ActionTest: test no action starts without the commit of the gate
+Koba.AgentFixtureTest: test K32-AC8 the home folder of a false agent is in the temporary folder of the run
+Koba.ApiCommandTest: test K29-AC16 koba status shows the question and the agent
+Koba.ApiCommandTest: test K29-AC16 koba status without work
+Koba.ApiCommandTest: test K29-AC17 koba show for GitHub and Linear
+Koba.ApiCommandTest: test K29-AC18 --json gives exactly the answer of the API
+Koba.ApiCommandTest: test K29-AC19 each error has its exit status
+Koba.ApiCommandTest: test K29-AC19 the help is no error
+Koba.ApiCommandTest: test K29-AC20 a proxy and a redirect do not get the key
+Koba.ApiCommandTest: test K29-AC20 the arguments of the programs do not have the key
+Koba.ApiCommandTest: test K29-AC21 a late answer and a wrong one print no warning of Perl
+Koba.ApiCommandTest: test K29-AC21 the text has no control characters from outside
+Koba.ApiCommandTest: test K29-AC5 koba show has the state and the step of the API
+Koba.ApiKeyTest: test K29-AC12 an error does not stop the start of Koba
+Koba.ApiKeyTest: test K29-AC12 servers that start at the same time have the same key
+Koba.ApiKeyTest: test K29-AC12 the start makes a private file, and a second server uses it
+Koba.ApiKeyTest: test K29-AC13 a file that is missing, empty, or not private refuses each key
+Koba.ApiKeyTest: test K29-AC13 a wrong key gives no reason in the log
+Koba.ApiTest: test K29-AC1 the data comes from the present functions and tables
+Koba.ApiTest: test K29-AC15 an unknown ticket is not an error of the store
+Koba.ApiTest: test K29-AC2 the domain has only four actions that read
+Koba.ApiTest: test K29-AC3 Koba without a read has no time
+Koba.ApiTest: test K29-AC3 the status has the numbers of Home
+Koba.ApiTest: test K29-AC4 all open tickets, or those of one repository
+Koba.ApiTest: test K29-AC5 the page and the API give the same state and step
+Koba.ApiTest: test K29-AC6 each step with its state, its decisions, and the sum of its tries
+Koba.ApiTest: test K29-AC6 the ticket has its rule, its evidence, and its pull requests
+Koba.ApiTest: test K29-AC7 no run, a run without separate steps, and two runs
+Koba.ApiTest: test K29-AC8 the questions of Home, and a question that is needed only later
+Koba.ApiTest: test K29-AC9 messages, events, folders, and differences stay in Koba
+Koba.ApiTest: test K29-AC9 only a path of this computer goes away
+Koba.ApplicationTest: test K29-AC12 a test makes no key in the home folder of the owner
+Koba.ApplicationTest: test the repo starts before Jido, and the readers start last
+Koba.AttemptsTest: test K23-AC2 two processes with the same news start one attempt
+Koba.AttemptsTest: test K23-AC22 only the newest attempts that are not old count
+Koba.BoardTest: test K1-AC10 a ticket that is done stays done
+Koba.BoardTest: test K1-AC14 an agent that stopped waits for a person, and at step 20 it is done
+Koba.BoardTest: test K1-AC9 only an open question of the agent is waiting answer
+Koba.BoardTest: test K1-AC9 the step of an agent that works decides
+Koba.BoardTest: test a ticket without an agent keeps its state
+Koba.Cleanup.DiskTest: test K11-AC5 and K11-AC6 a merged pull request or a fixed stage protects the commits
+Koba.Cleanup.DiskTest: test K5-AC1 to K5-AC4 reads each worktree and branch
+Koba.Cleanup.DiskTest: test K5-AC4 an unknown list of programs gives an unknown use
+Koba.Cleanup.DiskTest: test K5-AC5 a Docker volume with a ticket number names its ticket
+Koba.Cleanup.DiskTest: test K7-AC2 reads the number of a Linear issue
+Koba.CleanupTest: test K5-AC1 only closed tickets with leftovers, the largest first
+Koba.CleanupTest: test K5-AC2 to K5-AC4 the verdict
+Koba.CleanupTest: test K6-AC4 the same number in two repositories stays apart
+Koba.CleanupTest: test an error of GitHub keeps the last closed tickets
+Koba.CleanupTest: test there is an empty report before the first read
+Koba.CommandTest: test K12-AC5 a program gets no key of Koba
+Koba.CommandTest: test K12-AC7 the programs end with the process that started them
+Koba.CommandTest: test K32-AC1 the end of a program ends the wait at once
+Koba.CommandTest: test K32-AC1 the output directly before the end is complete
+Koba.CommandTest: test K32-AC2 a passed limit ends the program and its children
+Koba.CommandTest: test a time limit ends the program
+Koba.CommandTest: test gives the output, the errors, and the status
+Koba.ConfigTest: test K11 the flow must name its branches
+Koba.ConfigTest: test K22-AC3 checks the corrections of a repository, and writes only the ones that exist
+Koba.ConfigTest: test K7-AC4 names what is wrong
+Koba.ConfigTest: test a status must have a meaning that Koba knows
+Koba.ConfigTest: test no file gives the empty configuration
+Koba.ConfigTest: test reads the file and fills each missing value
+Koba.ConfigTest: test writes stable text that a person can edit
+Koba.EventsWatchTest: test K23-AC38 which tool still works
+Koba.EventsWatchTest: test K23-AC40 a limit and an overload are not a failure of the step
+Koba.EventsWatchTest: test K23-AC40 the time in the text of Claude Code
+Koba.EventsWatchTest: test K23-AC41 only the owner can correct an account
+Koba.EventsWatchTest: test K23-AC42 K23-AC51 only the end of the program can miss a handoff
+Koba.EventsWatchTest: test K23-AC43 since when a program waits
+Koba.EventsWatchTest: test K23-AC54 the page gets the words of the agent and its tools
+Koba.EvidenceTest: test K28-AC13 only two reasons let Koba close a question
+Koba.EvidenceTest: test K28-AC15 K28-AC17 the input has what the earlier pushes took
+Koba.EvidenceTest: test K28-AC16 a review stays valid for what a push took
+Koba.EvidenceTest: test K28-AC4 the reasons are the decisions that name the file
+Koba.EvidenceTest: test K28-AC7 the two kinds of yes are separate, and the last answer wins
+Koba.EvidenceTest: test K28-AC8 K28-AC13 no agent and no closed question gives a yes
+Koba.FlowTest: test K11-AC1 follows the work through each next pull request
+Koba.FlowTest: test K11-AC2 Git says what is in production
+Koba.FlowTest: test K11-AC3 the slowest part decides, and a part at its last stage does not
+Koba.FlowTest: test K11-AC4 work after the last merge of a branch did not go with it
+Koba.FlowTest: test K11-AC7 a repository without a flow has its default branch only
+Koba.FlowTest: test K11-AC8 a force-update of the target branch removes the work from it
+Koba.FlowTest: test K11-AC9 the clean-up needs Git for each part of the way
+Koba.FlowTest: test a branch of a fork with the same name moves nothing, and a circle ends
+Koba.FlowTest: test a branch that is no stage has its own name
+Koba.FlowTest: test a pattern does not look like the name of a branch
+Koba.FlowTest: test the flow of a repository replaces the flow of the workspace
+Koba.GateTest: test K23-AC10 a criterion without a test
+Koba.GateTest: test K23-AC11 checks of another commit
+Koba.GateTest: test K23-AC12 an open finding, and no review
+Koba.GateTest: test K23-AC13 a file outside the plan, and a commit of another ticket
+Koba.GateTest: test K23-AC14 only a task of the repository runs again
+Koba.GateTest: test K23-AC14 the word of a model is no evidence
+Koba.GateTest: test K23-AC18 the yes of the owner is for one action and one commit
+Koba.GateTest: test K23-AC19 a migration that removes data
+Koba.GateTest: test K23-AC9 all conditions are true, and the server gets exactly this commit
+Koba.GateTest: test K28-AC18 a release with lines of two tickets names only its own
+Koba.GateTest: test a change that is not in the commit
+Koba.GateTest: test a control file outside the plan K28-AC1 K28-AC8 names no step, also with a decision of an agent
+Koba.GateTest: test a control file outside the plan K28-AC2 K28-AC3 comes before each other missing condition
+Koba.GateTest: test a control file outside the plan K28-AC4 shows a file that an attribute hides, and cuts a long difference
+Koba.GateTest: test a control file outside the plan K28-AC5 the yes counts on a new base, and for each action
+Koba.GateTest: test a control file outside the plan K28-AC6 other content, one more file, or one less needs a new yes
+Koba.GateTest: test a control file outside the plan K28-AC7 the two kinds of yes are separate
+Koba.GateTest: test a result of the owner is evidence
+Koba.GateTest: test a review counts on a new base, but not after a change
+Koba.GateTest: test a test of K1-AC10 is no evidence for K1-AC1
+Koba.GateTest: test after a push K28-AC15 the base is new, and nothing of another person is in it
+Koba.GateTest: test after a push K28-AC16 an earlier review counts for what is on main
+Koba.GateTest: test after a push K28-AC17 a release asks again about data that a push removed
+Koba.GateTest: test an action that fails has its status in the proof
+Koba.GateTest: test checks that failed, that changed a file, or that did not run
+Koba.GitFixtureTest: test K30-AC1 git branch fails in a folder without .git
+Koba.GitFixtureTest: test K30-AC1 git commit fails in a folder without .git
+Koba.GitFixtureTest: test K30-AC1 git config fails in a folder without .git
+Koba.GitFixtureTest: test K30-AC1 git remote add fails in a folder without .git
+Koba.GitFixtureTest: test K30-AC1 git worktree add fails in a folder without .git
+Koba.GitFixtureTest: test K30-AC2 the variables of a hook do not lead to another repository
+Koba.GitFixtureTest: test K30-AC3 a helper that starts Git with sh fails in a folder without .git
+Koba.GitFixtureTest: test K30-AC3 no other file in test/ starts Git, or uses the folder of ExUnit
+Koba.GitHub.ClientTest: test K1-AC3 sends only the read query
+Koba.GitHub.ClientTest: test K1-AC3 the client has no function that writes
+Koba.GitHub.ClientTest: test K10 reads the open pull requests, and the merged ones until the last read
+Koba.GitHub.ClientTest: test K22-AC1 reads the names of the statuses of the boards
+Koba.GitHub.ClientTest: test K3-AC3 reads the counts of the repositories of an owner, on every page
+Koba.GitHub.ClientTest: test K5-AC1 reads the closed tickets
+Koba.GitHub.ClientTest: test K9-AC1 reads the tickets when the token has no access to project boards
+Koba.GitHub.ClientTest: test an HTTP error and a GraphQL error are errors
+Koba.GitHub.ClientTest: test reads every page and normalizes the issues
+Koba.GitHub.ClientTest: test reads the text of one issue
+Koba.HandoffTest: test K23-AC14 K23-AC16 K23-AC50 both programs find the same errors
+Koba.HandoffTest: test K23-AC3 each step gets only its sources
+Koba.HandoffTest: test K23-AC50 the limit is 6,000 bytes
+Koba.HandoffTest: test K23-AC52 the schema has the limits of the check
+Koba.HandoffTest: test K23-AC52 the schema permits only what Koba knows, and asks for what the later steps need
+Koba.HandoffTest: test K28-AC14 a question that names a commit of the branch needs the field
+Koba.HandoffTest: test Koba keeps only the parts that it knows
+Koba.HandoffTest: test a source without a handoff is missing, but not one that is only for a return
+Koba.HandoffTest: test step 4 gets the questions of all steps until then
+Koba.InstructionsTest: test K19-AC1 a repository without files
+Koba.InstructionsTest: test K19-AC11 Koba can use its own files, and AGENTS.md names them
+Koba.InstructionsTest: test K19-AC2 the parent and the children, with their paths
+Koba.InstructionsTest: test K19-AC5 only the named parts that exist
+Koba.InstructionsTest: test K19-AC9 a long file is an error with its path and the limit
+Koba.InstructionsTest: test K23-AC23 a program line without a program is an error
+Koba.InstructionsTest: test K23-AC39 the line after the program gives it more time
+Koba.InstructionsTest: test K23-AC4 K23-AC5 the program of a step is from the default branch
+Koba.InstructionsTest: test a repository without a clone or a default branch gives a note
+Koba.InstructionsTest: test colors in the settings of Git change nothing
+Koba.InstructionsTest: test only the default branch of the server counts
+Koba.InstructionsTest: test other names, folders of packages, links, and empty files are not instructions
+Koba.InstructionsTest: test who does a step
+Koba.Linear.ClientTest: test K12 reads the projects and the activity, with queries only
+Koba.Linear.ClientTest: test K22-AC1 reads the open states of the teams of the projects
+Koba.Linear.ClientTest: test K7-AC1 reads every page of the open issues of the projects
+Koba.Linear.ClientTest: test K7-AC6 a missing key and an error have a name
+Koba.Linear.ClientTest: test K8-AC1 reads only the active tickets when the file says so
+Koba.Linear.ClientTest: test K8-AC2 reads issues by number, a hundred at a time
+Koba.Linear.ClientTest: test K9-AC2 keeps a completed project only when it has open issues
+Koba.Linear.ClientTest: test a status gets its meaning from the file, a known name, or its type
+Koba.Linear.ClientTest: test gives the closed issues of the numbers, also after a move to another team
+Koba.Linear.ClientTest: test no project needs no request
+Koba.ModelTest: test K20-AC3 K20-AC4 K20-AC7 the terminal shows the work, and then it closes
+Koba.ModelTest: test K20-AC5 the time limit ends the model
+Koba.ModelTest: test K20-AC7 a stop ends the model, also when Rex does not answer
+Koba.ModelTest: test K20-AC7 an error, and a session with another terminal
+Koba.ModelTest: test K20-AC8 the owner closes the session
+Koba.ModelTest: test K20-AC9 a start closes only the sessions of a Koba that ended
+Koba.ModelTest: test K20-AC9 the model ends with Koba
+Koba.ModelTest: test a short and safe name
+Koba.NextTest: test K23-AC10 K23-AC11 missing evidence goes back, and the third time to the owner
+Koba.NextTest: test K23-AC12 K23-AC21 findings go to step 11, then 8, 9, and 10 again
+Koba.NextTest: test K23-AC17 a question stops only the first step that needs it
+Koba.NextTest: test K23-AC19 only the owner can say yes to a change that destroys data
+Koba.NextTest: test K23-AC2 nothing starts while an attempt works, waits, or is stopped
+Koba.NextTest: test K23-AC22 the owner goes back
+Koba.NextTest: test K23-AC37 K23-AC39 an attempt that did not end starts one more time
+Koba.NextTest: test K23-AC45 a rule stops the step, so Koba asks at once
+Koba.NextTest: test K23-AC6 K23-AC7 a program gets three corrections
+Koba.NextTest: test K23-AC8 K23-AC9 from step 1 to 20 without a question
+Koba.NextTest: test K28-AC1 Koba asks at once about a control file
+Koba.NextTest: test K28-AC11 a round without a change asks at the second refusal
+Koba.NextTest: test Koba starts 40 attempts by itself, and more after a yes
+Koba.NextTest: test a Claude step that failed starts one more time
+Koba.NextTest: test a new base needs new checks, and a new review only for another change
+Koba.NextTest: test a program gives its step to Claude, and the next step follows
+Koba.ObserverTest: test K1-AC7 an error keeps the last state and the last good time
+Koba.ObserverTest: test K7 a ticket can have a number from Linear
+Koba.ObserverTest: test a closed issue leaves the report
+Koba.ObserverTest: test a read saves each ticket and the time
+Koba.ProgramChecksTest: test step 13 waits until the server has the commit
+Koba.ProgramChecksTest: test step 14 a check that fails in the copy is a failure
+Koba.ProgramChecksTest: test step 14 a failed test, a test without an end, and an error of GitHub are not good
+Koba.ProgramChecksTest: test step 14 waits for the tests of exactly this commit
+Koba.ProgramChecksTest: test step 14 without tests on the server, the checks run in a clean copy
+Koba.ProgramChecksTest: test step 9 runs each check, also after a failure
+Koba.ProgramChecksTest: test step 9 says that the repository has no checks
+Koba.ProgramChecksTest: test step 9 stops when the setup failed
+Koba.ProgramGitTest: test step 6 a branch on the server gets a merge, so that no force push is necessary
+Koba.ProgramGitTest: test step 6 a conflict changes nothing
+Koba.ProgramGitTest: test step 6 open changes that do not fit are a failure
+Koba.ProgramGitTest: test step 6 puts the branch on the newest base, and keeps the open changes
+Koba.ProgramGitTest: test step 6 refuses another branch, and a server that does not answer
+Koba.ProgramGitTest: test step 8 K28-AC12 K28-AC13 says which commit of a question is gone
+Koba.ProgramGitTest: test step 8 a hook of the repository can refuse the commit
+Koba.ProgramGitTest: test step 8 commits the files that the handoffs name
+Koba.ProgramGitTest: test step 8 gives a file that no handoff names to Claude
+Koba.ProgramGitTest: test step 8 says that nothing changed
+Koba.ProgramTest: test K23-AC25 a step goes on when Koba is off
+Koba.ProgramTest: test K23-AC60 Perl has no warning for a program of Koba
+Koba.ProgramTest: test a program of a repository K23-AC11 a file or a commit that changed is not clean
+Koba.ProgramTest: test a program of a repository K23-AC15 cannot start an action of Koba without the check
+Koba.ProgramTest: test a program of a repository K23-AC4 gets a handoff from its status
+Koba.ProgramTest: test a program of a repository K23-AC57 tells Koba each command before it starts
+Koba.ProgramTest: test a program of a repository K23-AC6 a failure has the status and the last lines, without a key
+Koba.ProgramTest: test a program of a repository can write its own handoff, and the status decides
+Koba.ProgramTest: test a program of a repository keeps the end of a long output
+Koba.ProgramTest: test a program of a repository runs in the folder of each part, and can read the input
+Koba.ProgramTest: test an action K23-AC10 without the evidence nothing starts
+Koba.ProgramTest: test an action K23-AC36 only a pull request takes the word of the repository
+Koba.ProgramTest: test an action K23-AC45 a rule of the repository has its own status and only its reason
+Koba.ProgramTest: test an action K23-AC9 a program of a part runs in its folder, after the check
+Koba.ProgramTest: test an action K28-AC4 a removed key hides no other line and no sign
+Koba.ProgramTest: test an action K28-AC4 the difference of a control file has no key
+Koba.ProgramTest: test an action a push gives its commit
+Koba.ProgramTest: test an action a release needs a version in the changelog that the server does not have
+Koba.ProgramTest: test an action the status of an action is the status of its step
+Koba.ProgramTest: test step 1 gives a ticket without a text, or a second one, to Claude
+Koba.ProgramTest: test step 1 saves the ticket with its comments
+Koba.ProgramTest: test step 20 makes the report from the handoffs
+Koba.ProgramTest: test the text is clean in the same way as in Koba.Tasks.Checks
+Koba.PullsTest: test K10-AC1 the branch, the title, and the link give the pull requests of a ticket
+Koba.PullsTest: test K10-AC2 a stuck pull request says why, and a draft is not stuck
+Koba.PullsTest: test K10-AC3 a GitHub number matches in its own repository only
+Koba.PullsTest: test K10-AC4 a merged pull request stays, one time
+Koba.PullsTest: test K10-AC5 an error keeps the last pull requests
+Koba.PullsTest: test K11 a clone without the branches of the server uses the names
+Koba.QuestionsTest: test K21-AC10 a headless program that ends before it reads the answer
+Koba.QuestionsTest: test K21-AC10 an answer that does not arrive leaves the question open
+Koba.QuestionsTest: test K21-AC11 a message, a stop, and a new agent close the question
+Koba.QuestionsTest: test K21-AC11 a second call of ask replaces the first one
+Koba.QuestionsTest: test K21-AC11 an answer in the terminal, and only for an earlier question
+Koba.QuestionsTest: test K21-AC12 a question only in the text stays a message
+Koba.QuestionsTest: test K21-AC13 the state for the owner
+Koba.QuestionsTest: test K21-AC16 the question is open after a new start of Koba
+Koba.QuestionsTest: test K21-AC3 a quick answer waits for the end of the program, and the old message stays away
+Koba.QuestionsTest: test K21-AC4 a file of the server gets its commit, and another one only its path
+Koba.QuestionsTest: test K21-AC4 the agent knows how to ask, and may do it
+Koba.QuestionsTest: test K21-AC5 a file that is too large, or is no JSON
+Koba.QuestionsTest: test K21-AC5 an agent that forgets a part gets its name, and Koba gets no question
+Koba.QuestionsTest: test K21-AC5 both checks give the same result for each example
+Koba.QuestionsTest: test K21-AC6 K21-AC9 one answer continues the conversation, and a second one does nothing
+Koba.QuestionsTest: test K21-AC6 an answer in Rex goes to the terminal
+Koba.QuestionsTest: test K21-AC7 the last answer sends all of them
+Koba.RelationsTest: test K7-AC5 groups the repositories that have a relation
+Koba.RestartTest: test K1-AC4 the state and the start date survive a restart
+Koba.RunnerTest: test K23-AC1 K23-AC2 one session with one tab for each step
+Koba.RunnerTest: test K23-AC10 K28-AC11 a missing criterion goes back to step 7, and then Koba asks
+Koba.RunnerTest: test K23-AC12 K23-AC21 three reviews with findings, and then Koba asks
+Koba.RunnerTest: test K23-AC17 a question stops only the step that needs its answer
+Koba.RunnerTest: test K23-AC2 two looks at the same end start one step
+Koba.RunnerTest: test K23-AC22 the owner goes back, and later steps do not get the old handoffs
+Koba.RunnerTest: test K23-AC23 bad instructions stop the run with the name of the file
+Koba.RunnerTest: test K23-AC25 a new start of Koba goes on with a headless step
+Koba.RunnerTest: test K23-AC25 a step on Rex that ended without Koba starts the next one
+Koba.RunnerTest: test K23-AC25 a tab that Koba opened but did not save
+Koba.RunnerTest: test K23-AC45 a rule of the repository stops the push, and no session starts for it
+Koba.RunnerTest: test K23-AC6 K23-AC7 a program that fails gets three corrections, and then Koba asks
+Koba.RunnerTest: test K23-AC9 K23-AC8 K23-AC24 from step 1 to 20 without a question
+Koba.RunnerTest: test K28-AC1 K28-AC8 K28-AC9 a control file outside the plan asks at once
+Koba.RunnerTest: test K28-AC12 a question about a commit that is gone closes by itself
+Koba.RunnerTest: test K28-AC15 the second part after a push uses the new base
+Koba.RunnerTest: test K28-AC3 K28-AC5 one yes for a control file, also on a new base
+Koba.RunnerTest: test Koba asks one time for a handoff that is missing
+Koba.RunnerTest: test Rex says if only the program ended
+Koba.RunnerTest: test a closed tab stops the run, and an ended program fails its step
+Koba.RunnerTest: test a question of a handoff waits for the owner
+Koba.RunnerTest: test a session that closes gives a new one for the next tab
+Koba.RunnerTest: test a stop at the question about a control file asks again
+Koba.RunnerTest: test an error of Rex stops the run with its text
+Koba.RunnerTest: test the owner stops a step and goes on
+Koba.RunnerTest: test the owner stops a tab, and the other tabs stay
+Koba.RunnerTest: test the owner tests what no program can test
+Koba.Sessions.CheckpointTest: test K26-AC1 a repository without a sign of Entire gives nothing
+Koba.Sessions.CheckpointTest: test K26-AC11 finds the old format, local or remote
+Koba.Sessions.CheckpointTest: test K26-AC12 broken metadata does not hide the other checkpoints, and is not in the log
+Koba.Sessions.CheckpointTest: test K26-AC21 a scan and a read change nothing
+Koba.Sessions.CheckpointTest: test K26-AC22 metadata that is not on this computer is a problem, and Git fetches nothing
+Koba.Sessions.CheckpointTest: test K26-AC23 the fetch command is absent for settings that are not valid
+Koba.Sessions.CheckpointTest: test K26-AC23 the fetch command names a remote when the settings have no repository
+Koba.Sessions.CheckpointTest: test K26-AC23 the fetch command names the repository of the settings, in the form of the clone
+Koba.Sessions.CheckpointTest: test K26-AC23 the fetch command settings that Koba cannot read are still a sign of Entire
+Koba.Sessions.CheckpointTest: test K26-AC4 a checkpoint with two sessions has both, each with its own transcript
+Koba.Sessions.CheckpointTest: test K26-AC9 a trailer without a ref is absent, and is no error
+Koba.Sessions.CheckpointTest: test a field with an unexpected type is absent
+Koba.Sessions.CheckpointTest: test a time that no calendar has does not stop the read
+Koba.Sessions.CheckpointTest: test gives the time of a ULID
+Koba.Sessions.CheckpointTest: test refuses a path that leaves the checkpoint
+Koba.Sessions.GitTest: test K26-AC10 a v1 shard is a normal shard, and IDs compare without case
+Koba.Sessions.GitTest: test K26-AC21 a read changes nothing, and leaves no process and no message
+Koba.Sessions.GitTest: test K26-AC22 a partial clone says that an object is absent, and fetches nothing
+Koba.Sessions.GitTest: test a repository without a commit gives an empty result
+Koba.Sessions.GitTest: test an error and the time limit give only their kind
+Koba.Sessions.GitTest: test an object that is absent, or that is a folder, does not stop the read
+Koba.Sessions.GitTest: test gives each checkpoint ref with its commit
+Koba.Sessions.GitTest: test reads objects with newlines, with zero bytes, without text, and large ones
+Koba.Sessions.GitTest: test reads the trailers of all branches, remotes, and tags, but not of the old format
+Koba.Sessions.ReaderTest: test K26-AC12 the log and a crash report have no text
+Koba.Sessions.ReaderTest: test K26-AC12 the print of a session has no title and no ID of the agent
+Koba.Sessions.ReaderTest: test K26-AC14 each filter shows its number of items
+Koba.Sessions.ReaderTest: test K26-AC16 a call has its content only when it is open
+Koba.Sessions.ReaderTest: test K26-AC24 the process ends after the last page
+Koba.Sessions.ReaderTest: test K26-AC5 and K26-AC17 marks each checkpoint, with its commits and files
+Koba.Sessions.ReaderTest: test K26-AC8 a subagent without a file, and K26-AC22 a missing object
+Koba.Sessions.ReaderTest: test K26-AC8 opens a subagent, also from an older checkpoint
+Koba.Sessions.ReaderTest: test a new session takes the place of one that no page shows
+Koba.Sessions.ReaderTest: test a text has at most 64 KB, and ends with a full character
+Koba.Sessions.ReaderTest: test gives pages of 50 items, forward and back
+Koba.Sessions.ReaderTest: test the default filters are in the database, and an unknown name is not
+Koba.Sessions.ReaderTest: test two sessions can be open, and an unused one gives its place
+Koba.Sessions.RulesTest: test K26-AC14 Entire is a program or a skill
+Koba.Sessions.RulesTest: test K26-AC14 each tool has one group
+Koba.Sessions.RulesTest: test K26-AC14 the first rule that fits gives the group of a message
+Koba.Sessions.RulesTest: test K26-AC3 a title is one line with at most 120 characters
+Koba.Sessions.TranscriptTest: test the files K26-AC6 three parts lose no line and join no line
+Koba.Sessions.TranscriptTest: test the files K26-AC7 a checkpoint without prompt.txt has its title and its prompts
+Koba.Sessions.TranscriptTest: test the files K26-AC8 a subagent is in the newest checkpoint that has it
+Koba.Sessions.TranscriptTest: test the files a part that is not on this computer is an error
+Koba.Sessions.TranscriptTest: test the files the compact format is for another agent, or when there is no full one
+Koba.Sessions.TranscriptTest: test the files the parts are in the order of their numbers, and an absent part is an error
+Koba.Sessions.TranscriptTest: test the lines K26-AC12 unknown and broken lines are counted, and the log has no text of them
+Koba.Sessions.TranscriptTest: test the lines K26-AC14 each kind has its number, and the groups add up
+Koba.Sessions.TranscriptTest: test the lines K26-AC16 an entry gives its text, its input, and its result
+Koba.Sessions.TranscriptTest: test the lines K26-AC16 the entries are in the order of the transcript
+Koba.Sessions.TranscriptTest: test the lines K26-AC8 the lines of a subagent are not entries of the session
+Koba.Sessions.TranscriptTest: test the lines a piece can end at each byte
+Koba.Sessions.TranscriptTest: test the lines a wrong place gives an error without text
+Koba.Sessions.TranscriptTest: test the positions K26-AC5 three checkpoints are marked, and each prompt is there one time
+Koba.Sessions.TranscriptTest: test the title K26-AC3 the last ai-title wins, and then the first prompt
+Koba.SessionsTest: test K26-AC1 keeps only a repository with a sign of Entire
+Koba.SessionsTest: test K26-AC13 hostile metadata does not stop the index
+Koba.SessionsTest: test K26-AC2 the newest checkpoint says the time, the branch, and the tokens
+Koba.SessionsTest: test K26-AC21 the index changes nothing in the clone
+Koba.SessionsTest: test K26-AC22 a missing object is a problem, and the next read tries it again
+Koba.SessionsTest: test K26-AC23 the command follows a change of the remote
+Koba.SessionsTest: test K26-AC24 no table has a text of the transcript except the title
+Koba.SessionsTest: test K26-AC25 a new checkpoint causes a read of its session only
+Koba.SessionsTest: test K26-AC25 a new version of the rules causes a new read
+Koba.SessionsTest: test K26-AC25 a read without a new checkpoint reads nothing again
+Koba.SessionsTest: test K26-AC25 a ref that moved or is gone changes the sessions
+Koba.SessionsTest: test K26-AC3 the title is the last ai-title, or the first prompt
+Koba.SessionsTest: test K26-AC4 two sessions in one checkpoint are two sessions
+Koba.SessionsTest: test K26-AC9 keeps the commits with their tickets, and the absent checkpoints
+Koba.SessionsTest: test a read with an error keeps the rows, and says only the kind
+Koba.SessionsTest: test a repository that is gone leaves the index, but not when the workspace is empty
+Koba.Setup.DraftTest: test K22-AC1 finds the six values, each with its source
+Koba.Setup.DraftTest: test K22-AC1 says what it did not find
+Koba.Setup.DraftTest: test K22-AC2 the value of the owner stays, and the other one is visible
+Koba.Setup.DraftTest: test K22-AC3 corrects each value by hand, and goes back
+Koba.Setup.DraftTest: test K22-AC4 a path of the owner wins, and stays in the repository
+Koba.Setup.DraftTest: test K22-AC5 K22-AC6 a proposal gives a new draft, or refuses all of it
+Koba.Setup.ProposalTest: test K22-AC5 the model has only tools to read, and its answer is a draft
+Koba.Setup.ProposalTest: test K22-AC6 a program that fails gives its error
+Koba.SetupTest: test K7-AC3 keeps each value that the owner wrote
+Koba.SetupTest: test finds relations in the package files
+Koba.SetupTest: test finds the trackers of each repository
+Koba.StepSessionTest: test K23-AC15 Claude cannot act no question of Claude Code waits in the terminal
+Koba.StepSessionTest: test K23-AC15 Claude cannot act the hook refuses each way to write the command
+Koba.StepSessionTest: test K23-AC15 Claude cannot act the settings refuse in both places
+Koba.StepSessionTest: test K23-AC2 an attempt has its own folder and conversation
+Koba.StepSessionTest: test K23-AC26 an old run keeps its conversation and its rules
+Koba.StepSessionTest: test K23-AC40 the number of the reset wins, and a broken program has an error
+Koba.StepSessionTest: test K23-AC49 K23-AC54 the terminal has text, and Koba gets the result, headless
+Koba.StepSessionTest: test K23-AC49 K23-AC54 the terminal has text, and Koba gets the result, rex
+Koba.StepSessionTest: test K23-AC50 the hook refuses a wrong output, and Koba does not get it
+Koba.StepSessionTest: test K23-AC51 on Rex the next message goes into the same conversation
+Koba.StepSessionTest: test K23-AC55 a session that gave its result and does not end but not while a command works in the background
+Koba.StepSessionTest: test K23-AC55 a session that gave its result and does not end gives its result, closed output: false
+Koba.StepSessionTest: test K23-AC55 a session that gave its result and does not end gives its result, closed output: true
+Koba.StepSessionTest: test K23-AC56 only Outcome has the errors after which the conversation goes on
+Koba.StepSessionTest: test K23-AC6 a correction gets only the failure and what it needs
+Koba.StepSessionTest: test a failed attempt and a correction are not the handoff of their step
+Koba.StepSessionTest: test a message continues the conversation of the attempt
+Koba.StepSessionTest: test only steps 1 to 3 get the file of the ticket
+Koba.StepSessionTest: test the prompt of a step K23-AC10 names the missing condition until the step is done
+Koba.StepSessionTest: test the prompt of a step K23-AC16 tells the agent to decide, and has the four reasons
+Koba.StepSessionTest: test the prompt of a step K23-AC2 has only this step and the parts that it needs
+Koba.StepSessionTest: test the prompt of a step K23-AC23 a file that Koba refuses gives its name
+Koba.StepSessionTest: test the prompt of a step K23-AC49 the result is the structured output, and the schema describes it
+Koba.StepSessionTest: test the prompt of a step K28-AC10 K28-AC18 the rules stay with an own text of the owner
+Koba.StepSessionTest: test the prompt of a step K28-AC9 step 11 gets the names of the files that the owner refused
+Koba.StepSessionTest: test the prompt of a step says why a program gave the step to Claude
+Koba.Tasks.CatalogTest: test K13-AC3 shows every task of every repository, and finds a part of the code
+Koba.Tasks.ChecksTest: test K12-AC5 gets the packages of the copy before a check
+Koba.Tasks.ChecksTest: test K12-AC5 runs the checks in a copy, and only those of the repository
+Koba.Tasks.ChecksTest: test K13-AC1 runs each step that the repository defines
+Koba.Tasks.ChecksTest: test K13-AC2 a failed setup skips the other steps
+Koba.Tasks.ChecksTest: test a repository that Koba cannot get is an error
+Koba.Tasks.ChecksTest: test a repository without the contract uses verify:quick, then verify
+Koba.Tasks.ChecksTest: test removes colors and keys from the output
+Koba.Tasks.LanesTest: test K16-AC1 AC2 each lane has its places, and an error gives its place back
+Koba.Tasks.LanesTest: test K16-AC3 a busy processor stops new checks only
+Koba.Tasks.LanesTest: test one check starts after a long wait, also with a busy processor
+Koba.Tasks.LanesTest: test works without the process, and measures the processor
+Koba.Tasks.PublisherTest: test K15-AC3 is done only after the delivery
+Koba.Tasks.PublisherTest: test K15-AC4 sends nothing without a thread that Oshaberi has
+Koba.Tasks.PublisherTest: test K15-AC5 says when the delivery is not certain or failed
+Koba.Tasks.PublisherTest: test K16-AC7 a dry run finds the same problems and sends nothing
+Koba.Tasks.PublisherTest: test a long report fits in one message
+Koba.Tasks.PublisherTest: test koba.json: the address and the threads
+Koba.Tasks.ScheduleTest: test K12-AC4 the last and the next time of a day
+Koba.Tasks.ScheduleTest: test K12-AC4 the last and the next time of a week
+Koba.Tasks.ScheduleTest: test a local time and UTC go both ways
+Koba.Tasks.ScheduleTest: test refuses a schedule that it does not know
+Koba.Tasks.WatchTest: test K14-AC1, AC2, AC3 the page has the history, the trace, and the metrics
+Koba.Tasks.WatchTest: test K14-AC2 a program gives its output while it runs
+Koba.Tasks.WatchTest: test K14-AC2 the log grows while the program runs, and has no key
+Koba.Tasks.WatchTest: test K14-AC4 a slower run gives one warning, until the time is good again
+Koba.Tasks.WatchTest: test K14-AC4 four runs, or a few seconds more, are not enough
+Koba.Tasks.WatchTest: test K14-AC5 a check that failed after it passed gives one warning
+Koba.Tasks.WatchTest: test K14-AC5 a review that failed gives a warning at once, and a read after two times
+Koba.Tasks.WatchTest: test K14-AC6 a check without output is stuck, but not after a sleep of the computer
+Koba.Tasks.WatchTest: test K14-AC7 shows one notification for all new warnings
+Koba.Tasks.WriterPlaceTest: test K20-AC12 a headless report
+Koba.Tasks.WriterPlaceTest: test K20-AC2 a report in a Rex session
+Koba.Tasks.WriterTest: test K14-AC3 reads the tokens and the cost
+Koba.Tasks.WriterTest: test K20-AC8 K20-AC10 gives the reason when there is no session
+Koba.Tasks.WriterTest: test reads the answer of the program
+Koba.Tasks.WriterTest: test the model gets no tools
+Koba.TasksTest: test K12-AC4 a time that passed runs once, and a new schedule waits
+Koba.TasksTest: test K12-AC6 a review writes a report for each project, and publishes nothing
+Koba.TasksTest: test K12-AC7 a stop closes the run and its open steps
+Koba.TasksTest: test K12-AC7 an open run is interrupted when Koba starts
+Koba.TasksTest: test K12-AC8 a pause stops the schedule, not the start by hand
+Koba.TasksTest: test K16-AC4 two projects with one repository share its checks
+Koba.TasksTest: test K16-AC5 another task starts at once, and a second run of the same task waits
+Koba.TasksTest: test a read saves its steps, and an error does not stop the next one
+Koba.TasksTest: test a run that ends with an error is not open
+Koba.TasksTest: test an error of Linear closes the run
+Koba.TasksTest: test an error of the model stays with its project
+Koba.TasksTest: test selects started projects, and those with a change
+Koba.TasksTest: test the file refuses a task with an error
+Koba.TestRunTest: test K30-AC6 the pool has a fixed size, and three runs leave connections for Koba
+Koba.TestRunTest: test the folder of a run K30-AC4 two runs at the same time have different folders
+Koba.TestRunTest: test the folder of a run K30-AC5 a run stops when its temporary folder is in a Git repository
+Koba.TestRunTest: test the parts of a run K32-AC4 K32-AC8 a part has its files, its status, and a new database
+Koba.TestRunTest: test the parts of a run K32-AC4 a part without a file is an error, and Mix does not start
+Koba.TestRunTest: test the parts of a run K32-AC4 each file, also a new one, is in exactly one part
+Koba.TestRunTest: test the parts of a run K32-AC4 the times divide the files, and a file that is gone changes nothing
+Koba.TestRunTest: test the parts of a run K32-AC4 verify and checks:test run all parts, and a failed part stops them
+Koba.TestRunTest: test the parts of a run K32-AC8 a run uses no database and no port of Koba
+Koba.Tickets.ProgressTest: test K11 the stage of the merged work gives the step
+Koba.Tickets.ProgressTest: test K4-AC1 a board status names its step, also when there is other evidence
+Koba.Tickets.ProgressTest: test K4-AC2 Git gives the step when the board does not name one
+Koba.Tickets.ProgressTest: test K4-AC3 a step has a reason
+Koba.Tickets.ProgressTest: test K4-AC4 an unknown status has no step
+Koba.Tickets.ProgressTest: test K6 a ticket with no board status gets its step from Git
+Koba.Tickets.ProgressTest: test a step that still waits does not say that it is complete
+Koba.Tickets.ProgressTest: test there are 20 steps, from the backlog to published
+Koba.Tickets.RulesTest: test K1-AC1 a checklist item is a plan, not a current wait
+Koba.Tickets.RulesTest: test K1-AC1 a text that names a release still says that the owner has a check
+Koba.Tickets.RulesTest: test K1-AC1 a ticket that waits for a person a released ticket with an owner check is accepting
+Koba.Tickets.RulesTest: test K1-AC1 a ticket that waits for a person the newest comment wins over an older one
+Koba.Tickets.RulesTest: test K1-AC10 a ticket that is Done on the board waits for nobody
+Koba.Tickets.RulesTest: test K1-AC12 a sentence about a feature is not a question
+Koba.Tickets.RulesTest: test K1-AC13 a real question in a ticket without an agent a comment asks the owner
+Koba.Tickets.RulesTest: test K1-AC13 a real question in a ticket without an agent a later comment is the answer
+Koba.Tickets.RulesTest: test K1-AC13 a real question in a ticket without an agent the text says that this ticket waits
+Koba.Tickets.RulesTest: test K1-AC2 an unknown state a comment that no rule matches is unknown
+Koba.Tickets.RulesTest: test K1-AC2 an unknown state an issue In Progress with no trace is unknown
+Koba.Tickets.RulesTest: test K1-AC5 a ticket that waits for a release is not releasing when every tag exists
+Koba.Tickets.RulesTest: test K1-AC5 a ticket that waits for a release names each version that has no tag
+Koba.Tickets.RulesTest: test K1-AC8 the board status and the wait line a manual test waits for a person since the status change
+Koba.Tickets.RulesTest: test K1-AC8 the board status and the wait line a status that Koba does not know is unknown
+Koba.Tickets.RulesTest: test K1-AC8 the board status and the wait line a status with no wait line quotes the status
+Koba.Tickets.RulesTest: test K1-AC8 the board status and the wait line a wait line that names the owner waits for a person
+Koba.Tickets.RulesTest: test K1-AC8 the board status and the wait line each kind of wait has its own state
+Koba.Tickets.RulesTest: test an issue that nobody started is new
+Koba.Tickets.StoreTest: test K19-AC2 the text of a ticket names its parts
+Koba.Tickets.StoreTest: test K19-AC4 a ticket without the line has no parts
+Koba.Tickets.StoreTest: test a ticket that an older Koba saved has no parts
+Koba.Tickets.TicketAgentTest: test a second observation replaces the first
+Koba.Tickets.TicketAgentTest: test a ticket that was never observed is not found
+Koba.TrackersTest: test K22-AC3 a repository has its own meaning of a status in both trackers
+Koba.TrackersTest: test K7-AC1 a repository has the tickets of both trackers
+Koba.TrackersTest: test an error of Linear keeps the last tickets, but K7-AC6 a missing key does not stop GitHub
+Koba.TrackersTest: test an issue of a shared project goes to the repositories that work on it
+Koba.WatchTest: test K23-AC37 a silent session starts one more time, and then Koba asks, headless
+Koba.WatchTest: test K23-AC37 a silent session starts one more time, and then Koba asks, rex
+Koba.WatchTest: test K23-AC38 an open tool has more time than a silent session, headless
+Koba.WatchTest: test K23-AC38 an open tool has more time than a silent session, rex
+Koba.WatchTest: test K23-AC39 a program that hangs starts one more time, and no session corrects it
+Koba.WatchTest: test K23-AC39 a repository gives a program more time
+Koba.WatchTest: test K23-AC39 one attempt has a limit, also when it writes lines
+Koba.WatchTest: test K23-AC40 a headless session goes on by itself after the limit
+Koba.WatchTest: test K23-AC40 a usage limit waits for its reset, and then goes on, headless
+Koba.WatchTest: test K23-AC40 a usage limit waits for its reset, and then goes on, rex
+Koba.WatchTest: test K23-AC41 a sign-in that ended stops the run with one text, headless
+Koba.WatchTest: test K23-AC41 a sign-in that ended stops the run with one text, rex
+Koba.WatchTest: test K23-AC42 a turn that ends while a command works in the background
+Koba.WatchTest: test K23-AC43 a program that waits for a person is not stuck, and tells it one time
+Koba.WatchTest: test K23-AC46 Rex does not answer, and the step goes on when it is back
+Koba.WatchTest: test K23-AC46 a missing handoff waits until Rex is back
+Koba.WatchTest: test K23-AC47 one notification when the run failed, and when it is done
+Koba.WatchTest: test K23-AC47 one notification when the run needs an answer
+Koba.WatchTest: test K23-AC47 the configuration turns all notifications off
+Koba.WatchTest: test K23-AC47 the owner stops a run, and needs no notification
+Koba.WatchTest: test K23-AC48 the run knows from its start that the repository has no checks
+Koba.WatchTest: test K23-AC53 without the trust of the owner no session starts, headless
+Koba.WatchTest: test K23-AC53 without the trust of the owner no session starts, rex
+Koba.WatchTest: test K23-AC58 a program that looks again tells it, and the watch does not end it
+Koba.WorkTest: test K17-AC1 a headless agent works in a new worktree
+Koba.WorkTest: test K17-AC1 the worktree that exists stays
+Koba.WorkTest: test K17-AC2 K17-AC8 an agent on a Rex server
+Koba.WorkTest: test K17-AC2 another server needs a folder
+Koba.WorkTest: test K17-AC3 a ticket has one active agent, and the page of the lists knows it
+Koba.WorkTest: test K17-AC4 a message continues the conversation at a step
+Koba.WorkTest: test K17-AC4 a stopped agent continues
+Koba.WorkTest: test K17-AC5 the Rex app of this computer shows the session
+Koba.WorkTest: test K17-AC6 the owner changes a step for one repository
+Koba.WorkTest: test K17-AC8 a question before the start, and a new start with the same instructions
+Koba.WorkTest: test K17-AC8 a worktree that Git refuses is an error with its text
+Koba.WorkTest: test K17-AC8 an error of the program ends the run
+Koba.WorkTest: test K19 without a default branch the agent reads the files itself
+Koba.WorkTest: test K19-AC1 without files the prompt has the texts of Koba and nothing about files
+Koba.WorkTest: test K19-AC2 K19-AC3 K19-AC6 the parent and the child of the ticket
+Koba.WorkTest: test K19-AC4 a ticket without parts gets the list of the parts
+Koba.WorkTest: test K19-AC5 a part that does not exist is not in the prompt
+Koba.WorkTest: test K19-AC7 a text of the database comes before the file, and stays
+Koba.WorkTest: test K19-AC8 a file skips a step, and a later file makes it active for its part
+Koba.WorkTest: test K19-AC9 a long file starts no agent and sends no message
+Koba.WorkTest: test K21-AC3 an answer on Rex closes the message at once
+Koba.WorkTest: test K21-AC3 the message goes away when the agent works again
+Koba.WorkTest: test K22-AC3 a new worktree has the folder, the name, and the base of koba.json
+Koba.WorkTest: test K23-AC26 an agent with one conversation gets words for an action of Koba
+Koba.WorkTest: test K23-AC27 a command that only reads a release has no rule
+Koba.WorkTest: test Koba finds the servers
+Koba.WorkTest: test a question of a terminal waits for the owner
+Koba.WorkTest: test a second server of Koba gives its sessions another name
+Koba.WorkTest: test only a decision of the owner waits for an answer in the terminal
+Koba.WorkTest: test the command of a tool does not go to Koba
+Koba.WorkTest: test the page of a ticket has the active agent first, and not a newer one that failed
+Koba.WorkTest: test the push rule follows the form
+Koba.Workspace.LocalTest: test K11 a merged pull request has the local commits
+Koba.Workspace.LocalTest: test K11 a stage that the clone does not have is not in the flow
+Koba.Workspace.LocalTest: test K11-AC2 gives the farthest stage of a ticket and of a merge commit
+Koba.Workspace.LocalTest: test K11-AC8 finds work that a force-update removed
+Koba.Workspace.LocalTest: test K26-AC18 gives the tickets that one message names
+Koba.Workspace.LocalTest: test K3-AC1 finds the parent, a child, and a submodule, but no worktree
+Koba.Workspace.LocalTest: test K3-AC5 gives the commits and changed files of a ticket
+Koba.Workspace.LocalTest: test K4-AC2 gives the tickets that a commit in main names
+Koba.Workspace.LocalTest: test K6 compares with the default branch of the clone
+Koba.Workspace.LocalTest: test K6-AC5 finds the Linear project of a repository
+Koba.Workspace.LocalTest: test K7-AC2 matches the number of a Linear issue
+Koba.WorkspaceTest: test K26 gives one folder for each repository, and a submodule only without a clone
+Koba.WorkspaceTest: test K3-AC2 the most active is first, and a child stays below its parent
+Koba.WorkspaceTest: test K3-AC4 an error of GitHub keeps the last counts and their time
+Koba.WorkspaceTest: test K6 reads the tickets of each repository that has open issues
+Koba.WorkspaceTest: test K7 the file selects the trackers, and K7-AC4 an error keeps the last file
+Koba.WorkspaceTest: test K7-AC2 an old number of a moved issue still finds its work
+Koba.WorkspaceTest: test K8-AC2 a branch with a Linear number makes its repository a source
+Koba.WorkspaceTest: test there is an empty report before the first read
+KobaWeb.AgentHookControllerTest: test K17-AC10 Koba reads a line at once after the request
+KobaWeb.AgentHookControllerTest: test K17-AC10 another computer and a wrong ID get nothing
+KobaWeb.AgentHookControllerTest: test K17-AC10 the hook asks Koba, and works without Koba
+KobaWeb.AgentsLiveTest: test K17-AC1 K17-AC3 K17-AC4 start from a list, and help on the ticket
+KobaWeb.AgentsLiveTest: test K17-AC2 K17-AC5 the default place, and the terminal
+KobaWeb.AgentsLiveTest: test K17-AC6 the owner changes a step
+KobaWeb.AgentsLiveTest: test K17-AC7 a device without a person starts nothing
+KobaWeb.AgentsLiveTest: test K17-AC9 only the owner says that a repository has trust
+KobaWeb.AgentsLiveTest: test K19 the page says why it has no files
+KobaWeb.AgentsLiveTest: test K19-AC10 each step shows its base text and its files
+KobaWeb.AgentsLiveTest: test K19-AC9 the page shows the error of a file, and the texts of Koba
+KobaWeb.AgentsLiveTest: test K20-AC1 the page says that the default place is also for plans and reports
+KobaWeb.AgentsLiveTest: test K21-AC1 K21-AC2 the message is formatted, and the lists have it in one line
+KobaWeb.AgentsLiveTest: test K23-AC26 an agent from before the steps keeps its page
+KobaWeb.AgentsLiveTest: test K23-AC48 the form says that the repository has no checks
+KobaWeb.ApiTest: test K29-AC1 a real request with the type application/json
+KobaWeb.ApiTest: test K29-AC1 a request with the key gets the status
+KobaWeb.ApiTest: test K29-AC10 without the key, each address has the same answer
+KobaWeb.ApiTest: test K29-AC11 another host, site, proxy, or peer
+KobaWeb.ApiTest: test K29-AC11 the origin of a real request has its port
+KobaWeb.ApiTest: test K29-AC13 a file that is not private refuses the right key
+KobaWeb.ApiTest: test K29-AC14 the key is in no answer and in no log
+KobaWeb.ApiTest: test K29-AC14 the page of errors does show a header of another address
+KobaWeb.ApiTest: test K29-AC15 a read asks nothing from GitHub, Linear, or Git
+KobaWeb.ApiTest: test K29-AC15 an error of the store is not an unknown ticket
+KobaWeb.ApiTest: test K29-AC15 an unknown ticket and an unknown address give 404
+KobaWeb.ApiTest: test K29-AC15 other methods do nothing
+KobaWeb.ApiTest: test K29-AC2 a filter, a sort, or a selection changes nothing
+KobaWeb.ApiTest: test K29-AC22 the pages need no key and call no action
+KobaWeb.ApiTest: test K29-AC4 the repository is the only parameter
+KobaWeb.ErrorHTMLTest: test renders 404.html
+KobaWeb.ErrorHTMLTest: test renders 500.html
+KobaWeb.ErrorJSONTest: test renders 404
+KobaWeb.ErrorJSONTest: test renders 500
+KobaWeb.IconNamesTest: test K27-AC1 the icon set has the icons of the warnings
+KobaWeb.IconNamesTest: test K27-AC2 the icon set has each icon of the code
+KobaWeb.IconNamesTest: test K27-AC3 a wrong name and a name from parts are missing, with their file
+KobaWeb.ManyRepositoriesTest: test K10-AC1 a ticket shows its pull requests of all repositories
+KobaWeb.ManyRepositoriesTest: test K11-AC1 the page shows how far the merged work is
+KobaWeb.ManyRepositoriesTest: test K6-AC1 Home shows what is pressing in all repositories
+KobaWeb.ManyRepositoriesTest: test K6-AC2 the filter shows only the selected repositories
+KobaWeb.ManyRepositoriesTest: test K6-AC4 the same number in two repositories
+KobaWeb.ManyRepositoriesTest: test K6-AC5 a repository that uses Linear says so
+KobaWeb.ManyRepositoriesTest: test K7-AC1 a ticket of Linear has its own number
+KobaWeb.ManyRepositoriesTest: test K7-AC4 K7-AC5 K7-AC6 K27-AC1 the map, an error in the file, and a missing key
+KobaWeb.MarkdownTest: test K21-AC1 bold text, a list, code, a table, and a line break
+KobaWeb.MarkdownTest: test K21-AC1 one line without the signs of Markdown for the lists
+KobaWeb.MarkdownTest: test K21-AC2 no element of the text itself, and nothing from another server
+KobaWeb.PlanLiveTest: test K25-AC1 the menu opens the page with the form
+KobaWeb.PlanLiveTest: test K25-AC2 the owner selects one of the repositories
+KobaWeb.PlanLiveTest: test K25-AC2 the repositories come from koba.json and from the folders
+KobaWeb.PlanLiveTest: test K25-AC3 an error of a file keeps the text and the repository
+KobaWeb.PlanLiveTest: test K25-AC3 without a repository, Koba starts no plan and keeps the text
+KobaWeb.PlanLiveTest: test K25-AC4 the page has the last 20 plans, and a selection has 5
+KobaWeb.PlanLiveTest: test K25-AC4 the plans of all repositories, or of the selection
+KobaWeb.PlanLiveTest: test K25-AC5 the Tickets page has only a link, which keeps the selection
+KobaWeb.PlanLiveTest: test K25-AC6 an agent starts from a ticket of a plan
+KobaWeb.PlanLiveTest: test K25-AC7 a visitor that Koba does not know can only read
+KobaWeb.PlanLiveTest: test K25-AC8 the page names a selected repository without a clone
+KobaWeb.PlanLiveTest: test K25-AC8 without a clone, the page has no form
+KobaWeb.PlannerLiveTest: test K18-AC1 K18-AC2 drafts, and their corrections
+KobaWeb.PlannerLiveTest: test K18-AC3 a ticket in Linear goes to Backlog and then to Todo
+KobaWeb.PlannerLiveTest: test K18-AC4 a ticket in GitHub goes to Todo on the board
+KobaWeb.PlannerLiveTest: test K18-AC5 a model that fails
+KobaWeb.PlannerLiveTest: test K18-AC5 a refused ticket stays a draft, and a lost answer is not sure
+KobaWeb.PlannerLiveTest: test K18-AC6 a visitor that Koba does not know
+KobaWeb.PlannerLiveTest: test K20-AC1 K20-AC4 K20-AC11 K20-AC12 a plan in a Rex session
+KobaWeb.PlannerLiveTest: test K20-AC10 Rex makes no session
+KobaWeb.PlannerLiveTest: test K20-AC6 a plan that waits has no session
+KobaWeb.PlannerLiveTest: test K24-AC1 without files, the planner uses its own rules
+KobaWeb.PlannerLiveTest: test K24-AC2 the model gets the defaults, the parent, and the child
+KobaWeb.PlannerLiveTest: test K24-AC3 K24-AC4 a draft has only parts that exist
+KobaWeb.PlannerLiveTest: test K24-AC5 K24-AC6 the owner corrects the parts, and the model writes again
+KobaWeb.PlannerLiveTest: test K24-AC5 a part that does not exist now stays until the owner removes it
+KobaWeb.PlannerLiveTest: test K24-AC6 a visitor that Koba does not know starts no model
+KobaWeb.PlannerLiveTest: test K24-AC7 a part that the owner removed is not in the ticket
+KobaWeb.PlannerLiveTest: test K24-AC7 the same line goes to Linear
+KobaWeb.PlannerLiveTest: test K24-AC7 the ticket has one line with the parts
+KobaWeb.PlannerLiveTest: test K24-AC8 a bad file starts no model
+KobaWeb.PlannerLiveTest: test K24-AC8 rules that are too long together start no model
+KobaWeb.PlannerLiveTest: test K24-AC9 the Steps page shows the rules for a spec and a plan
+KobaWeb.QuestionsLiveTest: test K21-AC12 a message without the parts has no callout
+KobaWeb.QuestionsLiveTest: test K21-AC13 K23-AC28 each state has its icon, name, and sentence
+KobaWeb.QuestionsLiveTest: test K21-AC14 K21-AC3 the lists have the question in one line, until it has an answer
+KobaWeb.QuestionsLiveTest: test K21-AC14 a question of the terminal is also in the lists
+KobaWeb.QuestionsLiveTest: test K21-AC15 a device without a person reads the question, and cannot answer
+KobaWeb.QuestionsLiveTest: test K21-AC4 the callout has the question, the answers, and the context
+KobaWeb.QuestionsLiveTest: test K21-AC6 one click, and a line with the answer
+KobaWeb.QuestionsLiveTest: test K21-AC7 a selected answer waits for the other one
+KobaWeb.QuestionsLiveTest: test K21-AC8 other words of the owner
+KobaWeb.QuestionsLiveTest: test K21-AC9 K21-AC10 a second click, and an answer that does not arrive
+KobaWeb.QuestionsLiveTest: test K28-AC4 the question about a control file shows its change and the reason
+KobaWeb.QuestionsLiveTest: test K28-AC4 the question says that a part of the change is not shown
+KobaWeb.RepositoriesLiveTest: test K3-AC3 shows the counts of a repository and the totals
+KobaWeb.RepositoriesLiveTest: test K6-AC3 opens the tickets of one repository or of a selection
+KobaWeb.RepositoriesLiveTest: test the page says that the first read is not complete
+KobaWeb.SessionLiveTest: test K26-AC12 says how many lines are not here
+KobaWeb.SessionLiveTest: test K26-AC13 hostile text stays text
+KobaWeb.SessionLiveTest: test K26-AC14 the page has the number of each filter
+KobaWeb.SessionLiveTest: test K26-AC15 the filters start with the default, and I can save another one
+KobaWeb.SessionLiveTest: test K26-AC16 the order, the calls, and their content
+KobaWeb.SessionLiveTest: test K26-AC18 a ticket opens on GitHub when Koba does not have it
+KobaWeb.SessionLiveTest: test K26-AC19 another device gets the refused page
+KobaWeb.SessionLiveTest: test K26-AC22 a missing object gives a message, and a new try
+KobaWeb.SessionLiveTest: test K26-AC24 no table has a text of the transcript
+KobaWeb.SessionLiveTest: test K26-AC5 and K26-AC17 marks the checkpoints, and jumps to one
+KobaWeb.SessionLiveTest: test K26-AC8 opens a subagent at the position of its call
+KobaWeb.SessionLiveTest: test a newer checkpoint does not change the page, until I read it
+KobaWeb.SessionLiveTest: test a result without a text is not the same as no result
+KobaWeb.SessionLiveTest: test a third session shows a message, and a closed page gives its place
+KobaWeb.SessionLiveTest: test opens from the list, and an unknown session goes back to it
+KobaWeb.SessionsLiveTest: test K26-AC1 a repository without a sign of Entire is not on the page
+KobaWeb.SessionsLiveTest: test K26-AC13 hostile text stays text
+KobaWeb.SessionsLiveTest: test K26-AC19 another device gets the refused page, also from a link in Koba
+KobaWeb.SessionsLiveTest: test K26-AC2 groups the sessions by day, and shows one repository
+KobaWeb.SessionsLiveTest: test K26-AC2 more sessions come in pages, and a day has one heading
+KobaWeb.SessionsLiveTest: test K26-AC23 shows the fetch command, or none for an address that is not valid
+KobaWeb.SessionsLiveTest: test K26-AC3 the title comes later, without a reload
+KobaWeb.SessionsLiveTest: test K26-AC9 and K26-AC11 say what is not here
+KobaWeb.StateColorTest: test K3-AC6 each wait has an icon that exists, above its text
+KobaWeb.StateColorTest: test K3-AC7 each state has its own color
+KobaWeb.StoryLiveTest: test K23-AC29 which step works, and what each step decided
+KobaWeb.StoryLiveTest: test K23-AC30 a question that does not stop the work yet
+KobaWeb.StoryLiveTest: test K23-AC31 all recommended answers at once
+KobaWeb.StoryLiveTest: test K23-AC31 one button gives all recommended answers
+KobaWeb.StoryLiveTest: test K23-AC32 the proof, the tries, and a step that waits for another person
+KobaWeb.StoryLiveTest: test K23-AC33 all steps are done, also in the lists
+KobaWeb.StoryLiveTest: test K23-AC34 the step of Koba counts when it goes back
+KobaWeb.StoryLiveTest: test K23-AC35 a question of Koba itself, and no answer from another device
+KobaWeb.StoryLiveTest: test K23-AC46 the page says that Rex does not answer
+KobaWeb.StoryLiveTest: test K23-AC48 the page says that the repository has no checks
+KobaWeb.StoryLiveTest: test K23-AC54 the page shows what the session does now
+KobaWeb.StoryLiveTest: test K23-AC59 the page shows the command of a program while it works
+KobaWeb.StylesheetTest: test K2-AC5 the built stylesheet has the shadcn theme and component styles
+KobaWeb.TasksLiveTest: test K12-AC1 shows all tasks, with the schedule, the next time, and the last run
+KobaWeb.TasksLiveTest: test K12-AC2 starts a task by hand, and shows the run without a reload
+KobaWeb.TasksLiveTest: test K12-AC3 shows the step of each project, its report, and its failed check
+KobaWeb.TasksLiveTest: test K12-AC8 an unknown task goes back to the list
+KobaWeb.TasksLiveTest: test K12-AC8 pauses a review, but not a read
+KobaWeb.TasksLiveTest: test K15-AC1 AC2 AC6 runs a skipped step by hand, and says so
+KobaWeb.TasksLiveTest: test K15-AC3 publishes only after the confirmation
+KobaWeb.TasksLiveTest: test K15-AC4 K27-AC1 says what is missing before a publication
+KobaWeb.TasksLiveTest: test K27-AC1 the error of a run has its icon
+KobaWeb.TasksLiveTest: test a page loads at most one time for each pause
+KobaWeb.TasksLiveTest: test a read that broke does not stay open
+KobaWeb.TasksLiveTest: test opens an older run
+KobaWeb.TicketStateLiveTest: test K1-AC10 a closed issue is done, also when its agent stopped at step 11
+KobaWeb.TicketStateLiveTest: test K1-AC10 an issue that is Done on the board is done
+KobaWeb.TicketStateLiveTest: test K1-AC11 an issue that is open again is not done
+KobaWeb.TicketStateLiveTest: test K1-AC9 the agent decides the badge, Waiting for you, and Home at once
+KobaWeb.TicketsLiveTest: test K1-AC1 the check and its start date are in Waiting for you
+KobaWeb.TicketsLiveTest: test K1-AC2 an unknown ticket is shown as unknown
+KobaWeb.TicketsLiveTest: test K1-AC6 a ticket shows the rule, the quote, and the source
+KobaWeb.TicketsLiveTest: test K1-AC7 the page shows the time of the last good read
+KobaWeb.TicketsLiveTest: test K2-AC1 a badge shows the state
+KobaWeb.TicketsLiveTest: test K2-AC2 the breadcrumb goes back to the list
+KobaWeb.TicketsLiveTest: test K2-AC3 K27-AC1 an alert shows that a ticket does not exist
+KobaWeb.TicketsLiveTest: test K3-AC5 K3-AC6 the list and the ticket show the wait and the local work
+KobaWeb.TicketsLiveTest: test K4-AC2 K4-AC3 the list and the ticket show the step
+KobaWeb.TicketsLiveTest: test K5-AC1 K5-AC3 K5-AC5 K27-AC1 the leftovers are below the open tickets
+KobaWeb.TicketsLiveTest: test worktrees with nothing new share one line
+KobaWeb.TranscriptAccessTest: test K26-AC19 a proxy, another address, and another host are refused
+KobaWeb.TranscriptAccessTest: test K26-AC19 a refused request gets a page that says why
+KobaWeb.TranscriptAccessTest: test K26-AC19 an old cookie without an origin is refused, and each request sets it again
+KobaWeb.TranscriptAccessTest: test K26-AC19 this computer can open the sessions
+KobaWeb.TranscriptAccessTest: test K26-AC20 another value works as local
+KobaWeb.TranscriptAccessTest: test K26-AC20 the setting person permits a person that Tailscale names
+KobaWeb.TranscriptControllerTest: test K26-AC19 another device gets no file
+KobaWeb.TranscriptControllerTest: test K26-AC6 and K26-AC21 the file has the bytes of all parts, and Git has no change
+KobaWeb.TranscriptControllerTest: test an error gives no file
+Mix.Tasks.Koba.SetupTest: test K22-AC2 yes without a correction changes nothing
+Mix.Tasks.Koba.SetupTest: test K22-AC3 only yes writes the correction
+Mix.Tasks.Koba.SetupTest: test K22-AC5 K22-AC6 a proposal needs a yes, and then another yes
+Mix.Tasks.Koba.SetupTest: test K22-AC7 a dry run asks nothing and writes nothing
+Mix.Tasks.Koba.SetupTest: test K22-AC8 a change of another program stays

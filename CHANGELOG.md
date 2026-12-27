@@ -11,6 +11,13 @@
   or stop a run. An agent of Koba cannot use the tool that starts a ticket. `README.md` says how to add Koba to
   Claude Code without the key in a settings file.
 
+### Changed
+
+- Koba sees the end of each program at once. Before, it looked only each 0.1 s, so a short Git command took
+  about 0.1 s longer.
+- `mise run verify` takes less than half of the time, with the same tests. It has three parts with almost the same
+  time in place of two halves. `mise run checks:test` runs the same three parts.
+
 ## [0.24.0] - 2026-12-27
 
 ### Added
