@@ -238,5 +238,7 @@ After that, one `verify` in step 9 failed in part 3. Four tests did not wait for
 the same assertions. [NOTES.md](../../evidence/k32/NOTES.md) has the trial
 that found these tests, and its limits.
 
-Step 11 then added `scripts/test_run.pl` and four tests. Ten complete runs with `nice` on this final code took 261 to 304 s,
-at a load of 5 to 21. Each one had 830 tests and 0 failures. #63 ran its own checks during one of them.
+Step 11 then added `scripts/test_run.pl` and four tests. Ten complete runs with `nice` on that code took 261 to 304 s, each
+with 830 tests and 0 failures. The next review found that the script could hide a database that stays. The correction
+added one test, so ten new runs were necessary. They took 266 to 316 s, at a load of 4 to 26. Each one had 831 tests
+and 0 failures. Another full test run worked during a part of 4 of them.

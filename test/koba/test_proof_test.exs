@@ -48,7 +48,7 @@ defmodule Koba.TestProofTest do
     # the command for their digest. The spec says which later change needs new runs.
     for {file, base, tests} <- [
           {"runs.csv", "6487d66", "752"},
-          {"runs-new-base.csv", "916547e", "830"}
+          {"runs-new-base.csv", "916547e", "831"}
         ] do
       runs = Enum.filter(runs(file), &(&1["priority"] == "nice"))
 

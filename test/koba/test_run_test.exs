@@ -206,6 +206,37 @@ defmodule Koba.TestRunTest do
       assert output =~ "A test database stays: koba_test_verify_1_"
     end
 
+    test "K32-AC8 one database of many that stays is an error with its name", %{root: root} do
+      mix!(root)
+      for name <- ~w(a b c), do: write!(root, "test/#{name}_test.exs", "")
+
+      # As in psql, the status is the one of the last command. `stays` has the number of failures.
+      program!(root, "bin/docker", ~S"""
+      echo "$*" >> docker.log
+      for last; do :; done
+      case "$last" in *koba_test_verify_1_*) ;; *) exit 0 ;; esac
+      left=$(cat stays)
+      [ "$left" -gt 0 ] || exit 0
+      echo $((left - 1)) > stays
+      exit 1
+      """)
+
+      write!(root, "stays", "1000")
+      assert {output, 1} = run(root, 3)
+      assert [_, name] = Regex.run(~r/^A test database stays: (\S+)$/m, output)
+      assert String.starts_with?(name, "koba_test_verify_1_")
+      assert root |> removed() |> Enum.uniq() |> length() == 3
+
+      # A second try removes it, and then the run is good.
+      write!(root, "stays", "1")
+      File.rm!(Path.join(root, "docker.log"))
+      assert {output, 0} = run(root, 3)
+      refute output =~ "A test database stays"
+
+      assert [2, 1, 1] =
+               root |> removed() |> Enum.sort() |> Enum.chunk_by(& &1) |> Enum.map(&length/1)
+    end
+
     test "K32-AC8 a run uses no database and no port of Koba" do
       assert String.starts_with?(Koba.Repo.config()[:database], "koba_test")
       assert KobaWeb.Endpoint.config(:http)[:port] != 4150

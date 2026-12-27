@@ -9,7 +9,7 @@ and change ran in two scratch clones without a remote. Other work ran on the com
   without a run. The base has 742 tests, the change has 752, and no name is missing. No test is skipped.
 - `runs.csv`: the complete runs that count. `code` is `before` or `after`, `priority` is `plain` or `nice`, and
   `other_run` says if another full test run worked at the same time.
-- `not-counted.csv`: all other runs, each with its reason. It also has the eleven older runs on `916547e`.
+- `not-counted.csv`: all other runs, each with its reason. It also has the 21 older runs on `916547e`.
 - `runs-new-base.csv`: the ten complete runs on `916547e` with the final code. See the last section.
 - `test/koba/test_proof_test.exs` reads the two files with names, `runs.csv`, and `runs-new-base.csv`. It compares them
   with K32-AC5, K32-AC6, and K32-AC7. It does not read `not-counted.csv`.
@@ -164,7 +164,7 @@ The digest is now `8f65cf7c09993c2ee57d00d72408de1d24323ef8e54aefd0ba264aebf8e35
 tests are the same as in the eleven runs above, and only the waits in these three files are different. The ten runs did not
 run again at that time. The next section has the new ones.
 
-## A failed or stopped run, and ten runs on the final code
+## A failed or stopped run, and ten runs on that code
 
 Step 10 found that a failed `checks:test` left processes and databases, and that its error could hide the name of the
 failed test. `scripts/test_run.pl` now runs the parts. Four tests in `test_run_test.exs` are new, so there are 830 tests.
@@ -203,3 +203,41 @@ changed after these runs. The times are not a new measurement for K32-AC6.
 from the saved logs of the same runs. A stopped run can leave its folder `koba-test-*` in the temporary folder. Three databases
 of the old scripts stay in PostgreSQL: `koba_test_verify_2_36337`, `koba_test_verify_1_80318`, and
 `koba_test_verify_2_80317`. Their owner is not known, so nobody removed them here.
+
+## A database that stays, and ten runs on the final code
+
+The review found that `scripts/test_run.pl` removed all databases in one call of `psql`. That call gives only the status
+of its last command, so a database that stayed could be hidden. Each database now has its own call. The script tries
+again only the ones that stay, and it names only these. One test is new, so there are 831 tests. It failed on the old
+script, with status 0 in place of 1.
+
+A trial with the real PostgreSQL had three databases, and one of them refused its removal. The old script gave status 0
+and no message. The new one gave status 1 and the name of that database only. The trial removed its databases.
+
+A test changed, so ten complete `mise run verify` with `nice` were necessary again. All have the digest
+`7c03d7c26e5ad7422099c9daa6e68236b902810d1cf936eec7c1375ee65be589`. Each one had 831 tests, 0
+failures, none skipped, and status 0:
+
+| Run | Time | Load | Other full run seen |
+|---|---|---|---|
+| 1 | 283 s | 20.0 to 14.2 | yes |
+| 2 | 270 s | 4.1 to 12.2 | no |
+| 3 | 276 s | 11.9 to 16.1 | no |
+| 4 | 294 s | 11.2 to 15.3 | yes |
+| 5 | 266 s | 4.5 to 10.8 | no |
+| 6 | 292 s | 8.0 to 17.9 | yes |
+| 7 | 272 s | 7.6 to 25.5 | yes |
+| 8 | 316 s | 12.4 to 11.8 | no |
+| 9 | 270 s | 11.3 to 16.6 | no |
+| 10 | 268 s | 14.7 to 11.9 | no |
+
+These ten lines are in `runs-new-base.csv`, and the ten runs of the section before are in `not-counted.csv`.
+
+- **An interruption.** The session of the agent ended after run 6, and its script stopped between two runs. Runs 7 to 10
+  came later, with the same digest. No run was stopped, and none is omitted.
+- **Other runs.** Another full test run worked during a part of runs 1, 4, 6, and 7. The script of runs 1 to 6 could
+  miss such a run. It wrote "no" for run 6, but #63 started its checks at 12:42 local time, during this run, so the line now
+  has "yes". The start times of the checks of #63 show no other overlap in runs 1 to 6. The script of runs 7 to 10 looks at
+  the folder of each run.
+
+Only the proof test and texts changed after these runs. The times are not a new measurement for K32-AC6.

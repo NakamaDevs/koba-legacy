@@ -76,13 +76,19 @@ sub end_all {
     return gone_in(5, keys %found);
 }
 
+# Gives the databases that stay. Each one has its own call, because psql gives only the status of the
+# last command.
 sub remove_databases {
-    my @drop = map { ('-c', qq(drop database if exists "$database{$_}" with (force))) } sort keys %database;
+    my @left = sort values %database;
     for my $try (1 .. 3) {
-        return 1 if system(qw(docker compose exec -T postgres psql -q -U postgres), @drop) == 0;
-        sleep 1;
+        sleep 1 if $try > 1;
+        @left = grep {
+            system(qw(docker compose exec -T postgres psql -q -U postgres),
+                '-c', qq(drop database if exists "$_" with (force))) != 0
+        } @left;
+        last unless @left;
     }
-    return 0;
+    return @left;
 }
 
 sub guard {
@@ -101,9 +107,9 @@ sub guard {
         $1 ? delete $open{$2} : ($open{$2} = 1);
     }
     my $ended = end_all(keys %open);
-    my $removed = remove_databases();
+    my @left = remove_databases();
     syswrite($done, "A process of the tests did not end.\n") unless $ended;
-    syswrite($done, "A test database stays: " . join(' ', sort values %database) . "\n") unless $removed;
+    syswrite($done, "A test database stays: @left\n") if @left;
 }
 
 # Perl closes these pipes in each program that starts, so only this script keeps the guard waiting.

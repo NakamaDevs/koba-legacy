@@ -22,7 +22,8 @@
 
 ### Fixed
 
-- A test run that fails or that somebody stops leaves no process and no test database.
+- A test run that fails or that somebody stops leaves no process and no test database. If a database stays, the run
+  ends with an error and names it.
 
 ## [0.24.0] - 2026-12-27
 
