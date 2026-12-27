@@ -1,0 +1,213 @@
+defmodule KobaWeb.ComputerLive do
+  @moduledoc "The clones and the worktrees of another computer. See `docs/specs/k34-many-computers.md`."
+  use KobaWeb, :live_view
+
+  alias Koba.Computers
+  alias Koba.Computers.Connections
+
+  @reasons %{
+    "unknown_folder" => "It does not have this clone in the folders of its file any more.",
+    "file_error" => "Its file connector.json has an error. Its terminal says which one.",
+    "unknown_message" => "It does not know this request. Use the same version of Koba on both.",
+    "wrong_message" => "It does not know this request. Use the same version of Koba on both."
+  }
+
+  @impl true
+  def mount(%{"id" => id}, _session, socket) do
+    if connected?(socket), do: Computers.subscribe()
+
+    case Computers.get(id) do
+      nil -> {:ok, gone(socket)}
+      computer -> {:ok, put_computer(socket, computer)}
+    end
+  end
+
+  defp put_computer(socket, computer),
+    do:
+      assign(socket,
+        page_title: computer.name,
+        computer: computer,
+        connected?: computer.id in Connections.list()
+      )
+
+  defp gone(socket),
+    do:
+      socket
+      |> put_flash(:info, "Koba does not have this computer")
+      |> push_navigate(to: ~p"/computers")
+
+  @impl true
+  def handle_info(:computers_changed, socket) do
+    case Computers.get(socket.assigns.computer.id) do
+      nil -> {:noreply, gone(socket)}
+      computer -> {:noreply, put_computer(socket, computer)}
+    end
+  end
+
+  def handle_info({:computer_refused, id, reason}, %{assigns: %{computer: %{id: id}}} = socket),
+    do: {:noreply, put_flash(socket, :error, "The computer refused. #{@reasons[reason]}")}
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  @impl true
+  def handle_event(_event, _params, %{assigns: %{work: %{allowed?: false}}} = socket),
+    do: {:noreply, put_flash(socket, :error, "Koba does not know you, so it changes nothing")}
+
+  def handle_event("read", _params, socket), do: ask(socket, "read", %{})
+
+  def handle_event("read-folder", %{"folder" => folder}, socket),
+    do: ask(socket, "read_folder", %{folder: folder})
+
+  def handle_event("remove", _params, socket) do
+    name = socket.assigns.computer.name
+    Computers.remove(socket.assigns.computer.id)
+
+    {:noreply,
+     socket |> put_flash(:info, "#{name} is removed") |> push_navigate(to: ~p"/computers")}
+  end
+
+  defp ask(socket, name, fields) do
+    fields = Map.put(fields, :id, Ecto.UUID.generate())
+
+    case Connections.ask(socket.assigns.computer.id, name, fields) do
+      :ok -> {:noreply, put_flash(socket, :info, "The computer reads it now")}
+      _ -> {:noreply, put_flash(socket, :error, "The computer is not connected")}
+    end
+  end
+
+  # An address of a time has the zone of the other computer.
+  defp time(nil), do: "none"
+
+  defp time(text) do
+    {:ok, time, _offset} = DateTime.from_iso8601(text)
+    local_time(time)
+  end
+
+  attr :item, :map, required: true
+
+  defp facts(assigns) do
+    ~H"""
+    <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+      <span class="flex min-w-0 items-center gap-1 break-all">
+        <.lucide name="lucide-git-branch" class="size-3 shrink-0" /> {@item["branch"] || "no branch"}
+      </span>
+      <span class={@item["changes"] > 0 && "text-amber-700 dark:text-amber-400"}>
+        {if @item["changes"] == 0,
+          do: "no changes",
+          else: plural(@item["changes"], "changed file")}
+      </span>
+      <span>Last commit: {time(@item["last_commit_at"])}</span>
+    </p>
+    """
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} work={@work}>
+      <div :if={assigns[:computer]} class="space-y-6">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div class="min-w-0 space-y-1">
+            <h1 class="text-2xl font-semibold tracking-tight break-words">{@computer.name}</h1>
+            <.computer_connection connected?={@connected?} computer={@computer} />
+            <div :if={@computer.state} class="text-sm text-muted-foreground">
+              <.computer_rex state={@computer.state} />
+              <p>
+                Koba {@computer.state.version}. Last complete read: {local_time(
+                  @computer.state.read_at
+                )}
+              </p>
+            </div>
+          </div>
+          <div :if={@work.allowed?} class="flex gap-2">
+            <.button
+              id="read-again"
+              size="sm"
+              variant="outline"
+              phx-click="read"
+              disabled={!@connected?}
+            >
+              <.lucide name="lucide-refresh-cw" class="mr-2" /> Read again
+            </.button>
+            <.alert_dialog id="remove-computer">
+              <.alert_dialog_trigger>
+                <.button size="sm" variant="outline">
+                  <.lucide name="lucide-trash" class="mr-2" /> Remove
+                </.button>
+              </.alert_dialog_trigger>
+              <.alert_dialog_content>
+                <.alert_dialog_header>
+                  <.alert_dialog_title>Remove {@computer.name}?</.alert_dialog_title>
+                  <.alert_dialog_description>
+                    Koba deletes its key and its state, and closes its connection now. The clones and
+                    the files of the computer do not change. You can add it again with a new code.
+                  </.alert_dialog_description>
+                </.alert_dialog_header>
+                <.alert_dialog_footer>
+                  <.alert_dialog_cancel>Cancel</.alert_dialog_cancel>
+                  <.alert_dialog_action id="remove-yes" variant="destructive" phx-click="remove">
+                    Remove
+                  </.alert_dialog_action>
+                </.alert_dialog_footer>
+              </.alert_dialog_content>
+            </.alert_dialog>
+          </div>
+        </div>
+
+        <.card id="clones">
+          <.card_header>
+            <.card_title class="text-lg">
+              Clones ({if @computer.state, do: length(@computer.state.clones), else: 0})
+            </.card_title>
+            <.card_description :if={!@computer.state}>
+              Koba has no state of this computer yet.
+            </.card_description>
+            <.card_description :if={@computer.state && @computer.state.clones == []}>
+              The folders of its file have no clone.
+            </.card_description>
+          </.card_header>
+          <.card_content :if={@computer.state && @computer.state.clones != []}>
+            <ul class="divide-y">
+              <li
+                :for={clone <- @computer.state.clones}
+                data-clone={clone["folder"]}
+                class="space-y-3 py-4 first:pt-0 last:pb-0"
+              >
+                <div class="flex items-start justify-between gap-4">
+                  <div class="min-w-0 space-y-1">
+                    <p class="font-medium break-all">{clone["folder"]}</p>
+                    <p :if={clone["repository"]} class="text-sm break-all text-muted-foreground">
+                      {clone["repository"]}
+                    </p>
+                    <.facts item={clone} />
+                  </div>
+                  <.button
+                    :if={@work.allowed?}
+                    size="icon"
+                    variant="ghost"
+                    phx-click="read-folder"
+                    phx-value-folder={clone["folder"]}
+                    disabled={!@connected?}
+                    aria-label={"Read #{clone["folder"]} again"}
+                  >
+                    <.lucide name="lucide-refresh-cw" />
+                  </.button>
+                </div>
+                <ul :if={clone["worktrees"] != []} class="space-y-2 border-l pl-4">
+                  <li :for={worktree <- clone["worktrees"]} data-worktree={worktree["folder"]}>
+                    <p class="text-sm break-all">{worktree["folder"]}</p>
+                    <.facts item={worktree} />
+                  </li>
+                </ul>
+                <p :if={clone["worktrees_outside"] > 0} class="text-sm text-muted-foreground">
+                  {plural(clone["worktrees_outside"], "worktree")} outside the folders of its file
+                </p>
+              </li>
+            </ul>
+          </.card_content>
+        </.card>
+      </div>
+    </Layouts.app>
+    """
+  end
+end

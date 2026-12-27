@@ -34,6 +34,8 @@ defmodule KobaWeb.Router do
       live "/plan", PlanLive
       live "/agents", AgentsLive
       live "/steps", StepsLive
+      live "/computers", ComputersLive
+      live "/computers/:id", ComputerLive
     end
   end
 

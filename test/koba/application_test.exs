@@ -9,6 +9,9 @@ defmodule Koba.ApplicationTest do
     assert position.(Koba.Jido) < position.(KobaWeb.Endpoint)
     # K29-AC12: a request can come at once, and it needs the key.
     assert position.(Koba.Api.Key) < position.(KobaWeb.Endpoint)
+    # K34-AC5: a connector can come back at once. At the end, the connections close first.
+    assert position.(Koba.Repo) < position.(Koba.Computers.Connections)
+    assert position.(Koba.Computers.Connections) < position.(KobaWeb.Endpoint)
 
     assert Enum.take(ids, -12) == [
              Koba.Work.Programs,
@@ -24,6 +27,10 @@ defmodule Koba.ApplicationTest do
              Koba.Sessions.Poller,
              Koba.Workspace.Poller
            ]
+  end
+
+  test "K34-AC15 no connector starts with Koba" do
+    refute Enum.any?(Koba.Application.children(true), &(inspect(&1) =~ "Connector"))
   end
 
   test "K29-AC12 a test makes no key in the home folder of the owner" do

@@ -51,6 +51,7 @@ defmodule KobaWeb.Layouts do
                 {"Agents", ~p"/agents"},
                 {"Sessions", ~p"/sessions"},
                 {"Map", ~p"/map"},
+                {"Computers", ~p"/computers"},
                 {"Tasks", ~p"/tasks"}
               ]
             }

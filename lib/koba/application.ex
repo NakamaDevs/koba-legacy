@@ -18,7 +18,7 @@ defmodule Koba.Application do
 
   @doc """
   The processes in start order. Jido reads its agents through the repo, and the key of the API is there
-  before the first request. A test has no Jido here, and makes no key in the home folder of the owner.
+  before the first request, and so is the process that knows the connected computers. A test has no Jido here, and makes no key in the home folder of the owner.
   """
   def children(start_jido?) do
     [KobaWeb.Telemetry, TwMerge.Cache, Koba.Repo] ++
@@ -27,7 +27,7 @@ defmodule Koba.Application do
         {DNSCluster, query: Application.get_env(:koba, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: Koba.PubSub}
       ] ++
-      if(start_jido?, do: [Koba.Api.Key], else: []) ++
+      if(start_jido?, do: [Koba.Api.Key, Koba.Computers.Connections], else: []) ++
       [KobaWeb.Endpoint] ++
       if(start_jido?,
         do: [

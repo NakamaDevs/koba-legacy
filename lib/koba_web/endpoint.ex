@@ -15,6 +15,18 @@ defmodule KobaWeb.Endpoint do
     websocket: [connect_info: [session: @session_options]],
     longpoll: [connect_info: [session: @session_options]]
 
+  # The connectors of other computers. `KobaWeb.ComputerAccess` refuses each `Origin` before this, so
+  # Phoenix has nothing to check. The connector gives a sign of life every 15 seconds.
+  socket "/computer", KobaWeb.ComputerSocket,
+    auth_token: true,
+    longpoll: false,
+    websocket: [
+      check_origin: false,
+      timeout: 30_000,
+      max_frame_size: 1_000_000,
+      error_handler: {KobaWeb.ComputerSocket, :handle_error, []}
+    ]
+
   # Before all other plugs, because a request of the API has a key. See `KobaWeb.Api`.
   plug KobaWeb.Api
 
@@ -55,4 +67,7 @@ defmodule KobaWeb.Endpoint do
   plug Plug.Head
   plug Plug.Session, @session_options
   plug KobaWeb.Router
+
+  # A socket runs before the first plug, so its check is here.
+  def call(conn, options), do: KobaWeb.ComputerAccess.call(conn, &super(&1, options))
 end

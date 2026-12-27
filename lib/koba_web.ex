@@ -86,6 +86,7 @@ defmodule KobaWeb do
       import KobaWeb.WorkComponents
       import KobaWeb.StoryComponents
       import KobaWeb.QuestionComponents
+      import KobaWeb.ComputerComponents
 
       # Common modules used in templates
       alias Phoenix.LiveView.JS

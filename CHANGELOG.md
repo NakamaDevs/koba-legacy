@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- The page Computers shows the clones, the worktrees, and the Rex server of each computer that you add. A code adds a
+  computer one time, in 10 minutes, and "Remove" closes its connection at once. The new command
+  `mix koba.connector` connects a computer. It only reads, only in the folders of `~/.koba/connector.json`, and it
+  comes back by itself after sleep or a lost network. In this version, the connector must be on the computer of the
+  server. `README.md` has the commands.
+
 ## [0.25.1] - 2026-12-27
 
 ### Changed

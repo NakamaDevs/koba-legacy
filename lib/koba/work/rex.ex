@@ -15,6 +15,16 @@ defmodule Koba.Work.Rex do
     |> List.flatten()
   end
 
+  @doc "Only the server of this computer: `works`, `off`, or `not_installed`. This starts no server."
+  def here(program \\ Application.get_env(:koba, :rex, "rex")) do
+    case Command.run([program, "server", "status", "--autostart=false"], timeout: 30) do
+      {_text, 0} -> "works"
+      # `Koba.Command` gives this status when it does not find the program.
+      {_text, 127} -> "not_installed"
+      _ -> "off"
+    end
+  end
+
   defp local do
     fn ->
       case run(["server", "status", "--autostart=false"], nil) do

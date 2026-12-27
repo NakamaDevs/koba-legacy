@@ -38,6 +38,27 @@ defmodule Koba.Workspace.Local do
     end)
   end
 
+  @doc "The clones in a folder, as paths below it, or `.` for the folder. It starts no program."
+  def clones(root, skip), do: for({path, _kind} <- walk(root, ".", 0, skip), do: path)
+
+  @doc "The state of a clone, without its branch and its worktrees."
+  def clone(directory) do
+    repository = directory |> git(~w(config --get remote.origin.url)) |> repository()
+
+    directory
+    |> changes(~w(log -1 --branches HEAD --format=%cI))
+    |> Map.put("repository", repository)
+  end
+
+  @doc """
+  The number of changed files, and the time of the last commit, of a clone or a worktree. The status
+  starts no file watcher, because the settings of the clone can name any program.
+  """
+  def changes(directory, last \\ ~w(log -1 --format=%cI)) do
+    status = git(directory, ~w(-c core.fsmonitor=false status --porcelain))
+    %{"changes" => length(lines(status)), "last_commit_at" => presence(git(directory, last))}
+  end
+
   @doc """
   The work on this computer for each ticket number, from names such as
   `feat/GH-7-example`, or `feat/APP-7-example` when `teams` has `"APP"`. A folder name counts only when its worktree has no branch.
@@ -453,7 +474,8 @@ defmodule Koba.Workspace.Local do
     |> Enum.frequencies()
   end
 
-  defp worktrees(directory) do
+  @doc "The clone, and then its worktrees, with the path that Git knows."
+  def worktrees(directory) do
     for block <- String.split(git(directory, ~w(worktree list --porcelain)), "\n\n", trim: true) do
       fields =
         Map.new(lines(block), fn line ->

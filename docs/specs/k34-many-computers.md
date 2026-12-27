@@ -1,6 +1,6 @@
 # K34: Work with many computers from one Koba
 
-Issue: [#56](https://github.com/NakamaDevs/koba/issues/56). Release: part 1 in `v0.26.0`. State: spec.
+Issue: [#56](https://github.com/NakamaDevs/koba/issues/56). Release: part 1 in `v0.26.0`. State: part 1 is built, not released.
 Part 2 has no release yet.
 
 ## Goal

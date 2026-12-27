@@ -1,0 +1,60 @@
+server 66585 on 127.0.0.1:4571
+ok   code at 1280 pixels is not wider than the screen (1280)
+ok   code at 375 pixels is not wider than the screen (375)
+$ mix koba.connector --add (atlas, in a pseudo terminal)
+The code of the page Computers (the terminal does not show it):
+
+This computer is added. Start it now: mise exec -- mix koba.connector
+code on the terminal: False
+exit 0
+ok   atlas is added, and its terminal does not show the code
+ok   K34-AC3 the key of atlas has the mode 600
+$ mix koba.connector --add (birch, in a pseudo terminal)
+The code of the page Computers (the terminal does not show it):
+
+This computer is added. Start it now: mise exec -- mix koba.connector
+code on the terminal: False
+exit 0
+ok   birch is added, and its terminal does not show the code
+ok   K34-AC3 the key of birch has the mode 600
+K34-AC1 both are connected 1.1 s after their start
+atlas | Connected | 2 clones, 1 worktree | The Rex server works.
+birch | Connected | 1 clone, 1 worktree | The Rex server does not run.
+ok   K34-AC1 each has its own clones
+ok   K34-AC1 a change in a clone is on the page 0.2 s after "Read again"
+ok   computer at 1280 pixels is not wider than the screen (1280)
+ok   computer at 375 pixels is not wider than the screen (375)
+$ ps -ww -o pid,command -p 66755 (atlas, PORT=4581)
+PID COMMAND
+66755 ~/.local/share/mise/installs/erlang/28.4.1/erts-16.3/bin/beam.smp -- -root ~/.local/share/mise/installs/erlang/28.4.1 -bindir ~/.local/share/mise/installs/erlang/28.4.1/erts-16.3/bin -progname erl -- -home ROOT/atlas -- -noshell -elixir_root ~/.local/share/mise/installs/elixir/1.19.5-otp-28/bin/../lib -pa ~/.local/share/mise/installs/elixir/1.19.5-otp-28/bin/../lib/elixir/ebin -s elixir start_cli -- -- -extra ~/.local/share/mise/installs/elixir/1.19.5-otp-28/bin/mix koba.connector
+$ lsof -nP -a -p 66755 -i
+COMMAND    PID USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
+beam.smp 66755  USER  39u  IPv4 0x751e07a3f4c91155      0t0  TCP 127.0.0.1:57984->127.0.0.1:4571 (ESTABLISHED)
+ok   K34-AC13 atlas has one connection, no listener, and no database
+ok   K34-AC13 atlas is not a node
+$ ps -ww -o pid,command -p 66758 (birch, PORT=4582)
+PID COMMAND
+66758 ~/.local/share/mise/installs/erlang/28.4.1/erts-16.3/bin/beam.smp -- -root ~/.local/share/mise/installs/erlang/28.4.1 -bindir ~/.local/share/mise/installs/erlang/28.4.1/erts-16.3/bin -progname erl -- -home ROOT/birch -- -noshell -elixir_root ~/.local/share/mise/installs/elixir/1.19.5-otp-28/bin/../lib -pa ~/.local/share/mise/installs/elixir/1.19.5-otp-28/bin/../lib/elixir/ebin -s elixir start_cli -- -- -extra ~/.local/share/mise/installs/elixir/1.19.5-otp-28/bin/mix koba.connector
+$ lsof -nP -a -p 66758 -i
+COMMAND    PID USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
+beam.smp 66758  USER  39u  IPv4 0x6d13a055eadbf07e      0t0  TCP 127.0.0.1:57982->127.0.0.1:4572 (ESTABLISHED)
+ok   K34-AC13 birch has one connection, no listener, and no database
+ok   K34-AC13 birch is not a node
+K34-AC5 the page saw the stopped network of birch after 28.4 s: birch | Not connected since Sun 2026-12-27 16:09 | 1 clone, 1 worktree | The Rex server does not run.
+ok   K34-AC5 atlas stays connected, and birch keeps its last state
+ok   computers at 1280 pixels is not wider than the screen (1280)
+ok   computers at 375 pixels is not wider than the screen (375)
+ok   K34-AC5 birch is connected 5.5 s after the network is back
+ok   K34-AC5 the new state of birch has the change from the time without a network
+ok   K34-AC5 the same two processes are connected 1.9 s after the server is ready again (1.2 s for its start)
+ok   K34-AC4 the server closed the connection of birch 0.02 s after the confirmation
+ok   K34-AC4 its connector tried again, and ended 1.06 s after the confirmation, exit 1
+** (Mix) The server does not know this computer. Add it again: mise exec -- mix koba.connector --add
+ok   K34-AC4 birch is not on the page, and atlas stays connected
+ok   K34-AC4 birch cannot connect again with its key
+** (Mix) The server does not know this computer. Add it again: mise exec -- mix koba.connector --add
+ok   K34-AC4 the database has one computer and one state (1|1)
+ok   the false program of atlas got only: server status --autostart=false
+ok   the false program of birch got only: server status --autostart=false
+ok   no code and no key is in the output of the server and the connectors
+Errors in the browser: none

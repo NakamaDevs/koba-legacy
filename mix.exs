@@ -77,7 +77,10 @@ defmodule Koba.MixProject do
       {:jason, "~> 1.2"},
       {:mdex, "== 0.15.2"},
       {:dns_cluster, "~> 0.2.0"},
-      {:bandit, "~> 1.5"}
+      {:bandit, "~> 1.5"},
+      # The connection of a connector to its server. `req_llm` has the same package.
+      # See docs/specs/k34-many-computers.md.
+      {:websockex, "== 0.5.2"}
     ]
   end
 

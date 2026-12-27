@@ -16,6 +16,7 @@ repositories. A review runs the checks of a repository, but in Koba's own copy.
 - **Repositories:** each repository of a workspace, with its children, its
   activity in 30 days, and its open issues and pull requests.
 - **Map:** the repositories that work together, and why.
+- **Computers:** the clones, the worktrees, and the Rex server of each computer that you add. Koba only reads them.
 - **Tasks:** what Koba does at fixed times. Start a task by hand, open its workflow, and
   see the step that it is at. A daily or weekly review runs the `mise` checks of each
   active Linear project, and Claude writes a short report.
@@ -249,6 +250,41 @@ cloud, cannot use Koba.
 - An application that can also run commands can use `koba stop` and `koba answer`.
 
 See [the rules](docs/specs/k33-use-koba-through-mcp.md).
+
+### Show another computer
+
+A small Koba, the connector, sends the state of the clones, the worktrees, and the Rex server of its computer to your
+Koba. It only reads, it opens no port, and it needs no database.
+
+**In this version, a connector from another address is not possible.** Koba has no sign-in yet, so the server and the
+connector must be on the same computer. Do not make a tunnel for a connector, such as SSH port forwarding.
+
+1. On the computer of the connector, write `~/.koba/connector.json`. It decides what the server can see:
+
+   ```json
+   {
+     "server": "http://127.0.0.1:4150",
+     "folders": [{"name": "work", "path": "~/Developer/example", "skip": ["old"]}]
+   }
+   ```
+
+   Each folder is a clone, or it has clones below it. `skip` is optional. Koba never writes this file.
+2. Open "Computers" in Koba, press "Add a computer", and write a name. The code works one time, for 10 minutes.
+3. In the folder of Koba on that computer, add it, and write the code when the command asks. Then start the connector:
+
+   ```sh
+   mise exec -- mix koba.connector --add
+   mise exec -- mix koba.connector
+   ```
+
+- The second command works until you stop it with Ctrl+C. It connects again by itself after sleep or a lost network. It
+  does not start by itself after a new login.
+- The key of the computer is in `~/.koba/connector-key`, and the server has only its hash. "Remove" on the page of the
+  computer ends the key and the connection at once.
+- The names of folders, repositories, and branches go to the server. Code, names of files, commit messages, keys,
+  absolute paths, and the addresses of remotes stay on the computer.
+
+See [the rules](docs/specs/k34-many-computers.md).
 
 ## Check
 
