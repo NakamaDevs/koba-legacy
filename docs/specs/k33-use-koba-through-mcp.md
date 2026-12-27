@@ -1,7 +1,7 @@
 # K33: Use Koba from an AI application through MCP
 
-Issue: #63, part 3 of #43. Release: `v0.25.0`. State: code and tests. The proof with an
-official client is open, see [the evidence](../../evidence/k33/NOTES.md).
+Issue: #63, part 3 of #43. Release: `v0.25.0`. State: code, tests, and the
+proof with the official clients. See [the evidence](../../evidence/k33/NOTES.md).
 
 ## Goal
 
@@ -270,7 +270,7 @@ Change 3 comes before change 5, so no address acts without the check. Changes 1 
 - An error before the tool, for example `params` that is not an object, comes from `ash_ai`. It must have no value
   except the name of a tool or a method.
 - A new package can make the start and the pages slower. Look at the time of Home and one ticket before and after,
-  as in K29.
+  as in K29. The result: at most 7% more time, see the evidence.
 - #61 changes `mise.toml`, the scripts and fixtures of the tests, `config/test.exs`, `CHANGELOG.md`, `README.md`,
   and `docs/specs/README.md`. New helpers stay in the new test files. After the rebase in step 10, keep the lines of
   both changes, and run the tests of the API again. A new test file that is slow gets a line in
@@ -288,5 +288,6 @@ database, and with `KOBA_SESSION_PREFIX=test-`.
 The tests have the identifiers in their names. They use the MCP client that is in `ash_ai`, and plain requests for
 what a good client does not send. K33-AC2 replaces the list of the resources in K31-AC18.
 
-`evidence/k33/` gets the output of an official MCP client, which is not from `ash_ai`, for K33-AC1, K33-AC3, and
-K33-AC7. It has only synthetic data and no key. This client stays outside the repository.
+[client.txt](../../evidence/k33/client.txt) has the output of the two official MCP clients, which are not from
+`ash_ai`, for K33-AC1, K33-AC3, and K33-AC7. It has only synthetic data and no key. These clients stay outside the
+repository.

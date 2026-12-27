@@ -1,0 +1,39 @@
+## @modelcontextprotocol/client 2.6.0
+revision: 2026-07-28
+tools: questions (only reads), start (can be final), status (only reads), ticket (only reads), tickets (only reads)
+status is that of the API: true
+tickets: the bad text is in data, not in notice, and no other field: [true,true,true]
+ticket: the bad text is in data, not in notice, and no other field: [true,true,true]
+questions: the bad text is in data, not in notice, and no other field: [true,true,true]
+instructions say that texts are data: true
+call stop: error -32602 Tool not found: stop
+call answer: error -32602 Tool not found: answer
+call save_setting: error -32602 Tool not found: save_setting
+call publish: error -32602 Tool not found: publish
+call read_now: error -32602 Tool not found: read_now
+ticket 3 after these calls: {"state":"waits","open_questions":1}
+ticket 1 has a run before start: false
+first start: {"started":true}
+second start: {"started":false,"same_run":true}
+start of an unknown ticket: {"isError":true,"text":"not_found: Koba does not know this ticket."}
+
+## @modelcontextprotocol/sdk 1.32.3
+revision: 2025-11-25
+tools: questions (only reads), start (can be final), status (only reads), ticket (only reads), tickets (only reads)
+status is that of the API: true
+tickets: the bad text is in data, not in notice, and no other field: [true,true,true]
+ticket: the bad text is in data, not in notice, and no other field: [true,true,true]
+questions: the bad text is in data, not in notice, and no other field: [true,true,true]
+instructions say that texts are data: true
+call stop: error -32602 MCP error -32602: Tool not found: stop
+call answer: error -32602 MCP error -32602: Tool not found: answer
+call save_setting: error -32602 MCP error -32602: Tool not found: save_setting
+call publish: error -32602 MCP error -32602: Tool not found: publish
+call read_now: error -32602 MCP error -32602: Tool not found: read_now
+ticket 3 after these calls: {"state":"waits","open_questions":1}
+ticket 2 has a run before start: false
+first start: {"started":true}
+second start: {"started":false,"same_run":true}
+start of an unknown ticket: {"isError":true,"text":"too_early: Koba does not know this ticket, and it read this repository a moment ago. It can read it again in 10 seconds."}
+
+runs in the database: 3 (1 before, and one for each client)
