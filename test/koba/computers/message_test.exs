@@ -68,8 +68,16 @@ defmodule Koba.Computers.MessageTest do
     assert Message.from_computer("folder", %{"id" => "a", "clone" => @clone}) ==
              {:ok, {:folder, "a", @clone}}
 
-    assert Message.from_computer("refused", %{"id" => nil, "reason" => "file_error"}) ==
-             {:ok, {:refused, nil, "file_error"}}
+    for reason <- ~w(unknown_message wrong_message unknown_folder file_error read_failed),
+        do:
+          assert(
+            Message.from_computer("refused", %{"id" => nil, "reason" => reason}) ==
+              {:ok, {:refused, nil, reason}}
+          )
+
+    # A number can be not known.
+    clone = %{@clone | "changes" => nil, "worktrees_outside" => nil}
+    assert {:ok, _} = Message.from_computer("folder", %{"id" => "a", "clone" => clone})
   end
 
   test "K34-AC14 one wrong field refuses the complete message" do
@@ -93,7 +101,7 @@ defmodule Koba.Computers.MessageTest do
         %{@clone | "worktrees" => nil},
         %{@clone | "worktrees" => [Map.put(@worktree, "files", ["a"])]},
         %{@clone | "worktrees" => [@worktree, @worktree]},
-        %{@clone | "worktrees_outside" => nil}
+        %{@clone | "worktrees_outside" => "1"}
       ] ++
         for folder <- ["", "/etc", "work/../x", "..", "work//a", "work/", ".", nil, "a\nb"],
             do: %{@clone | "folder" => folder}

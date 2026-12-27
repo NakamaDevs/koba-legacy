@@ -7,7 +7,7 @@ defmodule Koba.Computers.Message do
   The reason never repeats a part of the message, and no function here makes an atom from it.
   """
 
-  @reasons ~w(unknown_message wrong_message unknown_folder file_error)
+  @reasons ~w(unknown_message wrong_message unknown_folder file_error read_failed)
   @clone ~w(folder repository branch changes last_commit_at worktrees worktrees_outside)
   @worktree ~w(folder branch changes last_commit_at)
   # The most clones of a computer, and the most worktrees of a clone.
@@ -77,7 +77,7 @@ defmodule Koba.Computers.Message do
   end
 
   defp clone?(%{} = clone) do
-    fields?(clone, @clone) and work?(clone) and count?(clone["worktrees_outside"]) and
+    fields?(clone, @clone) and work?(clone) and known?(clone["worktrees_outside"]) and
       repository?(clone["repository"]) and items?(clone["worktrees"], &worktree?/1)
   end
 
@@ -88,7 +88,7 @@ defmodule Koba.Computers.Message do
 
   defp work?(item) do
     folder?(item["folder"]) and (item["branch"] == nil or text?(item["branch"], 500)) and
-      count?(item["changes"]) and time?(item["last_commit_at"])
+      known?(item["changes"]) and time?(item["last_commit_at"])
   end
 
   defp fields?(map, names),
@@ -105,7 +105,9 @@ defmodule Koba.Computers.Message do
   defp repository?(name),
     do: is_binary(name) and name =~ ~r"\A[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\z"
 
-  defp count?(number), do: is_integer(number) and number in 0..10_000_000
+  # Nil says that Git gave no answer.
+  defp known?(number),
+    do: number == nil or (is_integer(number) and number in 0..10_000_000)
 
   defp time?(nil), do: true
 

@@ -6,6 +6,8 @@ defmodule Koba.Workspace.Local do
   from a refresh of the index. All maps have text keys, because they go to JSON.
   """
 
+  require Logger
+
   @max_depth 5
   @skip ~w(node_modules deps _build build target vendor Pods venv DerivedData tmp)
   @days 30
@@ -40,24 +42,6 @@ defmodule Koba.Workspace.Local do
 
   @doc "The clones in a folder, as paths below it, or `.` for the folder. It starts no program."
   def clones(root, skip), do: for({path, _kind} <- walk(root, ".", 0, skip), do: path)
-
-  @doc "The state of a clone, without its branch and its worktrees."
-  def clone(directory) do
-    repository = directory |> git(~w(config --get remote.origin.url)) |> repository()
-
-    directory
-    |> changes(~w(log -1 --branches HEAD --format=%cI))
-    |> Map.put("repository", repository)
-  end
-
-  @doc """
-  The number of changed files, and the time of the last commit, of a clone or a worktree. The status
-  starts no file watcher, because the settings of the clone can name any program.
-  """
-  def changes(directory, last \\ ~w(log -1 --format=%cI)) do
-    status = git(directory, ~w(-c core.fsmonitor=false status --porcelain))
-    %{"changes" => length(lines(status)), "last_commit_at" => presence(git(directory, last))}
-  end
 
   @doc """
   The work on this computer for each ticket number, from names such as
@@ -383,7 +367,7 @@ defmodule Koba.Workspace.Local do
     directory = Path.join(root, path)
 
     case kind(directory) do
-      :worktree -> []
+      kind when kind in [:worktree, :unreadable] -> []
       nil -> children(root, path, depth, skip)
       kind -> [{path, kind} | children(root, path, depth, skip)]
     end
@@ -415,9 +399,17 @@ defmodule Koba.Workspace.Local do
     cond do
       File.dir?(git) -> :repository
       not File.exists?(git) -> nil
-      File.read!(git) =~ ~r{/modules/(?!.*/worktrees/)} -> :submodule
-      true -> :worktree
+      true -> kind_of(File.read(git), directory)
     end
+  end
+
+  defp kind_of({:ok, text}, _directory),
+    do: if(text =~ ~r{/modules/(?!.*/worktrees/)}, do: :submodule, else: :worktree)
+
+  # One folder without an answer must not end the search in all others.
+  defp kind_of({:error, reason}, directory) do
+    Logger.warning("Koba skips #{directory}. It cannot read .git: #{:file.format_error(reason)}")
+    :unreadable
   end
 
   defp parent(".", _paths), do: nil
@@ -458,7 +450,8 @@ defmodule Koba.Workspace.Local do
     end
   end
 
-  defp repository(url) do
+  @doc "The name `OWNER/NAME` in an address of GitHub, or nil."
+  def repository(url) do
     case Regex.run(~r{github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$}, url) do
       [_, name] -> name
       nil -> nil
@@ -475,8 +468,11 @@ defmodule Koba.Workspace.Local do
   end
 
   @doc "The clone, and then its worktrees, with the path that Git knows."
-  def worktrees(directory) do
-    for block <- String.split(git(directory, ~w(worktree list --porcelain)), "\n\n", trim: true) do
+  def worktrees(directory), do: worktrees_of(git(directory, ~w(worktree list --porcelain)))
+
+  @doc "The same from the text of `git worktree list --porcelain`."
+  def worktrees_of(text) do
+    for block <- String.split(text, "\n\n", trim: true) do
       fields =
         Map.new(lines(block), fn line ->
           case String.split(line, " ", parts: 2) do

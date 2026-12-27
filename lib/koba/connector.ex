@@ -19,7 +19,11 @@ defmodule Koba.Connector do
     waits: [1_000, 2_000, 4_000, 8_000, 16_000, 30_000],
     beat: 15_000,
     answer: 10_000,
-    every: 300_000
+    every: 300_000,
+    # The limits of a complete read, of one clone in it, and of one command of Git.
+    read: 240_000,
+    clone: 120_000,
+    git: 30_000
   }
   # A server that asks for more clones than this during one read gets the complete state.
   @waiting 100
@@ -156,6 +160,12 @@ defmodule Koba.Connector do
           not File.dir?(path),
           do: Logger.warning("The folder #{path} of connector.json is missing.")
 
+      # A wrong name would skip nothing.
+      for %{path: path, skip: skip} <- settings.folders,
+          name <- skip,
+          not File.exists?(Path.join(path, name)),
+          do: Logger.warning("The folder #{name} in skip of connector.json is missing.")
+
       Process.send_after(self(), :tick, options.times.every)
 
       state = %{
@@ -206,18 +216,27 @@ defmodule Koba.Connector do
     {:noreply, if(state.client, do: read(state, :all, nil), else: state)}
   end
 
-  def handle_info({ref, result}, %{reading: {ref, id}} = state) do
+  def handle_info({ref, result}, %{reading: {%{ref: ref}, id}} = state) do
     Process.demonitor(ref, [:flush])
     {:noreply, %{state | reading: nil} |> give(result, id) |> next()}
   end
 
-  def handle_info({:DOWN, ref, :process, _pid, _reason}, %{reading: {ref, _id}} = state) do
-    Logger.error("A read of the folders failed.")
-    {:noreply, next(%{state | reading: nil})}
+  def handle_info({:DOWN, ref, :process, _pid, _reason}, %{reading: {%{ref: ref}, id}} = state),
+    do: failed(state, id, "A read of the folders failed.")
+
+  # The end of the task also ends its commands of Git.
+  def handle_info({:limit, ref}, %{reading: {%{ref: ref} = task, id}} = state) do
+    Task.shutdown(task, :brutal_kill)
+    failed(state, id, "A read of the folders took too long, so it ended without a state.")
   end
 
   # A message of a connection that ended, or the end of a read.
   def handle_info(_message, state), do: {:noreply, state}
+
+  defp failed(state, id, text) do
+    Logger.error(text)
+    {:noreply, %{state | reading: nil} |> give({:error, "read_failed"}, id) |> next()}
+  end
 
   @impl true
   def terminate(_reason, state), do: if(state.client, do: Client.stop(state.client))
@@ -321,9 +340,10 @@ defmodule Koba.Connector do
   # The reads: one at a time
 
   defp read(%{reading: nil} = state, what, id) do
-    %{home: home, program: program} = state
-    task = Task.async(fn -> look(what, home, program) end)
-    %{state | reading: {task.ref, id}}
+    %{home: home, program: program, times: times} = state
+    task = Task.async(fn -> look(what, home, program, times) end)
+    Process.send_after(self(), {:limit, task.ref}, times.read)
+    %{state | reading: {task, id}}
   end
 
   defp read(state, what, id) do
@@ -339,13 +359,14 @@ defmodule Koba.Connector do
   end
 
   # The file can change at each time, so each read starts with it.
-  defp look(what, home, program) do
+  defp look(what, home, program, limits) do
     case {Settings.read(home), what} do
       {{:ok, settings}, :all} ->
-        {"state", State.all(settings, program)}
+        {"state", State.all(settings, program, limits)}
 
       {{:ok, settings}, {:folder, name}} ->
-        with {:ok, clone} <- State.folder(settings, name), do: {"folder", %{"clone" => clone}}
+        with {:ok, clone} <- State.folder(settings, name, limits),
+             do: {"folder", %{"clone" => clone}}
 
       {{:error, text}, _} ->
         Logger.error(text)

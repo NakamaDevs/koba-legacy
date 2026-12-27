@@ -97,13 +97,16 @@ from another address is not possible in this release. Part 1 is the base for the
 
 19. **The computer refuses each other message,** and also a known one with an unknown, missing, or wrong field, or with
     more than 16,000 bytes. It starts no program, sends `refused`, and stays connected. The reasons are
-    `unknown_message`, `wrong_message`, `unknown_folder`, and `file_error`. The answer does not repeat the message.
+    `unknown_message`, `wrong_message`, `unknown_folder`, `file_error`, and `read_failed`. The answer does not repeat
+    the message.
 20. **The server does not trust a computer.** It checks each field of a message, and refuses one with an unknown field
     or with more than 1,000,000 bytes. The last good state stays. A computer can change only its own state, and the
     page shows each value as plain text.
 21. **The computer sends its state** when it connects, every 5 minutes, and when the owner presses "Read again". That
     button is there for the computer (`read`) and for each clone (`read_folder`). The computer does one read at a time:
-    a request during a read gets the result of the next one.
+    a request during a read gets the result of the next one. One command of Git has 30 seconds, one clone has 2
+    minutes, and a complete read has 4 minutes. After that, the computer sends that it does not know this number or
+    this clone, or it sends `refused` with `read_failed`. Then the next read starts.
 
 **The limits of the computer**
 
@@ -117,7 +120,8 @@ from another address is not possible in this release. Part 1 is the base for the
     ```
 
     Each folder is a clone, or it has clones below it. `skip` is optional. To permit only one repository, name only its
-    folder.
+    folder. A name in `skip` means the real folder: on a disk that ignores upper and lower case, `Old` also skips `old`.
+    The connector gives a warning at its start about a name in `skip` that is missing.
 23. **No message can change this file, and the connector never writes it.** The connector reads it before each read, so a
     change counts for the next one. With an error in the file, an unknown field, or a file that another user can write,
     the connector does not start. When this occurs later, it refuses each request with `file_error`.
@@ -134,15 +138,18 @@ from another address is not possible in this release. Part 1 is the base for the
     | Part | Fields |
     |---|---|
     | The computer | The version of Koba, and its Rex server: `works`, `off`, or `not_installed` |
-    | Each clone | `folder`, `repository` (`OWNER/NAME` or null), `branch`, `changes` (a number), `last_commit_at`, `worktrees`, and `worktrees_outside` (a number) |
-    | Each worktree | `folder` (relative to the folder of the file), `branch`, `changes` (a number), and `last_commit_at` |
+    | Each clone | `folder`, `repository` (`OWNER/NAME` or null), `branch`, `changes` (a number or null), `last_commit_at`, `worktrees`, and `worktrees_outside` (a number or null) |
+    | Each worktree | `folder` (relative to the folder of the file), `branch`, `changes` (a number or null), and `last_commit_at` |
+
+    Null in a number says that Git gave no good answer. The page then says "not known", and never "no changes".
 
     Code, names of changed files, commit messages, transcripts, keys, logins, absolute paths, and the address of a
     remote stay on the computer. An address of a remote can have a token.
 27. **Each computer reports only its own Rex server,** and not the other servers that its Rex knows. Those belong to
     other computers.
-28. **The connector only reads.** It uses the present reads of Git, which do not fetch and do not write the index, and
-    the present read of the state of Rex, which does not start a server. The server cannot start, stop, or change
+28. **The connector only reads.** Its reads of Git do not fetch and do not write the index. The settings of a clone can
+    name programs, and Git starts none of them for a read: no filter (Git LFS uses one), no file watcher, and no program
+    for signatures. The present read of the state of Rex does not start a server. The server cannot start, stop, or change
     something on a computer.
 
 **The pages**
@@ -183,6 +190,11 @@ These decisions of the ticket stay for part 2. This spec gets their details befo
 - After sleep, the connection can need up to 60 seconds.
 - The connector does not start by itself after a new login of the user.
 - A change in the state of a clone can take 5 minutes to be on the page.
+- No filter starts, so a file of Git LFS, or of another filter, can count as changed when only its time changed. The
+  number is then too high. `git status` in this clone corrects it.
+- The number of changes of a clone does not count changes inside a submodule. The submodule is a clone of its own in the
+  state, except in a folder that the search does not open, such as `vendor`.
+- The connector skips a folder whose `.git` file it cannot read. Only its terminal says so.
 
 ## Criteria of part 1
 
@@ -257,6 +269,7 @@ Scenario: K34-AC11 No access
 Scenario: K34-AC12 The server only reads
   When the server sends each message of the list
   Then the connector starts only reads of Git and the read of the state of Rex
+  And no filter, file watcher, or program for signatures of a clone starts
   And the files, the index, and the refs of each clone are the same, and no Rex server or session starts
 
 Scenario: K34-AC13 The connector opens nothing

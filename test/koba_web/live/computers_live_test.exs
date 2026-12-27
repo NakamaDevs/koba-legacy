@@ -1,6 +1,7 @@
 defmodule KobaWeb.ComputersLiveTest do
   use KobaWeb.ConnCase, async: false
 
+  import ExUnit.CaptureLog
   import Koba.ConnectorFixture
   import Phoenix.LiveViewTest
 
@@ -100,6 +101,51 @@ defmodule KobaWeb.ComputersLiveTest do
     wait(fn -> not has_element?(view, "#computer-#{id}") end)
     assert has_element?(view, "#computer-#{second} [data-connected=true]")
     assert File.dir?(one.clone)
+  end
+
+  test "K34-AC10 an error in the page does not write the code to the log", %{conn: conn} do
+    Process.flag(:trap_exit, true)
+    {:ok, view, _html} = live(conn, ~p"/computers")
+    view |> element("#add-computer") |> render_click()
+    view |> form("#add-computer-form", computer: %{name: "one"}) |> render_submit()
+    html = view |> element("#computer-code") |> render()
+    [code] = Regex.run(~r/[A-Z2-7]{4}(?:-[A-Z2-7]{4}){3}/, html)
+
+    log = capture_log(fn -> catch_exit(render_click(view, "unknown", %{})) end)
+    assert log =~ "no function clause"
+    # The log has the assigns, without the code.
+    assert log =~ "Koba.Computers.NewCode"
+    refute log =~ code
+    refute log =~ String.replace(code, "-", "")
+  end
+
+  test "an old error is not in a new dialog", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/computers")
+    view |> element("#add-computer") |> render_click()
+    view |> form("#add-computer-form", computer: %{name: " "}) |> render_submit()
+    assert has_element?(view, "#add-computer-form [role=alert]")
+    render_click(view, "close", %{})
+    view |> element("#add-computer") |> render_click()
+    assert has_element?(view, "#add-computer-form")
+    refute has_element?(view, "#add-computer-form [role=alert]")
+  end
+
+  test "the page does not say no changes when nobody knows it", %{conn: conn} do
+    broken = clone(%{"folder" => "work/broken", "branch" => nil, "changes" => nil})
+    id = saved!("one", [clone(%{}), %{broken | "worktrees_outside" => nil}])
+    {:ok, view, _html} = live(conn, ~p"/computers")
+    assert has_element?(view, "#computer-#{id}", "Not all is known about 1 clone")
+
+    {:ok, page, _html} = live(conn, ~p"/computers/#{id}")
+    assert has_element?(page, "[data-clone='work/app']", "no changes")
+    refute has_element?(page, "[data-clone='work/app']", "not known")
+
+    for text <- ["branch not known", "changes not known", "commit: not known", "Worktrees not"],
+        do: assert(has_element?(page, "[data-clone='work/broken']", text))
+
+    refute has_element?(page, "[data-clone='work/broken']", "no changes")
+    Computers.broadcast({:computer_refused, id, "read_failed"})
+    assert render(page) =~ "could not read its folders"
   end
 
   test "K34-AC5 the page has the time and the last state without a connection", %{conn: conn} do

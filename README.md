@@ -284,6 +284,10 @@ connector must be on the same computer. Do not make a tunnel for a connector, su
 - The names of folders, repositories, and branches go to the server. Code, names of files, commit messages, keys,
   absolute paths, and the addresses of remotes stay on the computer.
 
+- The connector starts no filter of a clone. So a file of Git LFS can count as changed when only its time changed.
+  `git status` in this clone corrects the number.
+- "Not known" on the page says that Git gave no good answer. It does not say that nothing changed.
+
 See [the rules](docs/specs/k34-many-computers.md).
 
 ## Check

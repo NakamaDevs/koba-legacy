@@ -5,19 +5,18 @@ defmodule Koba.Connector.State do
   """
 
   alias Koba.Computers.Message
+  alias Koba.Connector.Git
   alias Koba.Work.Rex
   alias Koba.Workspace.Local
 
-  @doc "The fields of the message `state`, without the identifier."
-  def all(settings, program) do
+  # In milliseconds, for one command of Git and for one clone with its worktrees.
+  @limits %{git: 30_000, clone: 120_000}
+
+  @doc "The fields of the message `state`, without the identifier. `limits` is only for a test."
+  def all(settings, program, limits \\ @limits) do
     roots = roots(settings)
 
-    clones =
-      roots
-      |> Enum.flat_map(&clones/1)
-      |> Task.async_stream(&read(&1, roots), max_concurrency: 4, timeout: :infinity)
-      |> Enum.map(fn {:ok, clone} -> clone end)
-
+    clones = roots |> Enum.flat_map(&clones/1) |> read_all(roots, limits)
     %{"version" => version(), "rex" => Rex.here(program), "clones" => clones}
   end
 
@@ -25,23 +24,55 @@ defmodule Koba.Connector.State do
   One clone. The name must be one that the search in the folders finds, so another name starts no
   program.
   """
-  def folder(settings, name) do
+  def folder(settings, name, limits \\ @limits) do
     roots = roots(settings)
 
     case Enum.find(Enum.flat_map(roots, &clones/1), fn {found, _path} -> found == name end) do
       nil -> {:error, "unknown_folder"}
-      clone -> {:ok, read(clone, roots)}
+      clone -> {:ok, hd(read_all([clone], roots, limits))}
     end
   end
 
   defp version, do: to_string(Application.spec(:koba, :vsn))
 
-  defp roots(settings), do: Enum.map(settings.folders, &%{&1 | path: real(&1.path)})
+  # A clone that needs too long is in the state, and nothing is known about it. The others are complete.
+  defp read_all(clones, roots, limits) do
+    clones
+    |> Task.async_stream(&read(&1, roots, limits.git),
+      max_concurrency: 4,
+      timeout: limits.clone,
+      on_timeout: :kill_task
+    )
+    |> Enum.zip_with(clones, fn
+      {:ok, clone}, _found -> clone
+      {:exit, :timeout}, {name, _directory} -> unknown(name)
+    end)
+  end
+
+  defp unknown(name) do
+    %{
+      "folder" => name,
+      "repository" => nil,
+      "branch" => nil,
+      "changes" => nil,
+      "last_commit_at" => nil,
+      "worktrees" => [],
+      "worktrees_outside" => nil
+    }
+  end
+
+  defp roots(settings) do
+    for folder <- settings.folders do
+      path = real(folder.path)
+      %{folder | path: path, skip: Enum.map(folder.skip, &real(Path.join(path, &1)))}
+    end
+  end
 
   # The search follows no link below the folder. Git can also have its data in another place.
   defp clones(root) do
-    for path <- Local.clones(root.path, root.skip),
+    for path <- Local.clones(root.path, Enum.map(root.skip, &Path.relative_to(&1, root.path))),
         directory = if(path == ".", do: root.path, else: Path.join(root.path, path)),
+        inside?(directory, root),
         inside?(real(git_folder(directory)), root),
         name = name(root, directory),
         Message.folder?(name),
@@ -58,9 +89,14 @@ defmodule Koba.Connector.State do
     end
   end
 
-  defp read({name, directory}, roots) do
-    [main | worktrees] = worktrees(directory)
+  defp read({name, directory}, roots, limit) do
+    case Git.worktrees(directory, limit) do
+      nil -> unknown(name)
+      [main | worktrees] -> read(name, directory, main, worktrees, roots, limit)
+    end
+  end
 
+  defp read(name, directory, main, worktrees, roots, limit) do
     {inside, outside} =
       worktrees
       |> Enum.map(&{place(real(&1.folder), roots), &1})
@@ -69,25 +105,24 @@ defmodule Koba.Connector.State do
     # Git also knows a worktree whose folder somebody deleted.
     inside = Enum.filter(inside, fn {_name, worktree} -> File.dir?(worktree.folder) end)
 
-    directory
-    |> Local.clone()
-    |> Map.merge(%{
+    %{
       "folder" => name,
+      "repository" => Git.repository(directory, limit),
       "branch" => text(main.branch),
-      "worktrees" => Enum.map(inside, &worktree/1),
+      "changes" => Git.changes(directory, limit),
+      "last_commit_at" => Git.last_commit_at(directory, ~w(--branches HEAD), limit),
+      "worktrees" => Enum.map(inside, &worktree(&1, limit)),
       "worktrees_outside" => length(outside)
-    })
+    }
   end
 
-  defp worktree({name, worktree}) do
-    worktree.folder
-    |> Local.changes()
-    |> Map.merge(%{"folder" => name, "branch" => text(worktree.branch)})
-  end
-
-  # Without an answer of Git, the clone has no branch and no worktree.
-  defp worktrees(directory) do
-    with [] <- Local.worktrees(directory), do: [%{folder: directory, branch: nil}]
+  defp worktree({name, worktree}, limit) do
+    %{
+      "folder" => name,
+      "branch" => text(worktree.branch),
+      "changes" => Git.changes(worktree.folder, limit),
+      "last_commit_at" => Git.last_commit_at(worktree.folder, [], limit)
+    }
   end
 
   # The name of a worktree, or nil when it is outside all folders.
@@ -99,7 +134,7 @@ defmodule Koba.Connector.State do
 
   defp inside?(path, root) do
     below?(path, root.path) and
-      not Enum.any?(root.skip, &below?(path, Path.join(root.path, &1)))
+      not Enum.any?(root.skip, &below?(path, &1))
   end
 
   defp below?(path, folder), do: path == folder or String.starts_with?(path, folder <> "/")
@@ -109,7 +144,8 @@ defmodule Koba.Connector.State do
 
   defp text(branch), do: branch && String.replace_invalid(branch)
 
-  # The path without a link. A part that is missing stays as it is.
+  # The path without a link, and with each name as the disk has it: on macOS, `Old` and `old` are the
+  # same folder. A part that is missing stays as it is.
   defp real(path), do: path |> Path.expand() |> Path.split() |> real("/", 40)
 
   defp real([], done, _left), do: done
@@ -122,7 +158,20 @@ defmodule Koba.Connector.State do
 
     case File.read_link(path) do
       {:ok, link} -> real(Path.split(Path.expand(link, done)) ++ parts, "/", left - 1)
-      {:error, _} -> real(parts, path, left)
+      {:error, _} -> real(parts, Path.join(done, on_disk(done, part)), left)
+    end
+  end
+
+  defp on_disk(folder, part) do
+    file = &File.lstat(Path.join(folder, &1))
+
+    with {:ok, names} <- File.ls(folder),
+         false <- part in names,
+         {:ok, %{inode: inode, major_device: device}} <- file.(part) do
+      same? = &match?({:ok, %{inode: ^inode, major_device: ^device}}, file.(&1))
+      Enum.find(names, part, same?)
+    else
+      _ -> part
     end
   end
 end

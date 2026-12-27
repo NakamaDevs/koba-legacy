@@ -272,6 +272,46 @@ defmodule Koba.ConnectorTest do
     assert {:error, {:shutdown, _}} = Connector.start(options(one))
   end
 
+  test "a read that takes too long or fails gets an answer, and the next one works", context do
+    one = computer!(context.tmp_dir, "one", context.port)
+    id = add!(one)
+    connector = connect!(one, id, times: %{waits: [50], beat: 60_000, read: 2_000})
+    Computers.subscribe()
+    program = File.read!(one.program)
+
+    log =
+      capture_log(fn ->
+        File.write!(one.program, "#!/bin/sh\nexec sleep 60\n")
+        :ok = Connections.ask(id, "read", %{id: "a"})
+        # This one waits, and then works.
+        :ok = Connections.ask(id, "read_folder", %{id: "b", folder: "work/one"})
+        assert_receive {:computer_refused, ^id, "read_failed"}, 10_000
+        wait(fn -> quiet?(connector) end)
+
+        :ok = Connections.ask(id, "read", %{id: "c"})
+        wait(fn -> :sys.get_state(connector).reading end)
+        {task, _id} = :sys.get_state(connector).reading
+        Process.exit(task.pid, :kill)
+        assert_receive {:computer_refused, ^id, "read_failed"}, 10_000
+      end)
+
+    assert log =~ "took too long"
+    assert log =~ "A read of the folders failed"
+    File.write!(one.program, program)
+    File.write!(Path.join(one.clone, "new.txt"), "x")
+    :ok = Connections.ask(id, "read", %{id: "d"})
+    wait(fn -> clone(id)["changes"] == 1 end)
+  end
+
+  test "K34-AC7 a name in skip that is missing gives a warning", context do
+    one = computer!(context.tmp_dir, "one", context.port)
+    add!(one)
+    settings!(one, context.port, [%{name: "work", path: "~/projects", skip: ["one", "typo"]}])
+    log = capture_log(fn -> loose!(one) end)
+    assert log =~ "The folder typo in skip of connector.json is missing"
+    refute log =~ "The folder one"
+  end
+
   test "K34-AC10 no code and no key is in a log, also after an error in each process", context do
     level = Logger.level()
     on_exit(fn -> Logger.configure(level: level) end)

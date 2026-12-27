@@ -8,6 +8,7 @@ defmodule KobaWeb.ComputerLive do
   @reasons %{
     "unknown_folder" => "It does not have this clone in the folders of its file any more.",
     "file_error" => "Its file connector.json has an error. Its terminal says which one.",
+    "read_failed" => "It could not read its folders. Its terminal says why.",
     "unknown_message" => "It does not know this request. Use the same version of Koba on both.",
     "wrong_message" => "It does not know this request. Use the same version of Koba on both."
   }
@@ -75,10 +76,19 @@ defmodule KobaWeb.ComputerLive do
     end
   end
 
-  # An address of a time has the zone of the other computer.
-  defp time(nil), do: "none"
+  # Without the number of changes, Git gave no good answer. Then nothing that is missing is "none".
+  defp changes(nil), do: "changes not known"
+  defp changes(0), do: "no changes"
+  defp changes(number), do: plural(number, "changed file")
 
-  defp time(text) do
+  defp branch(%{"branch" => nil, "changes" => nil}), do: "branch not known"
+  defp branch(item), do: item["branch"] || "no branch"
+
+  defp last_commit(%{"last_commit_at" => nil, "changes" => nil}), do: "not known"
+  defp last_commit(%{"last_commit_at" => nil}), do: "none"
+
+  # The time has the zone of the other computer.
+  defp last_commit(%{"last_commit_at" => text}) do
     {:ok, time, _offset} = DateTime.from_iso8601(text)
     local_time(time)
   end
@@ -89,14 +99,12 @@ defmodule KobaWeb.ComputerLive do
     ~H"""
     <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
       <span class="flex min-w-0 items-center gap-1 break-all">
-        <.lucide name="lucide-git-branch" class="size-3 shrink-0" /> {@item["branch"] || "no branch"}
+        <.lucide name="lucide-git-branch" class="size-3 shrink-0" /> {branch(@item)}
       </span>
-      <span class={@item["changes"] > 0 && "text-amber-700 dark:text-amber-400"}>
-        {if @item["changes"] == 0,
-          do: "no changes",
-          else: plural(@item["changes"], "changed file")}
+      <span class={@item["changes"] != 0 && "text-amber-700 dark:text-amber-400"}>
+        {changes(@item["changes"])}
       </span>
-      <span>Last commit: {time(@item["last_commit_at"])}</span>
+      <span>Last commit: {last_commit(@item)}</span>
     </p>
     """
   end
@@ -199,7 +207,16 @@ defmodule KobaWeb.ComputerLive do
                     <.facts item={worktree} />
                   </li>
                 </ul>
-                <p :if={clone["worktrees_outside"] > 0} class="text-sm text-muted-foreground">
+                <p
+                  :if={clone["worktrees_outside"] == nil}
+                  class="text-sm text-amber-700 dark:text-amber-400"
+                >
+                  Worktrees not known. Git gave no answer in time, or it cannot read this clone.
+                </p>
+                <p
+                  :if={clone["worktrees_outside"] not in [nil, 0]}
+                  class="text-sm text-muted-foreground"
+                >
                   {plural(clone["worktrees_outside"], "worktree")} outside the folders of its file
                 </p>
               </li>

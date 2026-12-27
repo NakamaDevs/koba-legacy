@@ -52,6 +52,36 @@ AC7, AC8, AC11, AC14, AC16, and AC17. With the protections, all pass.
 **The parts of `mix precommit` ran:** the compiler with warnings as errors, no unused package, the format, and all
 tests in three parts at the same time, each with its own database: 911 tests, 0 failures.
 
+## The corrections after the review
+
+The review had eight findings. All are corrected, and each one has a test. The new tests also ran with the code from
+before the corrections:
+
+| Finding | Correction | With the old code |
+|---|---|---|
+| K34-AC10: an error in the page wrote the code to the log | `Koba.Computers.NewCode` hides the text from `inspect/1` | The test fails, with the invented code in the log |
+| K34-AC9, AC12: `log.showSignature` started a program, and its text went into the time | `--no-show-signature`, and only a correct time | The test fails |
+| K34-AC12: `git status` started the filters of a clone | Each filter has an empty program. A submodule is not opened, because its Git would not get this | The test fails |
+| One `.git` file that cannot be read ended the read of all clones | The connector skips the folder and says so. A failed read gives `refused` with `read_failed` | The test fails |
+| A Git that hangs stopped all later reads | Limits: 30 s for a command, 2 minutes for a clone, 4 minutes for a read | Not shown: the test uses the new limits, and the old code has none |
+| The page said "no changes" when `git status` failed | The number is null, and the page says "not known" | The test fails |
+| K34-AC7: `skip: ["Old"]` did not skip `old` on macOS | The connector compares the names on the disk, and warns about a missing name | The test fails |
+| An old error was in a new dialog | "Add a computer" makes a new form | The test fails |
+
+A second problem was near the third finding: with a broken clone, Git looks for a clone in the folders above it. It
+does not do this any more.
+
+A server on port 4573 and a real connector, with own home folder and database, had a good clone, one with a broken
+index, one whose Git waits without an end, and a folder `Old` with `skip: ["old"]`. The state had the first three, and
+not `Old`. Chromium showed them without an error and without a page wider than the screen:
+[1280 pixels](not-known-1280.png), [375 pixels](not-known-375.png). After a wrong name, "close" and "Add a computer"
+showed an empty form without the error.
+
+`mise run verify` passes after the corrections: 922 tests, 0 failures.
+
+**Seen, and not changed:** after a wrong name, the key Escape did not close the dialog in Chromium. The button "close"
+did. The dialog is a component of SaladUI.
+
 ## Limits of this proof
 
 - No computer slept. A network that stops without a close takes the place of it.

@@ -17,8 +17,8 @@ defmodule Koba.Command do
 
   `:progress` is a function that gets the output so far, at most every 2 seconds.
 
-  Options: `:cd`, `:timeout` in seconds, `:env` with more variables, and `:input` with the
-  path of a file.
+  Options: `:cd`, `:timeout` in seconds, `:env` with more variables, `:input` with the path of a
+  file, and `:longest` with the bytes that a long output keeps at least.
   """
   def run([program | arguments], options \\ []) do
     executable = System.find_executable(program)
@@ -39,7 +39,7 @@ defmodule Koba.Command do
           env: environment(options[:env] || [])
         ])
 
-      collect(port, "", options[:progress], now())
+      collect(port, "", options[:progress], now(), options[:longest] || @limit)
     else
       {"#{program} is not installed", 127}
     end
@@ -60,22 +60,22 @@ defmodule Koba.Command do
   defp now, do: System.monotonic_time(:millisecond)
 
   # The end of the output has the result, so a long output loses its start.
-  defp collect(port, output, progress, last) do
+  defp collect(port, output, progress, last, longest) do
     receive do
       {^port, {:data, data}} ->
         output = output <> data
         size = byte_size(output)
 
         output =
-          if size > 2 * @limit,
-            do: binary_part(output, size - @limit, @limit),
+          if size > 2 * longest,
+            do: binary_part(output, size - longest, longest),
             else: output
 
         if progress && now() - last >= 2_000 do
           progress.(String.replace_invalid(output))
-          collect(port, output, progress, now())
+          collect(port, output, progress, now(), longest)
         else
-          collect(port, output, progress, last)
+          collect(port, output, progress, last, longest)
         end
 
       {^port, {:exit_status, status}} ->

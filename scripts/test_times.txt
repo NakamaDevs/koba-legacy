@@ -5,6 +5,7 @@
 106 test/koba/watch_test.exs
 45 test/koba/step_session_test.exs
 33 test/koba/work_test.exs
+23 test/koba/connector_test.exs
 21 test/koba/questions_test.exs
 18 test/koba/api_command_test.exs
 17 test/koba/api_act_test.exs
@@ -26,6 +27,7 @@
 7 test/koba_web/live/sessions_live_test.exs
 6 test/koba/command_test.exs
 6 test/koba/tools_test.exs
+6 test/koba/connector/state_test.exs
 5 test/koba_web/live/story_live_test.exs
 4 test/koba/program_checks_test.exs
 4 test/koba/program_git_test.exs

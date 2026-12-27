@@ -8,7 +8,7 @@ defmodule Koba.Computers do
 
   import Ecto.Query, only: [from: 2]
 
-  alias Koba.Computers.{Code, Computer, Message, State}
+  alias Koba.Computers.{Code, Computer, Message, NewCode, State}
   alias Koba.Repo
 
   @topic "computers"
@@ -56,7 +56,7 @@ defmodule Koba.Computers do
         code = %Code{id: 1, name: name, code_hash: hash(text), expires_at: expires_at}
         Repo.insert!(code, on_conflict: :replace_all, conflict_target: :id)
         parts = for <<part::binary-4 <- text>>, do: part
-        {:ok, %{name: name, text: Enum.join(parts, "-"), expires_at: expires_at}}
+        {:ok, %NewCode{name: name, text: Enum.join(parts, "-"), expires_at: expires_at}}
     end
   end
 

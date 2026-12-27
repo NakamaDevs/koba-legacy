@@ -8,13 +8,14 @@ defmodule KobaWeb.ComputersLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Computers.subscribe()
-    form = to_form(%{"name" => ""}, as: :computer)
 
     {:ok,
      socket
-     |> assign(page_title: "Computers", adding?: false, code: nil, form: form)
+     |> assign(page_title: "Computers", adding?: false, code: nil, form: form())
      |> load()}
   end
+
+  defp form, do: to_form(%{"name" => ""}, as: :computer)
 
   defp load(socket),
     do: assign(socket, computers: Computers.list(), connected: Connections.list())
@@ -41,7 +42,7 @@ defmodule KobaWeb.ComputersLive do
     do: {:noreply, put_flash(socket, :error, "Koba does not know you, so it changes nothing")}
 
   def handle_event("open", _params, socket),
-    do: {:noreply, assign(socket, adding?: true, code: nil)}
+    do: {:noreply, assign(socket, adding?: true, code: nil, form: form())}
 
   def handle_event("close", _params, socket),
     do: {:noreply, assign(socket, adding?: false, code: nil)}
@@ -55,6 +56,14 @@ defmodule KobaWeb.ComputersLive do
         form = to_form(%{"name" => name}, as: :computer, errors: [name: {text, []}])
         {:noreply, assign(socket, form: form)}
     end
+  end
+
+  # The clones that Git gave no complete answer about.
+  defp unknown(state) do
+    Enum.count(state.clones, fn clone ->
+      clone["worktrees_outside"] == nil or
+        Enum.any?([clone | clone["worktrees"]], &(&1["changes"] == nil))
+    end)
   end
 
   defp worktrees(state), do: state.clones |> Enum.map(&length(&1["worktrees"])) |> Enum.sum()
@@ -107,6 +116,9 @@ defmodule KobaWeb.ComputersLive do
                   worktrees(computer.state),
                   "worktree"
                 )}
+              </p>
+              <p :if={unknown(computer.state) > 0} class="text-amber-700 dark:text-amber-400">
+                Not all is known about {plural(unknown(computer.state), "clone")}
               </p>
               <.computer_rex state={computer.state} />
             </div>
