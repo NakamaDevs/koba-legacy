@@ -1,6 +1,6 @@
 # K30: Keep the Git commands of the tests out of the real repository
 
-Issue: #59. Release: `v0.22.2`. State: in work.
+Issue: #59. Release: `v0.23.1`. State: in work.
 
 ## Goal
 
@@ -92,7 +92,10 @@ Each change starts with its test, and the test fails first. No control file chan
 2. **The protection of Git.** `test/koba/git_fixture_test.exs` (new, `async: false`, because it changes
    variables) has K30-AC1 and K30-AC2. Then `Koba.GitFixture.git!/2` gets a private `environment/1`: it
    removes each `GIT_` variable and sets the ceiling to the parent of the folder.
-3. **The helpers with `sh`.** The same file has K30-AC3, with a search in all files of `test/`. Then
+3. **The helpers with `sh`.** The same file has K30-AC3, with a search in all files of `test/`. The search
+   permits `sh` only in `test/support/api_fixture.ex` of K29, which starts `bin/koba` and no Git. On the base
+   with K29, `test/koba_web/api_test.exs` must start its false `git` by its full path, and not by the name:
+   the search finds the name. It also checks that `PATH` gives the false programs. Then
    `Koba.GitFixture.git_input!/3` gives Git a file as its input, with the same protection.
    `Koba.CheckpointFixture.checkpoints!/2` and the test of a missing object in `test/koba/sessions_test.exs`
    use it. The search for `:tmp_dir` still fails until change 5.
@@ -106,7 +109,8 @@ Each change starts with its test, and the test fails first. No control file chan
    In the 17 test files with the tag `:tmp_dir`, `setup {Koba.FolderFixture, :folder}` replaces the tag,
    before each other `setup`. No assertion changes. The search of K30-AC3 now passes.
 6. **The proof, the changelog, and the version.** See Proof. `CHANGELOG.md` gets its lines under
-   `Unreleased`. The release step sets 0.22.2 in `mix.exs`.
+   `Unreleased`. The release step sets 0.23.1 in `mix.exs`: 0.23.0 of #43 came first,
+   so 0.22.2 would lower the version.
 
 After each change, run its test file and the test files that it touches. After change 5, run `mix precommit`.
 No page changes, so no look in a browser is necessary.

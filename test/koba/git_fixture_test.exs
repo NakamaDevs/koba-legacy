@@ -66,9 +66,12 @@ defmodule Koba.GitFixtureTest do
     files = Path.wildcard("test/**/*.{ex,exs}") -- ["test/support/git_fixture.ex"]
     assert "test/koba/git_fixture_test.exs" in files
 
+    # The fixture of K29 starts bin/koba with sh, and no Git. Each other rule applies to it too.
+    shell = ~r/System\.(cmd|shell)\(\s*"(\S*\/)?(ba|z)?sh"/
+    permitted = ["test/support/api_fixture.ex"]
+
     wrong = [
       ~r/(System\.(cmd|shell)|Command\.run|os\.cmd)\(\s*\[?\s*["'](\S*\/)?git\b/,
-      ~r/System\.(cmd|shell)\(\s*"(\S*\/)?(ba|z)?sh"/,
       ~r/find_executable\("git"\)/,
       ~r/git -C "\$/,
       ~r/tag\s+(:tmp_dir|tmp_dir:)/
@@ -77,7 +80,7 @@ defmodule Koba.GitFixtureTest do
     found =
       Enum.filter(files, fn file ->
         text = File.read!(file)
-        Enum.any?(wrong, &(text =~ &1))
+        Enum.any?(wrong, &(text =~ &1)) or (text =~ shell and file not in permitted)
       end)
 
     assert found == []

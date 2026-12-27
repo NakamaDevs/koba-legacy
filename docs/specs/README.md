@@ -34,7 +34,7 @@ earlier one then names it.
 | [K27](k27-icon-names.md) | Show the missing warning icons | [#42](https://github.com/NakamaDevs/koba/issues/42) | `v0.22.0` |
 | [K28](k28-ask-at-once.md) | Ask at once when only the owner can permit a change | [#44](https://github.com/NakamaDevs/koba/issues/44) | `v0.22.1` |
 | [K29](k29-use-koba-from-outside.md) | Use Koba from an API, a command, and MCP | [#43](https://github.com/NakamaDevs/koba/issues/43) | part 1: `v0.23.0` |
-| [K30](k30-tests-outside-the-repository.md) | Keep the Git commands of the tests out of the real repository | [#59](https://github.com/NakamaDevs/koba/issues/59) | `v0.22.2` |
+| [K30](k30-tests-outside-the-repository.md) | Keep the Git commands of the tests out of the real repository | [#59](https://github.com/NakamaDevs/koba/issues/59) | `v0.23.1` |
 
 ## Not written yet
 

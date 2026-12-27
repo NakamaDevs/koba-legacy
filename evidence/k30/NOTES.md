@@ -50,6 +50,25 @@ Each run is a complete `mise run verify`, and all started at the same time in th
 
 `mix precommit` in the clone, with the same files: 693 tests, 0 failures.
 
+## After the review, on the base with K29
+
+The branch and `main` with 0.23.0 came together in a new scratch clone without a remote. `CHANGELOG.md`,
+`README.md`, and `docs/specs/README.md` had conflicts, and the lines of K29 and K30 of both sides stayed.
+
+- The search of K30-AC3 first found `test/koba_web/api_test.exs`. There, `K29-AC15` started its false `git` by
+  its name. In the clone, the test got these two lines in place of `System.cmd("git", ["status"])`:
+
+  ```elixir
+  for name <- ~w(git gh), do: assert(System.find_executable(name) == Path.join(bin, name))
+  System.cmd(Path.join(bin, "git"), ["status"])
+  ```
+
+- The search permits `sh` only in `test/support/api_fixture.ex`. It still found `sh` in another new file, and
+  `git` in the permitted file.
+- Two complete `mise run verify` at the same time: 738 tests each, 0 failures, none skipped, 567 s and 568 s.
+  The refs, the worktrees, and the configuration of the clone stayed the same, and it got no folder `tmp/`.
+  The logs show the end of each task without an error. The exit status itself was not recorded.
+
 ## Limits
 
 - Some tests start a program of Koba, or a false agent, that uses Git by itself. Koba removes the `GIT_`
