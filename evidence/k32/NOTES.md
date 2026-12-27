@@ -9,8 +9,8 @@ and change ran in two scratch clones without a remote. Other work ran on the com
   without a run. The base has 742 tests, the change has 752, and no name is missing. No test is skipped.
 - `runs.csv`: the complete runs that count. `code` is `before` or `after`, `priority` is `plain` or `nice`, and
   `other_run` says if another full test run worked at the same time.
-- `not-counted.csv`: all other runs, each with its reason. It also has the 21 older runs on `916547e`.
-- `runs-new-base.csv`: the ten complete runs on `916547e` with the final code. See the last section.
+- `not-counted.csv`: all other runs, each with its reason. It also has the 31 older runs on `916547e`.
+- `runs-new-base.csv`: the ten complete runs on `e917101` with the final code. See the last section.
 - `test/koba/test_proof_test.exs` reads the two files with names, `runs.csv`, and `runs-new-base.csv`. It compares them
   with K32-AC5, K32-AC6, and K32-AC7. It does not read `not-counted.csv`.
 
@@ -204,7 +204,7 @@ from the saved logs of the same runs. A stopped run can leave its folder `koba-t
 of the old scripts stay in PostgreSQL: `koba_test_verify_2_36337`, `koba_test_verify_1_80318`, and
 `koba_test_verify_2_80317`. Their owner is not known, so nobody removed them here.
 
-## A database that stays, and ten runs on the final code
+## A database that stays, and ten runs on `916547e`
 
 The review found that `scripts/test_run.pl` removed all databases in one call of `psql`. That call gives only the status
 of its last command, so a database that stayed could be hidden. Each database now has its own call. The script tries
@@ -231,7 +231,7 @@ failures, none skipped, and status 0:
 | 9 | 270 s | 11.3 to 16.6 | no |
 | 10 | 268 s | 14.7 to 11.9 | no |
 
-These ten lines are in `runs-new-base.csv`, and the ten runs of the section before are in `not-counted.csv`.
+These ten lines, and the ten runs of the section before, are now in `not-counted.csv`, because `main` moved again.
 
 - **An interruption.** The session of the agent ended after run 6, and its script stopped between two runs. Runs 7 to 10
   came later, with the same digest. No run was stopped, and none is omitted.
@@ -241,3 +241,44 @@ These ten lines are in `runs-new-base.csv`, and the ten runs of the section befo
   the folder of each run.
 
 Only the proof test and texts changed after these runs. The times are not a new measurement for K32-AC6.
+
+## After the rebase on `e917101`, and ten runs on the final code
+
+`main` moved to `e917101` (K33, #63). It has 836 tests and the branch has 854, and no name of `main` is
+missing. Two names of `6487d66` are not on `main`: #62 changed `K29-AC2 the domain has only four actions that read`, and
+#63 changed `K29-AC15 a read asks nothing from GitHub, Linear, or Git`. The 18 new tests are the 15 of this ticket and the 3 of `test_proof_test.exs`. The conflicts were in
+`CHANGELOG.md`, `README.md`, `docs/specs/README.md`, and `api_command_test.exs`. The branch keeps both sides of the texts.
+
+**One helper for one wait.** #63 corrected the race of K31-AC1 too, with `settled` in `test/support/api_fixture.ex`. It
+waits for the same state as `wait_for_session` of this ticket, and `mcp_test.exs` and `tools_test.exs` also use it. So
+`wait_for_session` is gone, and `api_act_test.exs`, `api_command_test.exs`, and `agent_fixture.ex` are the ones of `main`.
+No assertion changed.
+
+**The parts.** One run of the three parts with `--slowest-modules 100` measured all files: 854 tests, 0 failures, at a load of 5
+to 9. `scripts/test_times.txt` now has these times, also the ones of the new files. The estimate of the parts is 272, 271,
+and 271 s.
+
+Then ten complete `mise run verify` ran one after the other with `nice`, all with the digest
+`5d91397d4f95c46b52e2d52cf317c0e8b75726635c4d554cb09fae92421fb822`. Each one had 854 tests, 0
+failures, none skipped, and status 0:
+
+| Run | Time | Load | Other full run seen |
+|---|---|---|---|
+| 1 | 309 s | 10.8 to 13.0 | no |
+| 2 | 251 s | 12.4 to 11.8 | no |
+| 3 | 251 s | 11.0 to 14.2 | no |
+| 4 | 252 s | 13.8 to 9.8 | no |
+| 5 | 251 s | 9.4 to 9.3 | no |
+| 6 | 251 s | 8.7 to 6.6 | no |
+| 7 | 251 s | 7.3 to 9.3 | no |
+| 8 | 246 s | 8.8 to 6.5 | no |
+| 9 | 251 s | 6.0 to 10.2 | no |
+| 10 | 262 s | 9.9 to 7.3 | no |
+
+No other full test run was seen at the same time. These ten lines are in `runs-new-base.csv`. The script again
+wrote 0 tests in each line because of the color codes, so the numbers of the tests come from the saved logs of these runs. Only
+the proof test and texts changed after these runs. The times are not a new measurement for K32-AC6, and
+the old code was not measured on `e917101`.
+
+During these runs, `main` moved to `7283c73` (0.25.0). It changes only `mix.exs`, with the number of the version, and
+`CHANGELOG.md`. The branch is on this commit now, and its digest is the same as in the ten runs.

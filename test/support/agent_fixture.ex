@@ -295,18 +295,6 @@ defmodule Koba.AgentFixture do
     end
   end
 
-  @doc """
-  Waits until the last attempt of a run with steps is a session of Claude in its tab. The program of a
-  first step has a tab before that, and then Koba goes on to the next step.
-  """
-  def wait_for_session(id) do
-    wait_for(id, fn run ->
-      last = List.last(Koba.Work.Attempts.list(run))
-      # The tab of the run comes last.
-      last != nil and last.kind == "claude" and last.block != nil and run.block == last.block
-    end)
-  end
-
   @doc "Lets Koba look at the agents again and again, because it asks Rex only in some looks."
   def look_for(id, condition, left \\ 100) do
     run = Koba.Work.get(id)

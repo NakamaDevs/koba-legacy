@@ -242,3 +242,10 @@ Step 11 then added `scripts/test_run.pl` and four tests. Ten complete runs with 
 with 830 tests and 0 failures. The next review found that the script could hide a database that stays. The correction
 added one test, so ten new runs were necessary. They took 266 to 316 s, at a load of 4 to 26. Each one had 831 tests
 and 0 failures. Another full test run worked during a part of 4 of them.
+
+**`main` moved again,** to `e917101` (#63), which adds 23 tests. The branch now has 854 tests, and `main` has 836. The two
+tickets had corrected the same race, so the branch keeps only `settled` of #63. `scripts/test_times.txt` has the times of all
+slow files again. `lib` and tests changed, so ten new runs were necessary. They took 246 to 309 s, at a load of 6 to 14.
+Each one had 854 tests and 0 failures. No other full test run was seen at the same time. These are the runs that the proof test reads. The old
+code was not measured on `e917101`, so the 38 % stays only for `6487d66`.
+During the runs, `main` moved to `7283c73`, which changes only the number of the version and `CHANGELOG.md`.

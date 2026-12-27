@@ -52,7 +52,7 @@ defmodule Koba.ApiActTest do
       {:ok, ticket} = Board.ticket("example/repo", 1)
       {:ok, button} = Work.start_steps(ticket, form)
       assert {:ok, %{started: true} = answer} = Act.start("example/repo", "2", fields)
-      [button, api] = for id <- [button.id, answer.run.id], do: wait_for_session(id)
+      [button, api] = for id <- [button.id, answer.run.id], do: settled(id)
       assert same(button) == same(api)
       assert Path.dirname(button.branch) == Path.dirname(api.branch)
 
@@ -65,8 +65,7 @@ defmodule Koba.ApiActTest do
   test "K31-AC2 K31-AC10 a second start gives the active run, and a stop ends it", %{root: root} do
     quiet!(root)
     {:ok, %{started: true, run: run}} = Act.start("example/repo", "1", %{})
-    # Koba goes on to step 2, and it writes the state again.
-    wait_for_session(run.id)
+    settled(run.id)
 
     more = %{"step" => 9, "message" => "Another one"}
     # The letters of the name do not count, as on the page.

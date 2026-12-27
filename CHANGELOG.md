@@ -2,15 +2,6 @@
 
 ## [Unreleased]
 
-## [0.25.0] - 2026-12-27
-
-### Added
-
-- An AI application on this computer can use Koba through MCP. It reads the status, the tickets, and the open
-  questions, and it can start a ticket with the rules of `koba start`. It cannot answer a question, permit an action,
-  or stop a run. An agent of Koba cannot use the tool that starts a ticket. `README.md` says how to add Koba to
-  Claude Code without the key in a settings file.
-
 ### Changed
 
 - Koba sees the end of each program at once. Before, it looked only each 0.1 s, so a short Git command took
@@ -24,6 +15,15 @@
 
 - A test run that fails or that somebody stops leaves no process and no test database. If a database stays, the run
   ends with an error and names it.
+
+## [0.25.0] - 2026-12-27
+
+### Added
+
+- An AI application on this computer can use Koba through MCP. It reads the status, the tickets, and the open
+  questions, and it can start a ticket with the rules of `koba start`. It cannot answer a question, permit an action,
+  or stop a run. An agent of Koba cannot use the tool that starts a ticket. `README.md` says how to add Koba to
+  Claude Code without the key in a settings file.
 
 ## [0.24.0] - 2026-12-27
 
