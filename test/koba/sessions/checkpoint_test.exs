@@ -7,7 +7,7 @@ defmodule Koba.Sessions.CheckpointTest do
 
   alias Koba.Sessions.{Checkpoint, Git}
 
-  @moduletag :tmp_dir
+  setup {Koba.FolderFixture, :folder}
 
   defp app!(root, remote \\ "git@github.com:Example/app.git"),
     do: repository!(Path.join(root, "app"), remote)

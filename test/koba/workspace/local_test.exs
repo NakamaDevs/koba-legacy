@@ -5,7 +5,7 @@ defmodule Koba.Workspace.LocalTest do
 
   alias Koba.Workspace.Local
 
-  @moduletag :tmp_dir
+  setup {Koba.FolderFixture, :folder}
 
   defp named(app, teams \\ []), do: Local.named(app, Local.stages(app), teams)
 

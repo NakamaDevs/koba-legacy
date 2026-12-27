@@ -3,6 +3,8 @@ defmodule Koba.WorkspaceTest do
 
   alias Koba.Workspace
 
+  setup {Koba.FolderFixture, :folder}
+
   @today Date.utc_today()
 
   defp local(path, parent, repository, commits) do
@@ -96,7 +98,6 @@ defmodule Koba.WorkspaceTest do
     {"repository": "Friend/remote"}]}
   """
 
-  @tag :tmp_dir
   test "K7 the file selects the trackers, and K7-AC4 an error keeps the last file", %{
     tmp_dir: root
   } do
@@ -145,7 +146,6 @@ defmodule Koba.WorkspaceTest do
            ]
   end
 
-  @tag :tmp_dir
   test "K8-AC2 a branch with a Linear number makes its repository a source", %{tmp_dir: root} do
     path = Path.join(root, "koba.json")
     File.write!(path, @file_text)

@@ -3,7 +3,7 @@ defmodule Koba.ConfigTest do
 
   alias Koba.Config
 
-  @moduletag :tmp_dir
+  setup {Koba.FolderFixture, :folder}
 
   defp write(root, text) do
     path = Path.join(root, "koba.json")

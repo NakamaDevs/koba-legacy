@@ -7,6 +7,8 @@ defmodule KobaWeb.ManyRepositoriesTest do
   alias Koba.Observer
   alias Koba.Tickets.{Issue, Rules, Store}
 
+  setup {Koba.FolderFixture, :folder}
+
   setup do
     start_supervised!(Koba.Jido)
 
@@ -120,7 +122,6 @@ defmodule KobaWeb.ManyRepositoriesTest do
     assert has_element?(view, "#pull-requests", "No open pull request")
   end
 
-  @tag :tmp_dir
   test "K11-AC1 the page shows how far the merged work is", %{conn: conn, tmp_dir: root} do
     path = Path.join(root, "koba.json")
 
@@ -172,7 +173,6 @@ defmodule KobaWeb.ManyRepositoriesTest do
      "related": [{"repository": "example/two", "why": "It calls the API"}]}]}
   """
 
-  @tag :tmp_dir
   test "K7-AC4 K7-AC5 K7-AC6 K27-AC1 the map, an error in the file, and a missing key",
        %{conn: conn, tmp_dir: root} do
     path = Path.join(root, "koba.json")

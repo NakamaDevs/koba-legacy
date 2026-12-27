@@ -9,7 +9,7 @@ defmodule Koba.SessionsTest do
   alias Koba.{Sessions, Tasks}
   alias Koba.Sessions.{Commit, Repository, SavedCheckpoint, Session}
 
-  @moduletag :tmp_dir
+  setup {Koba.FolderFixture, :folder}
 
   setup %{tmp_dir: root} do
     app = repository!(Path.join(root, "app"), "git@github.com:Example/app.git")
@@ -289,15 +289,7 @@ defmodule Koba.SessionsTest do
       moved = Path.join(away, Path.basename(file))
       File.rename!(file, moved)
       File.rm(String.replace_suffix(file, ".pack", ".idx"))
-
-      {_, 0} =
-        System.cmd("sh", [
-          "-c",
-          ~s(git -C "$1" unpack-objects -q < "$2"),
-          "sh",
-          context.app,
-          moved
-        ])
+      git_input!(context.app, ~w(unpack-objects -q), moved)
     end
 
     <<folder::binary-size(2), name::binary>> = object

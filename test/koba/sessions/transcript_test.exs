@@ -166,7 +166,7 @@ defmodule Koba.Sessions.TranscriptTest do
   end
 
   describe "the files" do
-    @describetag :tmp_dir
+    setup {Koba.FolderFixture, :folder}
 
     test "K26-AC6 three parts lose no line and join no line", %{tmp_dir: root} do
       [one, two, three] = Enum.map(["One", "Two", "Three"], &line(human(&1, 1)))

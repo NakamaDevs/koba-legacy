@@ -5,6 +5,8 @@ defmodule Koba.SetupTest do
 
   alias Koba.{Config, Setup}
 
+  setup {Koba.FolderFixture, :folder}
+
   defp local(name, more \\ %{}) do
     Map.merge(
       %{
@@ -108,7 +110,6 @@ defmodule Koba.SetupTest do
     assert Setup.merge(result.config, found).config == result.config
   end
 
-  @tag :tmp_dir
   test "finds relations in the package files", %{tmp_dir: root} do
     app = repository!(Path.join(root, "app"), "git@github.com:Example/app.git")
 

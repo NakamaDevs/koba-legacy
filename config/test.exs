@@ -15,7 +15,9 @@ config :koba, Koba.Repo,
     System.get_env("KOBA_TEST_DATABASE") ||
       "koba_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
-  pool_size: System.schedulers_online() * 2,
+  # A complete `mise run verify` has two pools, and Koba uses the same server with its 100
+  # connections. The size does not grow with the cores, so a few runs do not stop Koba.
+  pool_size: 8,
   # The processes of one test share a connection. On a busy computer, one of them can wait for it
   # longer than the 50 ms of the default, and this is not an error.
   queue_target: 5_000,

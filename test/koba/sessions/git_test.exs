@@ -6,7 +6,7 @@ defmodule Koba.Sessions.GitTest do
 
   alias Koba.Sessions.Git
 
-  @moduletag :tmp_dir
+  setup {Koba.FolderFixture, :folder}
 
   defp app!(root), do: repository!(Path.join(root, "app"), "git@github.com:Example/app.git")
 

@@ -4,7 +4,7 @@ defmodule Koba.Cleanup.DiskTest do
 
   alias Koba.Cleanup.Disk
 
-  @moduletag :tmp_dir
+  setup {Koba.FolderFixture, :folder}
 
   test "K5-AC1 to K5-AC4 reads each worktree and branch", %{tmp_dir: root} do
     app = repository!(Path.join(root, "app"), "git@github.com:Example/app.git")

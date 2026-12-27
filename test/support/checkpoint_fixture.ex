@@ -32,14 +32,7 @@ defmodule Koba.CheckpointFixture do
     File.write!(file, for({id, options} <- checkpoints, do: commit(id, options)))
 
     try do
-      {_, 0} =
-        System.cmd("sh", [
-          "-c",
-          ~s(git -C "$1" fast-import --quiet < "$2"),
-          "sh",
-          directory,
-          file
-        ])
+      git_input!(directory, ~w(fast-import --quiet), file)
     after
       File.rm!(file)
     end

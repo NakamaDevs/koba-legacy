@@ -9,7 +9,7 @@ defmodule KobaWeb.SessionsLiveTest do
 
   alias Koba.Sessions
 
-  @moduletag :tmp_dir
+  setup {Koba.FolderFixture, :folder}
 
   setup %{conn: conn, tmp_dir: root} do
     app = repository!(Path.join(root, "app"), "git@github.com:Example/app.git")

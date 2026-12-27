@@ -6,7 +6,7 @@ defmodule KobaWeb.TranscriptControllerTest do
   import Koba.SessionFixture
   import Koba.TranscriptFixture, only: [human: 2, text: 1]
 
-  @moduletag :tmp_dir
+  setup {Koba.FolderFixture, :folder}
 
   setup %{conn: conn, tmp_dir: root}, do: %{conn: %{conn | host: "localhost"}, app: app!(root)}
 

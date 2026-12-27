@@ -9,8 +9,9 @@ defmodule Koba.Sessions.ReaderTest do
 
   alias Koba.Sessions.{Filters, Reader, Readers}
 
-  @moduletag :tmp_dir
   @all Filters.all()
+
+  setup {Koba.FolderFixture, :folder}
 
   setup %{tmp_dir: root} do
     app = app!(root)

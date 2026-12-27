@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A Git command of a test cannot change the real repository. Git now looks only in the folder that the test
+  names, and the tests do not start when their temporary folder is in a Git repository.
+- Two test runs in one checkout do not disturb each other. Each run has its own temporary folder outside the
+  checkout.
+- A test run uses at most 8 connections of PostgreSQL for each half, on each computer. Three complete runs at
+  the same time leave free connections for Koba.
+
 ## [0.23.0] - 2026-12-26
 
 ### Added

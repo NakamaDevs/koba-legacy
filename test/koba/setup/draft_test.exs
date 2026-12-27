@@ -6,7 +6,7 @@ defmodule Koba.Setup.DraftTest do
   alias Koba.Config
   alias Koba.Setup.{Draft, Proposal}
 
-  @moduletag :tmp_dir
+  setup {Koba.FolderFixture, :folder}
 
   setup %{tmp_dir: root} do
     clone = repository!(Path.join(root, "workspace/app"), "git@github.com:Example/app.git")

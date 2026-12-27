@@ -9,7 +9,7 @@ defmodule KobaWeb.SessionLiveTest do
 
   alias Koba.Sessions
 
-  @moduletag :tmp_dir
+  setup {Koba.FolderFixture, :folder}
 
   setup %{conn: conn, tmp_dir: root} do
     app = app!(root)

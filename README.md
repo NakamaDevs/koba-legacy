@@ -230,6 +230,7 @@ mise run git-hooks:install   # run it before each push
 - [K27: show the missing warning icons](docs/specs/k27-icon-names.md)
 - [K28: ask at once when only the owner can permit a change](docs/specs/k28-ask-at-once.md)
 - [K29: use Koba from an API, a command, and MCP](docs/specs/k29-use-koba-from-outside.md)
+- [K30: keep the Git commands of the tests out of the real repository](docs/specs/k30-tests-outside-the-repository.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)
 - `lib/koba/tickets/rules.ex` holds the state rules. They do not use Jido.

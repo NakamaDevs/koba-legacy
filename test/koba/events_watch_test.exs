@@ -4,6 +4,8 @@ defmodule Koba.EventsWatchTest do
 
   alias Koba.Work.{Events, Outcome}
 
+  setup {Koba.FolderFixture, :folder}
+
   defp event(name, more \\ %{}),
     do: Map.merge(%{"event" => name, "at" => 1000, "text" => ""}, more)
 
@@ -125,7 +127,6 @@ defmodule Koba.EventsWatchTest do
     assert Events.waits_since([]) == nil
   end
 
-  @tag :tmp_dir
   test "K23-AC40 the time in the text of Claude Code", %{tmp_dir: folder} do
     File.cp!("priv/work/event.pl", Path.join(folder, "event.pl"))
     now = System.os_time(:second)

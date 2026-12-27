@@ -6,7 +6,7 @@ defmodule Mix.Tasks.Koba.SetupTest do
   alias Koba.Setup.Draft
   alias Mix.Tasks.Koba.Setup
 
-  @moduletag :tmp_dir
+  setup {Koba.FolderFixture, :folder}
 
   setup %{tmp_dir: root} do
     shell = Mix.shell()
