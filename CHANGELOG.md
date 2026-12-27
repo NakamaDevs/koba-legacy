@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-26
+
 ### Added
 
 - `koba status` shows the open questions, the tickets that wait for you, and the agents that work. `koba show`
