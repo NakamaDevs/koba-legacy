@@ -4,7 +4,7 @@ defmodule Koba.ComputersTest do
   use Koba.DataCase, async: false
 
   alias Koba.Computers
-  alias Koba.Computers.{Code, Computer, State}
+  alias Koba.Computers.{Code, Computer, Message, State}
 
   @now ~U[2026-12-27 14:00:00.000000Z]
   @state %{version: "0.26.0", rex: "works", clones: []}
@@ -119,5 +119,24 @@ defmodule Koba.ComputersTest do
     assert Computers.get(one).last_seen_at == later
     assert Computers.get(two).state.clones == []
     assert Computers.get("not-an-id") == nil
+  end
+
+  test "K34-AC14 single clones cannot make a state larger than one message" do
+    {id, _key} = added!("one")
+    clones = for number <- 1..2_000, do: %{"folder" => "work/#{number}", "changes" => 0}
+    :ok = Computers.save_state(id, %{@state | clones: clones}, @now)
+    before = Computers.get(id)
+    later = DateTime.add(@now, 60)
+
+    # One more clone, and a known one that is too long together with the others.
+    long = String.duplicate("a", Message.longest_from_computer() - 50_000)
+
+    for clone <- [%{"folder" => "work/new"}, %{"folder" => "work/1", "branch" => long}] do
+      assert Computers.save_folder(id, clone, later) == :refused
+      assert Computers.get(id) == before
+    end
+
+    assert Computers.save_folder(id, %{"folder" => "work/1", "changes" => 3}, later) == :ok
+    assert length(Computers.get(id).state.clones) == 2_000
   end
 end

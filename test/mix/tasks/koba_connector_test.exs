@@ -7,7 +7,7 @@ defmodule Mix.Tasks.Koba.ConnectorTest do
 
   import Koba.ConnectorFixture
 
-  alias Koba.Computers
+  alias Koba.{Computers, Connector}
   alias Koba.Computers.Connections
 
   setup {Koba.FolderFixture, :folder}
@@ -91,6 +91,20 @@ defmodule Mix.Tasks.Koba.ConnectorTest do
     assert {text, 1} = output(work)
     assert text =~ "The server does not know this computer"
     refute text =~ key
+  end
+
+  test "K34-AC2 Ctrl+C at the question adds nothing, and the code still works", context do
+    one = computer!(context.tmp_dir, "one", koba!())
+    {:ok, code} = Computers.new_code("one", DateTime.utc_now())
+
+    {add, _pid} = command!(one, ["--add"])
+    Port.command(add, code.text <> <<3>>)
+    assert {text, 1} = output(add)
+    assert text =~ "No computer is added"
+    refute text =~ code.text
+    assert Computers.list() == []
+    assert File.ls!(Path.join(one.home, ".koba")) == ["connector.json"]
+    assert Connector.add(code.text, options(one)) == :ok
   end
 
   test "K34-AC10 a code is not an option, and the error does not repeat it" do

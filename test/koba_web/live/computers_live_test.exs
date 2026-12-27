@@ -31,7 +31,7 @@ defmodule KobaWeb.ComputersLiveTest do
         "repository" => "example/app",
         "branch" => "main",
         "changes" => 0,
-        "last_commit_at" => nil,
+        "last_commit_at" => "none",
         "worktrees" => [],
         "worktrees_outside" => 0
       },
@@ -131,14 +131,26 @@ defmodule KobaWeb.ComputersLiveTest do
   end
 
   test "the page does not say no changes when nobody knows it", %{conn: conn} do
-    broken = clone(%{"folder" => "work/broken", "branch" => nil, "changes" => nil})
-    id = saved!("one", [clone(%{}), %{broken | "worktrees_outside" => nil}])
+    broken =
+      clone(%{
+        "folder" => "work/broken",
+        "branch" => nil,
+        "changes" => nil,
+        "last_commit_at" => nil,
+        "worktrees_outside" => nil
+      })
+
+    log = clone(%{"folder" => "work/log", "last_commit_at" => nil})
+    id = saved!("one", [clone(%{}), broken, log])
     {:ok, view, _html} = live(conn, ~p"/computers")
-    assert has_element?(view, "#computer-#{id}", "Not all is known about 1 clone")
+    assert has_element?(view, "#computer-#{id}", "Not all is known about 2 clones")
 
     {:ok, page, _html} = live(conn, ~p"/computers/#{id}")
     assert has_element?(page, "[data-clone='work/app']", "no changes")
+    assert has_element?(page, "[data-clone='work/app']", "commit: none")
     refute has_element?(page, "[data-clone='work/app']", "not known")
+    assert has_element?(page, "[data-clone='work/log']", "no changes")
+    assert has_element?(page, "[data-clone='work/log']", "commit: not known")
 
     for text <- ["branch not known", "changes not known", "commit: not known", "Worktrees not"],
         do: assert(has_element?(page, "[data-clone='work/broken']", text))

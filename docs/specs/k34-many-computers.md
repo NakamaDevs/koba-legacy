@@ -54,7 +54,8 @@ from another address is not possible in this release. Part 1 is the base for the
 8. **A code works one time, for 10 minutes.** It has 80 random bits. A new code ends the code before it. Two connectors
    that use the same code at the same time cannot both get in.
 9. **The connector asks for the code on its standard input,** so the code is not in a command, in the history of the
-   shell, or in the list of processes.
+   shell, or in the list of processes. Ctrl+C at this question sends nothing to the server.
+   In a terminal, Erlang shows its menu first, and a second Ctrl+C ends the command.
 10. **The connector makes its own key** of 32 random bytes, and sends only the SHA-256 hash of it with the code. A
     connection with a code can only add a computer. The key replaces an earlier key only when the server accepts it.
     When the answer is lost, the connector tries the new key before it reports an error.
@@ -101,7 +102,8 @@ from another address is not possible in this release. Part 1 is the base for the
     the message.
 20. **The server does not trust a computer.** It checks each field of a message, and refuses one with an unknown field
     or with more than 1,000,000 bytes. The last good state stays. A computer can change only its own state, and the
-    page shows each value as plain text.
+    page shows each value as plain text. A state has at most 2,000 clones. Single clones (`folder`) cannot make it larger
+    than one message `state` can be: the server refuses the clone.
 21. **The computer sends its state** when it connects, every 5 minutes, and when the owner presses "Read again". That
     button is there for the computer (`read`) and for each clone (`read_folder`). The computer does one read at a time:
     a request during a read gets the result of the next one. One command of Git has 30 seconds, one clone has 2
@@ -129,7 +131,8 @@ from another address is not possible in this release. Part 1 is the base for the
     a name that its own search found in the folders of the file. It refuses an absolute path, `..`, and a link that
     goes out of the folder, before it starts a program there.
 25. **A worktree outside the folders of the file stays private.** The connector does not read it, and sends only the
-    number of such worktrees.
+    number of such worktrees. A clone or a worktree in a folder can also name a work folder outside, with
+    `core.worktree`. The connector does not look for changes there, and `changes` is null.
 
 **The data**
 
@@ -142,6 +145,7 @@ from another address is not possible in this release. Part 1 is the base for the
     | Each worktree | `folder` (relative to the folder of the file), `branch`, `changes` (a number or null), and `last_commit_at` |
 
     Null in a number says that Git gave no good answer. The page then says "not known", and never "no changes".
+    `last_commit_at` is a time, `"none"` when Git says that there is no commit, or null when Git gave no good answer.
 
     Code, names of changed files, commit messages, transcripts, keys, logins, absolute paths, and the address of a
     remote stay on the computer. An address of a remote can have a token.
@@ -149,8 +153,9 @@ from another address is not possible in this release. Part 1 is the base for the
     other computers.
 28. **The connector only reads.** Its reads of Git do not fetch and do not write the index. The settings of a clone can
     name programs, and Git starts none of them for a read: no filter (Git LFS uses one), no file watcher, and no program
-    for signatures. The present read of the state of Rex does not start a server. The server cannot start, stop, or change
-    something on a computer.
+    for signatures. When a filter has a name that Koba cannot give to Git again, because it is not UTF-8, `changes` is
+    null and Git does not look for changes. The present read of the state of Rex does not start a server. The server
+    cannot start, stop, or change something on a computer.
 
 **The pages**
 
@@ -194,6 +199,7 @@ These decisions of the ticket stay for part 2. This spec gets their details befo
   number is then too high. `git status` in this clone corrects it.
 - The number of changes of a clone does not count changes inside a submodule. The submodule is a clone of its own in the
   state, except in a folder that the search does not open, such as `vendor`.
+- With a Git before 2.43, a clone without a commit has "Last commit: not known" in place of "none".
 - The connector skips a folder whose `.git` file it cannot read. Only its terminal says so.
 
 ## Criteria of part 1

@@ -57,13 +57,69 @@ defmodule Koba.Connector.StateTest do
     File.mkdir_p!(empty)
     git!(empty, ["init", "-q"])
 
-    assert {:ok, %{"last_commit_at" => nil, "repository" => nil, "branch" => "main"}} =
+    assert {:ok, %{"last_commit_at" => "none", "repository" => nil, "branch" => "main"} = clone} =
              folder(context, "work/empty")
+
+    assert {:ok, _} = Message.from_computer("folder", %{"id" => "a", "clone" => clone})
 
     settings = %{folders: [%{name: "one", path: context.app, skip: []}]}
     assert [%{"folder" => "one"}] = State.all(settings, "false")["clones"]
     missing = %{folders: [%{name: "one", path: context.app <> "-missing", skip: []}]}
     assert State.all(missing, "false")["clones"] == []
+  end
+
+  test "no commit is not the same as no answer of Git", context do
+    git!(context.app, ["worktree", "add", "-q", "--orphan", "-b", "new", ".worktrees/new"])
+    branches = Path.join(context.app, ".git/refs/heads")
+
+    # A branch without a commit does not hide the commits of the others.
+    git!(context.app, ["branch", "other"])
+    git!(context.app, ["symbolic-ref", "HEAD", "refs/heads/empty"])
+
+    assert {:ok, %{"last_commit_at" => "20" <> _, "worktrees" => [%{"last_commit_at" => "none"}]}} =
+             folder(context, "work/app")
+
+    # The clone has commits, and `git log` has an error because of a broken branch.
+    git!(context.app, ["symbolic-ref", "HEAD", "refs/heads/main"])
+    File.write!(Path.join(branches, "other"), "broken")
+
+    assert {:ok, %{"last_commit_at" => nil, "changes" => changes}} = folder(context, "work/app")
+    assert is_integer(changes)
+
+    # The same with the branch of the clone, and with a branch that nobody can read.
+    File.rm!(Path.join(branches, "other"))
+    main = File.read!(Path.join(branches, "main"))
+    File.write!(Path.join(branches, "main"), "broken")
+    assert {:ok, %{"last_commit_at" => nil}} = folder(context, "work/app")
+    File.write!(Path.join(branches, "main"), main)
+    File.chmod!(Path.join(branches, "main"), 0)
+    assert {:ok, %{"last_commit_at" => nil}} = folder(context, "work/app")
+  end
+
+  test "K34-AC7 the work folder of a clone or a worktree can be outside the folders", context do
+    outside = Path.join(context.tmp_dir, "outside")
+    File.mkdir!(outside)
+    for name <- ~w(a b c), do: File.write!(Path.join(outside, name), "private")
+    git!(context.app, ["worktree", "add", "-q", "-b", "x", ".worktrees/x"])
+    git!(context.app, ["config", "extensions.worktreeConfig", "true"])
+    worktree = Path.join(context.app, ".worktrees/x")
+
+    set = fn folder, path -> git!(folder, ["config", "--worktree", "core.worktree", path]) end
+    # A link in the folder does not make it a folder of the list.
+    File.ln_s!(outside, Path.join(context.folder, "link"))
+
+    for path <- [outside, "../../../outside", Path.join(context.folder, "link")] do
+      set.(context.app, path)
+      assert {:ok, %{"changes" => nil} = clone} = folder(context, "work/app")
+      assert [%{"changes" => 0}] = clone["worktrees"]
+      assert clone["last_commit_at"]
+    end
+
+    set.(context.app, context.app)
+    set.(worktree, outside)
+
+    assert {:ok, %{"changes" => 1, "worktrees" => [%{"changes" => nil}]}} =
+             folder(context, "work/app")
   end
 
   test "K34-AC7 a name that is not on the list starts no program", context do
@@ -178,7 +234,7 @@ defmodule Koba.Connector.StateTest do
   test "K34-AC12 no filter of a clone starts, also not in a submodule", context do
     program = program!(context)
     # A name of a filter can have each character.
-    names = ["one", "two.x=y", "Three"]
+    names = ["one", "two.x=y", "Three", ""]
 
     text = Enum.map_join(names, "", &"#{&1}.txt filter=#{&1}\n")
     File.write!(Path.join(context.app, ".gitattributes"), text)
@@ -207,6 +263,22 @@ defmodule Koba.Connector.StateTest do
 
     # Without the protection, Git starts it, and has an error because it is no real filter.
     catch_error(git!(context.app, ["status", "--porcelain"]))
+    assert started?(context)
+  end
+
+  test "K34-AC12 a filter with a name that is not UTF-8 does not start", context do
+    program = program!(context)
+    File.write!(Path.join(context.app, ".gitattributes"), "file.txt filter=a" <> <<255>> <> "\n")
+    config = Path.join(context.app, ".git/config")
+    text = "[filter \"a" <> <<255>> <> "\"]\n\tclean = #{program}\n"
+    File.write!(config, text, [:append])
+    File.touch!(Path.join(context.app, "file.txt"), 1_700_000_000)
+
+    # Koba cannot give this name to Git again, so it does not look for changes.
+    assert {:ok, %{"changes" => nil, "branch" => "main"}} = folder(context, "work/app")
+    refute started?(context)
+
+    git!(context.app, ["status", "--porcelain"])
     assert started?(context)
   end
 

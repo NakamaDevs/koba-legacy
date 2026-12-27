@@ -91,6 +91,17 @@ defmodule KobaWeb.ComputerChannelTest do
     assert Computers.get(other).state == nil
     assert length(Computers.list()) == 2
 
+    clones = for number <- 1..2_000, do: %{@clone | "folder" => "work/#{number}"}
+    assert_reply push(socket, "state", %{@state | "clones" => clones}), :ok, _, 5_000
+
+    assert_reply push(socket, "folder", %{"id" => "a", "clone" => @clone}),
+                 :error,
+                 %{reason: "wrong_message"},
+                 5_000
+
+    assert length(Computers.get(id).state.clones) == 2_000
+    assert_reply push(socket, "state", @state), :ok
+
     clone = %{@clone | "changes" => 4}
     assert_reply push(socket, "folder", %{"id" => "a", "clone" => clone}), :ok
     assert [%{"changes" => 4}] = Computers.get(id).state.clones

@@ -76,7 +76,7 @@ defmodule KobaWeb.ComputerLive do
     end
   end
 
-  # Without the number of changes, Git gave no good answer. Then nothing that is missing is "none".
+  # Nil says that Git gave no good answer, and never "no changes" or "none".
   defp changes(nil), do: "changes not known"
   defp changes(0), do: "no changes"
   defp changes(number), do: plural(number, "changed file")
@@ -84,8 +84,8 @@ defmodule KobaWeb.ComputerLive do
   defp branch(%{"branch" => nil, "changes" => nil}), do: "branch not known"
   defp branch(item), do: item["branch"] || "no branch"
 
-  defp last_commit(%{"last_commit_at" => nil, "changes" => nil}), do: "not known"
-  defp last_commit(%{"last_commit_at" => nil}), do: "none"
+  defp last_commit(%{"last_commit_at" => nil}), do: "not known"
+  defp last_commit(%{"last_commit_at" => "none"}), do: "none"
 
   # The time has the zone of the other computer.
   defp last_commit(%{"last_commit_at" => text}) do

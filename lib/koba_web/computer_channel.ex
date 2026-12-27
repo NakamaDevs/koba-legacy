@@ -54,6 +54,8 @@ defmodule KobaWeb.ComputerChannel do
 
   defp saved(:ok, socket), do: {:reply, :ok, socket}
 
+  defp saved(:refused, socket), do: refuse("wrong_message", socket)
+
   defp saved(:gone, socket) do
     disconnect(socket)
     {:stop, {:shutdown, :gone}, socket}

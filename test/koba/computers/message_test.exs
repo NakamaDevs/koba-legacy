@@ -75,6 +75,9 @@ defmodule Koba.Computers.MessageTest do
               {:ok, {:refused, nil, reason}}
           )
 
+    clone = %{@clone | "last_commit_at" => "none"}
+    assert {:ok, _} = Message.from_computer("folder", %{"id" => "a", "clone" => clone})
+
     # A number can be not known.
     clone = %{@clone | "changes" => nil, "worktrees_outside" => nil}
     assert {:ok, _} = Message.from_computer("folder", %{"id" => "a", "clone" => clone})

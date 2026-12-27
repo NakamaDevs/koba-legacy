@@ -62,7 +62,10 @@ defmodule KobaWeb.ComputersLive do
   defp unknown(state) do
     Enum.count(state.clones, fn clone ->
       clone["worktrees_outside"] == nil or
-        Enum.any?([clone | clone["worktrees"]], &(&1["changes"] == nil))
+        Enum.any?(
+          [clone | clone["worktrees"]],
+          &(&1["changes"] == nil or &1["last_commit_at"] == nil)
+        )
     end)
   end
 

@@ -29,12 +29,17 @@ defmodule Koba.Connector.Git do
          do: Local.repository(text)
   end
 
-  @doc "The number of changed files, or nil."
-  def changes(directory, limit) do
+  @doc """
+  The number of changed files, or nil. `core.worktree` can name another work folder, and Git reads it
+  only when `permitted?` says yes to its real path.
+  """
+  def changes(directory, permitted?, limit) do
     # Git starts a second Git in a submodule, and that one does not get these settings.
     status = ~w(status --porcelain --ignore-submodules=dirty)
 
-    with {:ok, settings} <- without_programs(directory, limit),
+    with {:ok, folder} <- run(directory, ~w(rev-parse --show-toplevel), limit),
+         true <- permitted?.(String.replace_suffix(folder, "\n", "")),
+         {:ok, settings} <- without_programs(directory, limit),
          {:ok, text} <- run(directory, status, limit, settings),
          lines = String.split(text, "\n", trim: true),
          # Another line is a warning, for example about a folder that Git cannot read.
@@ -45,39 +50,75 @@ defmodule Koba.Connector.Git do
     end
   end
 
-  @doc "The time of the last commit, or nil. `revisions` is for example `--branches`."
-  def last_commit_at(directory, revisions, limit) do
+  @doc """
+  The time of the last commit of `HEAD` and of `branches`, which is `["--branches"]` or empty. It is
+  `"none"` only when Git says that there is no commit, and nil without a good answer.
+  """
+  def last_commit_at(directory, branches, limit) do
+    with nil <- log(directory, branches ++ ["HEAD"], limit),
+         true <- no_commit?(directory, limit) do
+      # Without a commit in its branch, `HEAD` is an error for Git, and other branches can have one.
+      if branches == [], do: "none", else: log(directory, branches, limit)
+    else
+      false -> nil
+      time -> time
+    end
+  end
+
+  defp log(directory, revisions, limit) do
     # With `log.showSignature`, Git would start the program for signatures.
     log = ["log", "-1", "--no-show-signature", "--format=%cI" | revisions]
 
-    with {:ok, text} <- run(directory, log, limit) do
-      text
-      |> String.split("\n", trim: true)
-      |> Enum.find(&match?({:ok, _time, _offset}, DateTime.from_iso8601(&1)))
-    end
-  end
+    case run(directory, log, limit) do
+      {:ok, ""} ->
+        "none"
 
-  # An empty program is no program. A clone can give its filters any name.
-  defp without_programs(directory, limit) do
-    case git(directory, ~w(config -z --name-only --get-regexp ^filter\\.), limit) do
-      {text, status} when status in [0, 1] ->
-        names =
-          for key <- String.split(text, "\0", trim: true),
-              [_, name] <- [Regex.run(~r/\Afilter\.(.+)\.[^.]+\z/s, key)],
-              uniq: true,
-              do: name
+      {:ok, text} ->
+        text
+        |> String.split("\n", trim: true)
+        |> Enum.find(&match?({:ok, _time, _offset}, DateTime.from_iso8601(&1)))
 
-        filters =
-          for name <- names,
-              {key, value} <- [{"clean", ""}, {"process", ""}, {"required", "false"}],
-              do: {"filter.#{name}.#{key}", value}
-
-        {:ok, [{"core.fsmonitor", "false"} | filters]}
-
-      _ ->
+      nil ->
         nil
     end
   end
+
+  # If `HEAD` names a branch that does not exist. The status 2 says exactly this. A broken branch, or a
+  # Git before 2.43, gives another one.
+  defp no_commit?(directory, limit) do
+    with {:ok, branch} <- run(directory, ~w(symbolic-ref -q HEAD), limit) do
+      match?({_, 2}, git(directory, ["show-ref", "--exists", String.trim(branch)], limit))
+    else
+      nil -> false
+    end
+  end
+
+  # An empty program is no program. A clone can give its filters any name, also an empty one.
+  defp without_programs(directory, limit) do
+    with {text, status} when status in [0, 1] <-
+           git(directory, ~w(config -z --name-only --get-regexp ^filter\\.), limit),
+         keys = String.split(text, "\0", trim: true),
+         true <- Enum.all?(keys, &repeatable?/1) do
+      names =
+        for key <- keys,
+            [_, name] <- [Regex.run(~r/\Afilter\.(.*)\.[^.]+\z/s, key)],
+            uniq: true,
+            do: name
+
+      filters =
+        for name <- names,
+            {key, value} <- [{"clean", ""}, {"process", ""}, {"required", "false"}],
+            do: {"filter.#{name}.#{key}", value}
+
+      {:ok, [{"core.fsmonitor", "false"} | filters]}
+    else
+      _ -> nil
+    end
+  end
+
+  # `Koba.Command` puts this character in place of bytes that are not UTF-8. The setting with the changed
+  # name would not stop the filter. Another start is a warning of Git before the first name.
+  defp repeatable?(key), do: String.starts_with?(key, "filter.") and not (key =~ "\uFFFD")
 
   defp run(directory, arguments, limit, settings \\ []) do
     case git(directory, arguments, limit, settings) do

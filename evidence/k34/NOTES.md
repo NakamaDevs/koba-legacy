@@ -82,6 +82,30 @@ showed an empty form without the error.
 **Seen, and not changed:** after a wrong name, the key Escape did not close the dialog in Chromium. The button "close"
 did. The dialog is a component of SaladUI.
 
+## The corrections after the second review
+
+The review had six findings. All are corrected. The new tests ran first with the code from before the corrections:
+
+| Finding | Correction | With the old code |
+|---|---|---|
+| A test of K34-AC7 and K34-AC8 failed one time in `mise run verify` | The test waits for the answer to a last message, so the connector got all requests before it | With a delay of 0.3 s in the channel and a second `read`, the old wait failed with the same error (`read_at` changed). The new wait passed |
+| "Last commit: none" when `git log` failed | `last_commit_at` is `"none"` only when Git says so. Null is "not known", also in the list of computers | The test fails |
+| Ctrl+C at the question for the code used the code | The command ends, and nothing goes to the server. The code still works | The test fails: the computer was added |
+| K34-AC12: a filter with an empty name, or with a name that is not UTF-8, started | The empty name gets an empty program. With the other name, `changes` is null | Both tests fail |
+| K34-AC14: single clones made a state without a limit | The server refuses a clone that makes the state larger than one message can be: 2,000 clones and 1,000,000 bytes | Both tests fail |
+| K34-AC7: `core.worktree` outside the folders was read | The connector compares the real work folder of each clone and worktree. Outside, `changes` is null | The test fails |
+
+A server on port 4574 and a real connector, with own home folders and an own database, had four clones: a good one, one
+without a commit, one with a broken branch, and one with `core.worktree` outside the folders. Chromium showed them without
+an error and without a page wider than the screen: [1280 pixels](last-commit-1280.png),
+[375 pixels](last-commit-375.png).
+
+`--add` also ran in a pseudo terminal. There, Erlang gets the first Ctrl+C and shows its own menu, as for each Mix command. A
+second Ctrl+C ended the command. No computer and no key was there, the terminal showed the typed text again, and the same
+code then added the computer.
+
+`mise run verify` passes after these corrections: 927 tests, 0 failures.
+
 ## Limits of this proof
 
 - No computer slept. A network that stops without a close takes the place of it.

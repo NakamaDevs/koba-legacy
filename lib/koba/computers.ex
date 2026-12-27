@@ -133,13 +133,20 @@ defmodule Koba.Computers do
     end)
   end
 
-  @doc "The same for one clone. Without a complete state, there is nothing that it can change."
+  @doc """
+  The same for one clone. Without a complete state, there is nothing that it can change. Gives `:refused`
+  when the state would then be larger than a complete state can be.
+  """
   def save_folder(id, clone, now) do
     locked(id, now, fn ->
       if state = Repo.get(State, id) do
         others = Enum.reject(state.clones, &(&1["folder"] == clone["folder"]))
         clones = Enum.sort_by([read_at(clone, now) | others], & &1["folder"])
-        state |> Ecto.Changeset.change(clones: clones) |> Repo.update!()
+
+        # The computer does not send `read_at`, so it does not count.
+        if clones |> Enum.map(&Map.delete(&1, "read_at")) |> Message.fits?(),
+          do: state |> Ecto.Changeset.change(clones: clones) |> Repo.update!(),
+          else: :refused
       end
     end)
   end
@@ -155,9 +162,10 @@ defmodule Koba.Computers do
     {:ok, result} =
       Repo.transaction(fn ->
         if Repo.one(from c in Computer, where: c.id == ^id, select: c.id, lock: "FOR UPDATE") do
-          function.()
-          seen(id, now)
-          :ok
+          with result when result != :refused <- function.() do
+            seen(id, now)
+            :ok
+          end
         else
           :gone
         end

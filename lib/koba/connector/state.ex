@@ -109,20 +109,26 @@ defmodule Koba.Connector.State do
       "folder" => name,
       "repository" => Git.repository(directory, limit),
       "branch" => text(main.branch),
-      "changes" => Git.changes(directory, limit),
-      "last_commit_at" => Git.last_commit_at(directory, ~w(--branches HEAD), limit),
-      "worktrees" => Enum.map(inside, &worktree(&1, limit)),
+      "changes" => changes(directory, roots, limit),
+      "last_commit_at" => Git.last_commit_at(directory, ["--branches"], limit),
+      "worktrees" => Enum.map(inside, &worktree(&1, roots, limit)),
       "worktrees_outside" => length(outside)
     }
   end
 
-  defp worktree({name, worktree}, limit) do
+  defp worktree({name, worktree}, roots, limit) do
     %{
       "folder" => name,
       "branch" => text(worktree.branch),
-      "changes" => Git.changes(worktree.folder, limit),
+      "changes" => changes(worktree.folder, roots, limit),
       "last_commit_at" => Git.last_commit_at(worktree.folder, [], limit)
     }
+  end
+
+  # The setting `core.worktree` can name a work folder outside all folders. Nobody reads that one.
+  defp changes(directory, roots, limit) do
+    permitted? = fn folder -> Enum.any?(roots, &inside?(real(folder), &1)) end
+    Git.changes(directory, permitted?, limit)
   end
 
   # The name of a worktree, or nil when it is outside all folders.

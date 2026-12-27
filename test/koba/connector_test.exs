@@ -28,10 +28,16 @@ defmodule Koba.ConnectorTest do
   defp clone(id, index \\ 0), do: Enum.at(Computers.get(id).state.clones, index)
   defp client(connector), do: :sys.get_state(connector).client
 
-  # No read works or waits, and the server has the last one.
-  defp quiet?(connector) do
-    state = :sys.get_state(connector)
-    state.reading == nil and state.waiting == %{} and :state not in Map.values(state.sent)
+  # Waits until no read works or waits, and the server has the last one. A request can still be on its
+  # way to the connector. The connector answers this message after it got all requests before it.
+  defp settle(connector, id) do
+    :ok = Connections.ask(id, "mark", %{id: "mark"})
+    assert_receive {:computer_refused, ^id, "unknown_message"}, 5_000
+
+    wait(fn ->
+      state = :sys.get_state(connector)
+      state.reading == nil and state.waiting == %{} and :state not in Map.values(state.sent)
+    end)
   end
 
   defp channel(id), do: Connections |> :sys.get_state() |> Map.fetch!(id) |> elem(0)
@@ -254,8 +260,8 @@ defmodule Koba.ConnectorTest do
 
     settings!(one, context.port)
     :ok = Connections.ask(id, "read", %{id: "a"})
-    wait(fn -> length(Computers.get(id).state.clones) == 1 end)
-    wait(fn -> quiet?(connector) end)
+    settle(connector, id)
+    assert length(Computers.get(id).state.clones) == 1
     read_at = Computers.get(id).state.read_at
 
     assert capture_log(fn ->
@@ -286,7 +292,7 @@ defmodule Koba.ConnectorTest do
         # This one waits, and then works.
         :ok = Connections.ask(id, "read_folder", %{id: "b", folder: "work/one"})
         assert_receive {:computer_refused, ^id, "read_failed"}, 10_000
-        wait(fn -> quiet?(connector) end)
+        settle(connector, id)
 
         :ok = Connections.ask(id, "read", %{id: "c"})
         wait(fn -> :sys.get_state(connector).reading end)

@@ -45,7 +45,7 @@ defmodule Mix.Tasks.Koba.Connector do
   end
 
   defp add do
-    case Connector.add(code()) do
+    case with({:ok, code} <- code(), do: Connector.add(code)) do
       :ok ->
         Mix.shell().info(
           "\nThis computer is added. Start it now: mise exec -- mix koba.connector"
@@ -61,17 +61,20 @@ defmodule Mix.Tasks.Koba.Connector do
   defp code do
     Mix.shell().info("The code of the page Computers (the terminal does not show it):")
     :shell.start_interactive({:noshell, :raw})
-    code = characters("")
+    result = characters("")
     :shell.start_interactive({:noshell, :cooked})
-    code
+    result
   end
 
   defp characters(code) do
     case IO.getn("", 1) do
-      stop when stop in ["\r", "\n", <<3>>, <<4>>] -> code
+      # Ctrl+C, when it comes as a character, for example from a pipe. In a terminal, Erlang gets it first
+      # and shows its own menu, and a second one ends the command.
+      <<3>> -> {:error, "Stopped with Ctrl+C. No computer is added, and nothing was sent."}
+      stop when stop in ["\r", "\n", <<4>>] -> {:ok, code}
       delete when delete in ["\d", "\b"] -> code |> String.slice(0..-2//1) |> characters()
       character when is_binary(character) -> characters(code <> character)
-      _end -> code
+      _end -> {:ok, code}
     end
   end
 

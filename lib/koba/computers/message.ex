@@ -19,6 +19,10 @@ defmodule Koba.Computers.Message do
   @doc "The most bytes of a message from a computer."
   def longest_from_computer, do: 1_000_000
 
+  @doc "If one message can have all these clones, so that single ones cannot add up to more."
+  def fits?(clones),
+    do: length(clones) <= @most and byte_size(Jason.encode!(clones)) <= longest_from_computer()
+
   @doc "Checks a message on the computer. An error has the identifier only when it is a good one."
   def from_server("read", %{"id" => id} = fields) when map_size(fields) == 1,
     do: if(id?(id), do: {:ok, {:read, id}}, else: wrong(nil))
@@ -109,7 +113,8 @@ defmodule Koba.Computers.Message do
   defp known?(number),
     do: number == nil or (is_integer(number) and number in 0..10_000_000)
 
-  defp time?(nil), do: true
+  # Nil says that Git gave no answer, and this text says that there is no commit.
+  defp time?(time) when time in [nil, "none"], do: true
 
   defp time?(text),
     do: text?(text, 40) and match?({:ok, _time, _offset}, DateTime.from_iso8601(text))
