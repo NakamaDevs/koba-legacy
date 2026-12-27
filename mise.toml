@@ -34,24 +34,12 @@ run = "prek install"
 
 # Three parts at the same time. Each part of each run has its own new database. scripts/test_parts.exs
 # gives each test file to one part. Each part needs up to 8 connections, so see K32-AC3 before you add one.
-[tasks."verify:test:1"]
-depends = ["db:start"]
-wait_for = ["verify:static", "verify:assets"]
-run = "sh scripts/test_part.sh 1 3"
-
-[tasks."verify:test:2"]
-depends = ["db:start"]
-wait_for = ["verify:static", "verify:assets"]
-run = "sh scripts/test_part.sh 2 3"
-
-[tasks."verify:test:3"]
-depends = ["db:start"]
-wait_for = ["verify:static", "verify:assets"]
-run = "sh scripts/test_part.sh 3 3"
-
+# One script runs all parts, so a failure or a stop leaves no process and no database.
 [tasks."verify:test"]
 description = "Run all tests with the local PostgreSQL, in new databases"
-depends = ["verify:test:1", "verify:test:2", "verify:test:3"]
+depends = ["db:start"]
+wait_for = ["verify:static", "verify:assets"]
+run = "perl scripts/test_run.pl 3"
 
 [tasks.verify]
 description = "Run every local check"
@@ -88,4 +76,4 @@ run = "mise run verify:assets"
 # migration that changed after it ran does not run again.
 [tasks."checks:test"]
 description = "Run the tests with the local PostgreSQL, in new databases"
-run = "mise run verify:test"
+depends = ["verify:test"]

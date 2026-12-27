@@ -29,4 +29,4 @@
 3 test/koba/sessions/checkpoint_test.exs
 3 test/koba/tasks/checks_test.exs
 2 test/koba/workspace/local_test.exs
-1 test/koba/test_run_test.exs
+6 test/koba/test_run_test.exs

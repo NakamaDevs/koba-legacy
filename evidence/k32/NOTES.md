@@ -9,8 +9,8 @@ and change ran in two scratch clones without a remote. Other work ran on the com
   without a run. The base has 742 tests, the change has 752, and no name is missing. No test is skipped.
 - `runs.csv`: the complete runs that count. `code` is `before` or `after`, `priority` is `plain` or `nice`, and
   `other_run` says if another full test run worked at the same time.
-- `not-counted.csv`: all other runs on `6487d66`, each with its reason.
-- `runs-new-base.csv`: the complete runs after the rebase on `916547e`, with the corrections of step 11.
+- `not-counted.csv`: all other runs, each with its reason. It also has the eleven older runs on `916547e`.
+- `runs-new-base.csv`: the ten complete runs on `916547e` with the final code. See the last section.
 - `test/koba/test_proof_test.exs` reads the two files with names, `runs.csv`, and `runs-new-base.csv`. It compares them
   with K32-AC5, K32-AC6, and K32-AC7. It does not read `not-counted.csv`.
 
@@ -161,5 +161,45 @@ it, the three changed files passed two times each, at a load of 12 to 28. The fa
 the three in part 3, but this is not proved.
 
 The digest is now `8f65cf7c09993c2ee57d00d72408de1d24323ef8e54aefd0ba264aebf8e356e7`. The names and the number of the
-tests are the same as in `runs-new-base.csv`, and only the waits in these three files are different. The ten runs did not
-run again.
+tests are the same as in the eleven runs above, and only the waits in these three files are different. The ten runs did not
+run again at that time. The next section has the new ones.
+
+## A failed or stopped run, and ten runs on the final code
+
+Step 10 found that a failed `checks:test` left processes and databases, and that its error could hide the name of the
+failed test. `scripts/test_run.pl` now runs the parts. Four tests in `test_run_test.exs` are new, so there are 830 tests.
+No name is gone. These trials used the real tests and the real PostgreSQL:
+
+| Trial of `mise run checks:test` | Databases gone after | Processes left |
+|---|---|---|
+| Koba closes the input of `priv/run.pl` after about 45 s | 2 s | 0 |
+| `TERM` to the script | 2 s | 0 |
+| `KILL` to the script | 3 s | 0 |
+
+A fourth trial had one false test that fails. All parts ran to their end, the status was 2, and the last 900 characters had
+the names of both failed tests. The second one was the test of the stylesheet, because that clone had no built assets.
+
+Then ten complete `mise run verify` ran with `nice`, all with the digest
+`3c08940aae2021523f459689e664d9e9e015ebc8169ba3aacd8ee66d9956e284`. Each one had 830 tests, 0 failures, none skipped, and
+status 0:
+
+| Run | Time | Load | Other full run seen |
+|---|---|---|---|
+| 1 | 262 s | 5.2 to 6.8 | no |
+| 2 | 283 s | 6.9 to 16.2 | no |
+| 3 | 283 s | 16.2 to 21.2 | no |
+| 4 | 304 s | 20.0 to 15.9 | no |
+| 5 | 267 s | 16.6 to 9.4 | no |
+| 6 | 261 s | 9.4 to 10.2 | no |
+| 7 | 272 s | 10.3 to 12.2 | yes |
+| 8 | 267 s | 5.2 to 16.2 | no |
+| 9 | 267 s | 15.8 to 7.2 | no |
+| 10 | 261 s | 7.2 to 9.7 | no |
+
+#63 ran its own full checks during run 7. The script then waited for their end before run 8. Only the proof test and texts
+changed after these runs. The times are not a new measurement for K32-AC6.
+
+**Limits.** The script first wrote 0 tests in each line, because it did not remove the color codes. The numbers of the tests come
+from the saved logs of the same runs. A stopped run can leave its folder `koba-test-*` in the temporary folder. Three databases
+of the old scripts stay in PostgreSQL: `koba_test_verify_2_36337`, `koba_test_verify_1_80318`, and
+`koba_test_verify_2_80317`. Their owner is not known, so nobody removed them here.

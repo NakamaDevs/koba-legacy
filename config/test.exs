@@ -5,7 +5,7 @@ import Config
 # The MIX_TEST_PARTITION environment variable can be used
 # to provide built-in test partitioning in CI environment.
 # Run `mix help test` for more information.
-# KOBA_TEST_DATABASE names the database of one run. See scripts/test_part.sh.
+# KOBA_TEST_DATABASE names the database of one run. See scripts/test_run.pl.
 config :koba, Koba.Repo,
   username: "postgres",
   password: "postgres",

@@ -58,7 +58,12 @@ before it ends. So this trial does not show that such a change is safe.
    application stay as they are when a change needs new code in many modules of `lib`.
 6. **A wait becomes shorter only when the test stays as strong.** A test that proves that nothing occurs still
    needs its time.
-7. **The times before and after have the same base.** The old and the new code run in turn, three times each, so
+7. **One script runs all parts, and it always cleans up.** `scripts/test_run.pl` starts the three parts and waits for
+   all of them, also when one fails. The names of the failed tests come last, because Koba keeps only the last
+   6,000 characters of a check. A second process, the guard, is outside the tree of the script. It ends the
+   processes of the parts and removes their databases, also when somebody stops or kills the script. A failed run
+   thus takes as long as a good one, and one correction gets the failures of all parts.
+8. **The times before and after have the same base.** The old and the new code run in turn, three times each, so
    that the other work on the computer changes both. If `main` moves, both are measured again, or this spec
    says what is different.
 
@@ -68,7 +73,7 @@ before it ends. So this trial does not show that such a change is safe.
 - No check of `verify` becomes optional.
 - PostgreSQL needs no restart, and its limit stays the same.
 - The tests never use the real repository, the database `koba_dev`, port 4150, or `~/.koba`.
-- `mise.toml` is a control file, and it changes for decisions 2 and 4. The plan must name it. No other control
+- `mise.toml` is a control file, and it changes for decisions 2, 4, and 7. The plan must name it. No other control
   file changes: not `.koba/`, and not `.github/`.
 - #62 changes some of the same test files. The branch moves to the newest `main` before the review.
 
@@ -96,6 +101,7 @@ Scenario: K32-AC4 Each test in one part
   When the files get their parts
   Then each file is in exactly one part, and no part is empty
   And verify and checks:test run all parts, and a part that fails stops them with an error
+  And that error comes after the end of all parts, with the failed tests in the last 6,000 characters
 
 Scenario: K32-AC5 The same tests
   Given the names of the tests of the base
@@ -119,6 +125,7 @@ Scenario: K32-AC8 Nothing real
   When it starts
   Then its database is a new one with a name that starts with koba_test, and its port is not 4150
   And the home folder of a false agent is in the temporary folder of the run
+  And a failed or stopped run leaves no process and no database
 ```
 
 ## Proof
@@ -132,6 +139,11 @@ one time, at the end of step 7. `evidence/k32/` gets the names of the tests of t
 run: the commit, before or after, the seeds, the number of tests, the failures, the time, the load at the start and at
 the end, and the status. A test reads these files and compares them as the criteria say. Later steps use this
 proof while the commit has the same tests.
+
+**A change after the ten runs.** A change of a test or of `lib` needs the ten runs again, because it can add a race, and
+only many runs find a race. When a later review asks for a change only in scripts, texts, or the proof test, three
+complete runs on the new code are enough. Such a change does not touch what the tests do, so three runs show that the
+parts still start, end, and count the same tests. The owner made this rule in step 11.
 
 Before each measured run, look for another full test run, and wait until it ends. Never stop a program of
 another ticket. The base runs in a scratch clone without a remote.
@@ -175,6 +187,9 @@ Each change starts with its test, and the test must fail first. Step 7 does all 
    its files do not exist before them. One more complete `verify` runs with it.
 8. **The texts.** `evidence/k32/NOTES.md`, the times in this spec, `CHANGELOG.md`, and the comment in
    `config/test.exs`. No page changes, so no look in a browser is necessary.
+
+Step 11 replaced a part of change 4: `scripts/test_run.pl` now starts the parts, and `verify:test` runs it. The tasks
+`verify:test:1` to `verify:test:3` are gone, and `checks:test` only needs `verify:test`.
 
 Koba commits after step 7, so the commit of the measured code does not exist in the branch at that time.
 `runs.csv` therefore has the base commit and a digest of the measured files. `NOTES.md` has the command for this digest,
@@ -220,5 +235,8 @@ The old code was not measured on `916547e`, so the 38 % is only for `6487d66`. T
 #62 added 71 tests, and most of its slow ones run one after the other.
 
 After that, one `verify` in step 9 failed in part 3. Four tests did not wait for the last write of Koba. They now wait, with
-the same assertions. The ten runs are older than this correction. [NOTES.md](../../evidence/k32/NOTES.md) has the trial
+the same assertions. [NOTES.md](../../evidence/k32/NOTES.md) has the trial
 that found these tests, and its limits.
+
+Step 11 then added `scripts/test_run.pl` and four tests. Ten complete runs with `nice` on this final code took 261 to 304 s,
+at a load of 5 to 21. Each one had 830 tests and 0 failures. #63 ran its own checks during one of them.

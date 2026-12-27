@@ -63,33 +63,35 @@ defmodule Koba.TestRunTest do
 
     test "K32-AC4 K32-AC8 a part has its files, its status, and a new database", %{root: root} do
       mix!(root)
+      docker!(root)
       for name <- ~w(a b), do: write!(root, "test/#{name}_test.exs", "")
 
-      assert {_, 0} = part(root, 1, 2)
+      assert {_, 0} = run(root, 2)
       write!(root, "status", "2")
-      assert {_, 2} = part(root, 2, 2)
+      assert {_, 2} = run(root, 2)
 
-      assert [[one, "test", first], [one, "ecto.drop", _], [two, "test", second], last] =
-               for(
-                 line <- String.split(read(root, "mix.log"), "\n", trim: true),
-                 do: String.split(line, " ", parts: 3)
-               )
+      lines = String.split(read(root, "mix.log"), "\n", trim: true)
 
-      assert [^two, "ecto.drop", _] = last
-      assert first == "--warnings-as-errors test/a_test.exs"
-      assert second == "--warnings-as-errors test/b_test.exs"
-      assert one != two
-      for name <- [one, two], do: assert(String.starts_with?(name, "koba_test_verify_"))
+      assert [[one, first], [two, second], [three, first], [four, second]] =
+               lines
+               |> Enum.map(&String.split(&1, " ", parts: 2))
+               |> Enum.chunk_every(2)
+               |> Enum.flat_map(fn both -> Enum.sort_by(both, &List.last/1) end)
+
+      assert first == "test --warnings-as-errors test/a_test.exs"
+      assert second == "test --warnings-as-errors test/b_test.exs"
+
+      names = [one, two, three, four]
+      assert Enum.uniq(names) == names
+      for name <- names, do: assert(String.starts_with?(name, "koba_test_verify_"))
+      # The script ends after the end of its databases.
+      assert Enum.sort(removed(root)) == Enum.sort(names)
     end
 
     test "K32-AC4 verify and checks:test run all parts, and a failed part stops them", %{
       root: root
     } do
-      # The tasks are the real ones. Only their programs are false, and they need no tool.
-      write!(root, "mise.toml", Regex.replace(~r/^\[tools\].*?(?=^\[)/ms, tasks(), ""))
-      program!(root, "bin/docker", "exit 0")
-      program!(root, "bin/mix", "exit 0")
-      program!(root, "bin/gitleaks", "exit 0")
+      tasks!(root)
 
       program!(root, "scripts/test_part.sh", """
       echo "$1 $2" >> parts.log
@@ -110,6 +112,98 @@ defmodule Koba.TestRunTest do
         assert {output, status} = mise(root, task)
         assert status != 0, output
       end
+    end
+
+    test "K32-AC4 the failed tests are in the text that Koba keeps", %{root: root} do
+      tasks!(root)
+
+      # Part 1 fails first, and the others write much more after it. Part 2 names no failed test.
+      program!(root, "scripts/test_part.sh", """
+      if [ "$1" = 1 ]; then
+        echo "  1) test K1-AC1 the first one (Koba.FirstTest)"
+        echo "     test/koba/first_test.exs:7"
+        echo > first
+        exit 2
+      fi
+      while [ ! -e first ]; do sleep 0.1; done
+      perl -e 'print "a line of another part\\n" x 5000'
+      [ "$1" != 2 ] || { echo "== Compilation error =="; exit 1; }
+      """)
+
+      for task <- ["verify", "checks:test"] do
+        File.rm(Path.join(root, "first"))
+        assert {output, status} = mise(root, task)
+        assert status != 0
+        assert String.length(output) > 100_000
+
+        kept = kept(output)
+        assert kept =~ "[1] test/koba/first_test.exs:7 test K1-AC1 the first one (Koba.FirstTest)"
+        assert kept =~ "== Compilation error =="
+        assert kept =~ "Part 1 of #{parts()}: status 2"
+        assert kept =~ "Part 2 of #{parts()}: status 1"
+      end
+    end
+
+    test "K32-AC4 a long list of failed tests is not longer than the text that Koba keeps", %{
+      root: root
+    } do
+      tasks!(root)
+      name = String.duplicate("long ", 60)
+
+      program!(root, "scripts/test_part.sh", """
+      for i in $(seq 1 100); do
+        echo "  $i) test $i #{name}"
+        echo "     test/koba/long_test.exs:$i"
+      done
+      exit 2
+      """)
+
+      assert {output, status} = mise(root, "checks:test")
+      assert status != 0
+
+      kept = kept(output)
+      assert kept =~ "Failed tests: #{100 * parts()}"
+      assert kept =~ "[1] test/koba/long_test.exs:1 test 1 long"
+      assert kept =~ ~r/and \d+ more/
+      assert kept =~ "Part #{parts()} of #{parts()}: status 2"
+    end
+
+    test "K32-AC4 K32-AC8 a stopped run leaves no process and no database", %{root: root} do
+      tasks!(root)
+      endless_mix!(root)
+
+      # A signal to the script, its sudden end, the stop of Koba, and the failure of another task.
+      stops = [
+        {:signal, "TERM", 128 + 15},
+        {:signal, "INT", 128 + 2},
+        {:signal, "KILL", 128 + 9},
+        {:task, "checks:test"},
+        {:task, "verify"},
+        {:secrets, "verify"}
+      ]
+
+      for stop <- stops do
+        for file <- ~w(mix.log pids docker.log ready), do: File.rm(Path.join(root, file))
+        stop!(root, stop)
+
+        pids = root |> read("pids") |> String.split("\n", trim: true)
+        databases = root |> read("mix.log") |> String.split("\n", trim: true)
+        assert length(pids) == 2 * parts()
+        assert length(databases) == parts()
+
+        assert soon?(fn -> Enum.sort(removed(root)) == Enum.sort(databases) end), inspect(stop)
+        # The databases go after the processes.
+        for pid <- pids, do: refute(running?(pid), inspect(stop))
+      end
+    end
+
+    test "K32-AC8 a database that stays is an error", %{root: root} do
+      mix!(root)
+      program!(root, "bin/docker", "exit 1")
+      write!(root, "test/a_test.exs", "")
+
+      assert {output, 1} = run(root, 1)
+      assert output =~ "A test database stays: koba_test_verify_1_"
     end
 
     test "K32-AC8 a run uses no database and no port of Koba" do
@@ -171,16 +265,10 @@ defmodule Koba.TestRunTest do
 
   defp tasks, do: File.read!("mise.toml")
 
-  # The number of parts in the real mise.toml. Each part gives its number and this number.
+  # The number of parts in the real mise.toml.
   defp parts do
-    found =
-      for [_, part, parts] <-
-            Regex.scan(~r/^run = "sh scripts\/test_part\.sh (\d+) (\d+)"$/m, tasks()),
-          do: {String.to_integer(part), String.to_integer(parts)}
-
-    assert found != []
-    assert Enum.sort(found) == for(part <- 1..length(found), do: {part, length(found)})
-    length(found)
+    assert [[_, parts]] = Regex.scan(~r/^run = "perl scripts\/test_run\.pl (\d+)"$/m, tasks())
+    String.to_integer(parts)
   end
 
   defp files_of(root, part, parts) do
@@ -194,10 +282,16 @@ defmodule Koba.TestRunTest do
     Command.run(["sh" | script], cd: root, env: [{"PATH", path(root)}])
   end
 
-  defp mise(root, task) do
+  defp run(root, parts) do
+    script = ["scripts/test_run.pl", to_string(parts)]
+    Command.run(["perl" | script], cd: root, env: [{"PATH", path(root)}])
+  end
+
+  defp mise(root, task, timeout \\ 60) do
     # No setting of this computer, and no variable of the run around this test.
     Command.run(["mise", "run", task],
       cd: root,
+      timeout: timeout,
       env: [
         {"PATH", path(root)},
         {"MISE_TRUSTED_CONFIG_PATHS", "/"},
@@ -207,13 +301,81 @@ defmodule Koba.TestRunTest do
     )
   end
 
-  # This false Mix writes its database and its arguments. Only the tests get the status.
+  # The tasks are the real ones. Only their programs are false, and they need no tool.
+  defp tasks!(root) do
+    write!(root, "mise.toml", Regex.replace(~r/^\[tools\].*?(?=^\[)/ms, tasks(), ""))
+    docker!(root)
+    program!(root, "bin/mix", "exit 0")
+    program!(root, "bin/gitleaks", "exit 0")
+  end
+
+  # This false Mix writes its database and its arguments.
   defp mix!(root) do
     program!(root, "bin/mix", """
     echo "$KOBA_TEST_DATABASE $*" >> mix.log
-    [ "$1" != test ] || [ ! -e status ] || exit "$(cat status)"
+    [ ! -e status ] || exit "$(cat status)"
     """)
   end
+
+  # Its tests do not end, and they have a child in another process group. `ready` comes with the last one.
+  defp endless_mix!(root) do
+    # The real one is not in the PATH that mise gives here.
+    program!(root, "bin/elixir", ~S(echo "test/$2_test.exs"))
+
+    program!(root, "bin/mix", """
+    [ "$1" = test ] || exit 0
+    perl -e 'setpgrp; sleep 300' &
+    printf '%s\\n%s\\n' $$ $! >> pids
+    echo "$KOBA_TEST_DATABASE" >> mix.log
+    [ "$(wc -l < mix.log)" -lt #{parts()} ] || echo > ready
+    wait
+    """)
+  end
+
+  # This false Docker writes the commands for the database.
+  defp docker!(root), do: program!(root, "bin/docker", ~S(echo "$*" >> docker.log))
+
+  defp removed(root) do
+    case File.read(Path.join(root, "docker.log")) do
+      {:ok, text} ->
+        for [_, name] <- Regex.scan(~r/drop database if exists "(\w+)"/, text), do: name
+
+      _ ->
+        []
+    end
+  end
+
+  defp stop!(root, {:signal, signal, status}) do
+    run = Task.async(fn -> run(root, parts()) end)
+    assert soon?(fn -> File.exists?(Path.join(root, "ready")) end)
+    # The number of the script is in the name of its databases.
+    [name | _] = root |> read("mix.log") |> String.split("\n")
+    {_, 0} = System.cmd("kill", ["-#{signal}", name |> String.split("_") |> List.last()])
+    assert {_, ^status} = Task.await(run, 60_000)
+  end
+
+  # Koba stops a program when its caller ends. A passed limit does the same.
+  defp stop!(root, {:task, task}) do
+    {:ok, run} = Task.start(fn -> mise(root, task) end)
+    assert soon?(fn -> File.exists?(Path.join(root, "ready")) end)
+    Process.exit(run, :kill)
+  end
+
+  defp stop!(root, {:secrets, task}) do
+    program!(root, "bin/gitleaks", "while [ ! -e ready ]; do sleep 0.1; done; exit 1")
+    assert {_, status} = mise(root, task)
+    assert status != 0
+  end
+
+  # The same number of characters as in Koba.Tasks.Checks and in Koba.Work.Handoff.
+  defp kept(output), do: output |> Koba.Tasks.Checks.clean() |> String.slice(-6_000, 6_000)
+
+  defp running?(pid) do
+    {state, _} = System.cmd("ps", ["-o", "stat=", "-p", pid])
+    state != "" and not String.starts_with?(state, "Z")
+  end
+
+  defp soon?(done?), do: Enum.any?(1..300, fn _ -> done?.() or (:timer.sleep(100) && false) end)
 
   defp path(root), do: Path.join(root, "bin") <> ":" <> System.get_env("PATH")
 

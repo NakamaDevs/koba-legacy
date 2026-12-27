@@ -17,6 +17,12 @@
   about 0.1 s longer.
 - `mise run verify` takes less than half of the time, with the same tests. It has three parts with almost the same
   time in place of two halves. `mise run checks:test` runs the same three parts.
+- When a test fails, `mise run verify` and `mise run checks:test` run the other parts to their end. The names of all
+  failed tests are in the last lines.
+
+### Fixed
+
+- A test run that fails or that somebody stops leaves no process and no test database.
 
 ## [0.24.0] - 2026-12-27
 

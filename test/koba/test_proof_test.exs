@@ -44,10 +44,11 @@ defmodule Koba.TestProofTest do
   end
 
   test "K32-AC7 ten complete runs of one code have no failure" do
-    # The second file has the runs after the rebase, with the code of the last correction.
+    # The second file has the runs after the rebase and after the corrections of step 11. NOTES.md has
+    # the command for their digest. The spec says which later change needs new runs.
     for {file, base, tests} <- [
           {"runs.csv", "6487d66", "752"},
-          {"runs-new-base.csv", "916547e", "826"}
+          {"runs-new-base.csv", "916547e", "830"}
         ] do
       runs = Enum.filter(runs(file), &(&1["priority"] == "nice"))
 
