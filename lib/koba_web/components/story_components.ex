@@ -116,7 +116,7 @@ defmodule KobaWeb.StoryComponents do
         </p>
         <.progress value={@run.step * 5} class="h-2" aria-label="Steps" />
         <div
-          :if={@run.state == "working" && @run.events != [] && session?(@story.current)}
+          :if={@run.state == "working" && @run.events != [] && live?(@run, @story.current)}
           id="live-events"
           class="pt-1"
         >
@@ -222,7 +222,12 @@ defmodule KobaWeb.StoryComponents do
     """
   end
 
-  defp session?(attempt), do: attempt != nil and attempt.kind in ~w(claude fix)
+  # The line `program` is the end of a program. When it waits for a person, a headless attempt still
+  # has the state `working`, and the program looks again later.
+  defp live?(run, %{kind: "program", state: "working"}),
+    do: List.last(run.events)["event"] != "program"
+
+  defp live?(_run, attempt), do: attempt != nil and attempt.kind in ~w(claude fix)
 
   defp sentence(:works, step) when is_integer(step),
     do: "Koba goes on without your answer until step #{step}."

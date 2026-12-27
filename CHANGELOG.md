@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The page shows which command a step runs when the step is a program. Before, Koba did not get this line, and the
+  terminal showed a warning of Perl.
+- A program that waits for a person or a check can wait longer than an hour. Before, Koba ended it after 60 minutes
+  as a program that hangs.
+
 ## [0.23.1] - 2026-12-27
 
 ### Fixed

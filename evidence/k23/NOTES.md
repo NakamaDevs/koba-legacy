@@ -129,3 +129,24 @@ Not tested: a real usage limit, so also not the number of its reset, a remote Re
 | Picture | What it shows |
 |---|---|
 | [live-375-light](live-375-light.png), [live-1280-dark](live-1280-dark.png) | What the session of a step does now |
+
+## The command of a program, #60, 2026-12-27
+
+- **Before the code:** the four new tests failed for the expected reason. K23-AC57 had only the line `program`. K23-AC58
+  ended with "The program did not end in 5 seconds". K23-AC59 had no `#live-events`. K23-AC60 had 3 warnings, all for
+  line 67 of `program.pl`.
+- **After the code:** `program_test.exs` (23 tests), `story_live_test.exs` (12), and `watch_test.exs` (24) passed. The test of
+  K23-AC58 also passed 3 times at the same time.
+- **Browser:** Chromium without a window, with an own port, an own database, and synthetic tickets, at 375 pixels in light
+  mode and 1280 in dark mode. A working program shows its commands. A program that waits shows only what it waits
+  for. No horizontal scroll, no double ID, no error in the console, and no request to another server.
+- **A long command:** the page shows only its first 2 lines, as for all events. At 375 pixels the end is not visible.
+- **The test server:** more than 2 open pages stopped it, because each page keeps connections of the test database.
+  Each page was then closed before the next one.
+
+Not tested: the complete test run of `mix precommit` (its other parts are good) and `mise run verify` (step 9 does the full run), and a real ticket on the real
+Koba, which is a check after the release.
+
+| Picture | What it shows |
+|---|---|
+| [program-375-light](program-375-light.png), [program-1280-dark](program-1280-dark.png) | The commands of a step that is a program |

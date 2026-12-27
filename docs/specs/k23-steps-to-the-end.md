@@ -2,6 +2,7 @@
 
 Issue: #33. Release: v0.22.0. State: released. Its first real ticket was #42. On 2026-12-26 the owner asked for steps 1 to 20 without
 an action of the owner. Only something that the spec does not answer may stop the work.
+Correction: #60, release v0.23.2, decisions 115 to 118. State: in work.
 
 ## Goal
 
@@ -374,7 +375,7 @@ What waits, what ends it, and the longest time:
 |---|---|---|---|
 | Claude works | The end of its program with a result, or the watch | 15 minutes without a line, 4 hours in all | The last events |
 | Claude uses a tool, or has a background command | The end of the tool, or the watch | 60 minutes without a line, 4 hours in all | The last events |
-| A program works | Its status, or the watch | 60 minutes or its `Limit:` | The name of the step |
+| A program works | Its status, or the watch | 60 minutes or its `Limit:` | The name of the step, and the command |
 | Headless, no place in the queue | The end of another agent | The limits of the agents before it | "starting" |
 | Usage limit of Claude | The reset time | The reset, at most 31 days. Without a time 12 tries, 6 hours | The text of Claude Code, and that Koba goes on |
 | Overload of Claude | The next try | 12 tries, 1 hour | The error, and when Koba tries again |
@@ -385,6 +386,21 @@ What waits, what ends it, and the longest time:
 | No trust in the repository | The owner runs `claude` one time, and then "Go on" | No limit | The command, and one notification |
 | Rex does not answer | Rex answers again | No limit, because the program can still work | After 5 minutes "Rex does not answer" |
 | A run that stopped with an error | "Go on" of the owner | No limit | The error, and one notification |
+
+### The command of a program, added on 2026-12-27 (#60)
+
+`program.pl` called its own function `tell` before its definition. Perl has a function with the same name, and used
+that one. So Koba never got the line "Koba runs ...", and the hidden line of decision 88 was also missing.
+
+115. **Each program tells Koba its command before it starts.** At the first look the line is a `note`. When the programs
+    look again after status 10, it is the hidden line `again` of decision 88. The function in `program.pl` gets a name
+    that Perl does not use.
+116. **The current step shows these lines also for a program,** as decision 110 says for a session: the last 3 events, only
+    while the program works. A program that waits for a person or a check shows only what it waits for.
+117. **Koba may show this command.** It is the text of the `Program:` line in the default branch, or the name of a program
+    of Koba. The commands of a Claude session stay out of the files of Koba, as decision 110 says.
+118. **Each Perl file of `priv/work` compiles with `perl -wc` without a warning.** A test finds the files by their ending, so a
+    new file has the same check.
 
 ## Not included
 
@@ -670,4 +686,30 @@ Scenario: K23-AC56 One list of errors
 Scenario: K23-AC54 Live events
   Given a session that works
   Then the page shows its texts and its tools, and no command and no content of a file
+
+Scenario: K23-AC57 The command of a program
+  Given a step with two programs
+  When the step runs
+  Then Koba gets one event `note` with "Koba runs" and the command for each program, in their order
+  And the terminal has no warning of Perl
+
+Scenario: K23-AC58 A program that looks again
+  Given a program that ends with status 10 at each look
+  And a limit for a program that is longer than the time between two looks, and shorter than the whole wait
+  When it looks again
+  Then Koba gets one event `again` for each new look, and no second `note`
+  And the watch does not end the attempt
+
+Scenario: K23-AC59 The page of a program
+  Given a step that is a program and works
+  Then the current step on the page shows "Koba runs" and the command
+  And it does not show this while the program waits for a person
+
+Scenario: K23-AC60 Programs without a warning
+  Given each file `priv/work/*.pl`
+  When `perl -wc` reads it
+  Then the output has no warning
 ```
+
+After the release, look at the page of a ticket on the real Koba while a program works. It must show
+"Koba runs" and the command.

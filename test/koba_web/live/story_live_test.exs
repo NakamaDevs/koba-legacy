@@ -146,6 +146,26 @@ defmodule KobaWeb.StoryLiveTest do
     assert has_element?(view, "#live-events li:first-child", "Result")
   end
 
+  test "K23-AC59 the page shows the command of a program while it works", %{conn: conn} do
+    note = %{"event" => "note", "at" => 1_798_279_200, "text" => "Koba runs mise run verify"}
+    run = run!(%{step: 9, events: [note]}, [{9, "program", "working", []}])
+    view = open(conn)
+    assert has_element?(view, "#current-step #live-events li", "Koba runs mise run verify")
+
+    # A headless program that waits: its attempt still works, and its last line has the status 10.
+    ended = %{"event" => "program", "at" => 1_798_279_300, "text" => "Pull request 5 waits"}
+    Work.update(run, events: [note, ended])
+    assert has_element?(view, "#current-step")
+    refute has_element?(view, "#live-events")
+
+    # On Rex, the attempt itself waits.
+    [attempt] = Attempts.list(run)
+    Attempts.update(attempt, state: "waits")
+    Work.update(run, events: [note])
+    assert has_element?(view, "#current-step", "waits for another person")
+    refute has_element?(view, "#live-events")
+  end
+
   test "K23-AC30 a question that does not stop the work yet", %{conn: conn} do
     run =
       run!(%{step: 5}, [{3, "claude", "done", said("Good.")}, {5, "claude", "working", []}])

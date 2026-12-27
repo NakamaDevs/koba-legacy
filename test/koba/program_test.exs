@@ -15,6 +15,20 @@ defmodule Koba.ProgramTest do
       assert [%{"command" => "echo one; mise run verify"}] = result["handoff"]["evidence"]
     end
 
+    test "K23-AC57 tells Koba each command before it starts", context do
+      result = run(context, ["echo one", {".", "echo 'ñ two'"}])
+
+      assert [
+               %{"event" => "note", "text" => "Koba runs echo one"},
+               %{"event" => "note", "text" => "Koba runs echo 'ñ two'"},
+               %{"event" => "program"}
+             ] =
+               context.run |> Path.join("events.jsonl") |> File.read!() |> Koba.Work.Events.all()
+
+      # The terminal has only the lines of Koba and of the programs, so no warning of Perl.
+      assert result["shown"] == "Koba runs: echo one\none\nKoba runs: echo 'ñ two'\nñ two\n"
+    end
+
     test "K23-AC6 a failure has the status and the last lines, without a key", context do
       key = "ghp_" <> String.duplicate("a", 30)
       result = run(context, ["echo #{key}; echo 'It broke' >&2; exit 7", "echo never"])
@@ -206,6 +220,17 @@ defmodule Koba.ProgramTest do
     end
 
     defp read_file(context, name), do: File.read!(Path.join(context.run, name))
+  end
+
+  test "K23-AC60 Perl has no warning for a program of Koba" do
+    files = Path.wildcard("priv/work/*.pl")
+    assert "priv/work/program.pl" in files
+
+    for file <- files do
+      command = ["-wc", file]
+      options = [stderr_to_stdout: true, env: [{"LC_ALL", "C"}]]
+      assert {file, System.cmd("perl", command, options)} == {file, {"#{file} syntax OK\n", 0}}
+    end
   end
 
   test "K23-AC25 a step goes on when Koba is off", context do

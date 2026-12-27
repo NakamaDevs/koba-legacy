@@ -245,6 +245,42 @@ defmodule Koba.WatchTest do
     assert :ok = Work.stop(run)
   end
 
+  test "K23-AC58 a program that looks again tells it, and the watch does not end it", %{
+    root: root
+  } do
+    # Longer than the time between two looks, and shorter than all looks of this test.
+    limits(%{tool: 5})
+
+    program!(root, "holdon", """
+    grep -c '"event":"again"' "$KOBA_ATTEMPT/events.jsonl" >> '#{root}/looks'
+    exit 10
+    """)
+
+    instructions!(root, %{".koba/steps/02.md" => "Program: holdon"})
+    Application.put_env(:koba, :work_environment, [{"KOBA_PAUSE", "1"} | environment()])
+    run = start!("headless")
+
+    looks = fn ->
+      case File.read(Path.join(root, "looks")) do
+        {:ok, text} -> String.split(text)
+        _ -> []
+      end
+    end
+
+    look_for(run.id, fn run -> failed(run) != [] or length(looks.()) >= 9 end, 600)
+    assert [%{finished_at: nil} = attempt] = attempts(run)
+    # Each look has one more line `again` than the look before it.
+    assert ~w(0 1 2 3 4 5 6 7 8) = Enum.take(looks.(), 9)
+
+    events =
+      root
+      |> read("home/.koba/runs/#{run.id}/#{attempt.id}/events.jsonl")
+      |> Koba.Work.Events.all()
+
+    assert [%{"text" => "Koba runs holdon"}] = Enum.filter(events, &(&1["event"] == "note"))
+    assert :ok = Work.stop(run)
+  end
+
   test "K23-AC46 Rex does not answer, and the step goes on when it is back", %{root: root} do
     hang!(root, [[]])
     run = start!("rex")

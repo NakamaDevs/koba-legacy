@@ -64,7 +64,7 @@ sub run {
         my $start = time;
         print "Koba runs: $text\n";
         # Koba sees with this line that a program works, also when it looks again for a person.
-        tell($ENV{KOBA_AGAIN} ? 'again' : 'note', "Koba runs $text");
+        to_koba($ENV{KOBA_AGAIN} ? 'again' : 'note', "Koba runs $text");
         ($status, my $lines) = start($root, $folder, $text);
         $output .= $lines;
         if (-e "$attempt/proof.json") {
@@ -112,7 +112,8 @@ sub run {
     return $status || ($told ? 1 : 0);
 }
 
-sub tell { system $^X, dirname($self) . '/event.pl', @_; return }
+# Perl has its own `tell`, so this has another name.
+sub to_koba { system $^X, dirname($self) . '/event.pl', @_; return }
 
 # Shows the output in the tab, and keeps its end.
 sub start {
