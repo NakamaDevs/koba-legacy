@@ -67,14 +67,78 @@ days old on 2027-01-02. This spec changes K29 only where it says so.
 11. **A new run is not a way around a refusal.** A new run makes a new plan, and this plan could name the refused
     file. So the API does not start a ticket when its newest run has a question that needs the page, and this
     question is open, was closed by a stop, or has the answer "Stop". This is also true after a `stop` from the
-    API. The answer is 409, and the page can still start the ticket. Two more cases have the same result:
-    - The newest run has a question `koba:control`, with each answer. "Take it out" is a no, and "Do it" is only
-      for exactly that change.
-    - The gate refused the last action of the newest run in a way that only the owner can permit, and the run
-      stopped before Koba asked.
-    - The newest run stopped during its last action (step 12, 16, or 17), or Koba did not read the end of this
-      action. The gate could refuse it, and Koba does not know the result, so it does not start the ticket.
-      This is also true when Koba asked a limit about this action, with each answer.
+    API. The answer is 409, and the page can still start the ticket.
+
+    The API starts a ticket only when each question and the last action of each step 12, 16, and 17 of the newest
+    run permits it. An action is a program of such a step, and not a session of Claude. **The tables say what is
+    permitted, and each other state refuses, also an unknown or a new one.** One line with "No" is enough to refuse.
+    "None" means that Koba has no such value. "Each" means each value, also none or a new one.
+
+    **Table 1: the last action of a step.** The decision is `result` in the proof of the gate. With `failed`, the
+    gate permitted the action, and the action failed. Without a decision, only the statuses 1 and 13 say that the
+    program ended before the gate. Status 10 is not a result: the action waits, and then the gate checks it again.
+    For the state `returned`, table 2 decides.
+
+| State of the action | Decision of the gate | Status | The API can start |
+|---|---|---|---|
+| `starting`, `working`, `waits`, `stopped` | each | each | No |
+| `changes_needed`, `not_needed`, a new one | each | each | No |
+| `done`, `nothing_to_do`, `base`, `handed_over` | each | each | Yes |
+| `failed` | `failed` | 1 to 9, 11 to 255 | Yes |
+| `failed` | `failed` | 0, 10, none | No |
+| `failed` | `done`, none | 1, 13 | Yes |
+| `failed` | `done`, none | 0, 2 to 12, 14 to 255, none | No |
+| `failed` | `started`, `missing`, a new one | each | No |
+
+    **Table 2: the gate refused the action (`returned`).** "Again" means that Koba would ask the owner now, because
+    the same refusal came before. "A decision of the owner" is a question `koba:evidence` about this action with
+    "Yes" in table 3. Koba never asks this for a control file, and such an answer would not permit it.
+
+| What is missing | What comes after the refusal | The API can start |
+|---|---|---|
+| A control file | Nothing | No |
+| A control file | Another attempt | No |
+| A control file | A decision of the owner | No |
+| A condition without a step | Nothing | No |
+| A condition without a step | Another attempt | No |
+| A condition without a step | A decision of the owner | Yes |
+| A condition with a step, and one without | Nothing | No |
+| A condition with a step, and one without | Another attempt | No |
+| A condition with a step, and one without | A decision of the owner | Yes |
+| Only conditions with a step | Nothing | Yes |
+| Only conditions with a step | Another attempt | Yes |
+| Only conditions with a step | A decision of the owner | Yes |
+| The same condition with a step again | Nothing | No |
+| The same condition with a step again | Another attempt | Yes |
+| The same condition with a step again | A decision of the owner | Yes |
+| Koba does not know it | Nothing | No |
+| Koba does not know it | Another attempt | No |
+| Koba does not know it | A decision of the owner | No |
+
+    **Table 3: a question.** `answer` is an answer on the page that is not "Stop". `message` is a message on the
+    page, and `terminal` is an answer in the terminal. With `replaced`, the question is not necessary any more. For
+    `koba:control`, "Take it out" is a no, and "Do it" is only for exactly that change.
+
+| Reason of the question | How it ended | The API can start |
+|---|---|---|
+| `product_choice`, `koba:limit` | each | Yes |
+| `koba:control` | each | No |
+| `koba:evidence`, `koba:owner`, a new one, none | open, `stop`, `agent`, `api`, "Stop", a new one | No |
+| `koba:evidence`, `koba:owner`, a new one, none | `answer`, `message`, `terminal`, `replaced` | Yes |
+| `release_without_evidence`, `destroys_data`, `cost_or_public` | open, `stop`, `agent`, `api`, "Stop", a new one | No |
+| `release_without_evidence`, `destroys_data`, `cost_or_public` | `answer`, `message`, `terminal`, `replaced` | Yes |
+
+    **Table 4: the moment of the stop.** A stop does not read the last lines of the action. The page can start the
+    ticket in each case.
+
+| When the stop comes | What Koba has | The API can start |
+|---|---|---|
+| Before the first action | No action | Yes |
+| During the action | `stopped` | No |
+| After the action, and before Koba read its result | `stopped` | No |
+| After Koba read the result, and before a question | The result | As in tables 1 and 2 |
+| After the question | The result and the question | As in tables 1, 2, and 3 |
+
 12. **No other way exists.** The API cannot accept all recommendations, send a message to a run, send it to
     another step, permit a push, press a key in a terminal, or trust a repository.
 
@@ -152,7 +216,7 @@ days old on 2027-01-02. This spec changes K29 only where it says so.
 - An agent of this user can read the key. So it can start and stop each ticket, use the allowance of the models,
   and answer a `product_choice` or a limit. It cannot permit an action that the gate refused.
 - After an API stop during step 12, 16, or 17, only the page can start the ticket, also when the gate refused
-  nothing.
+  nothing. The same is true when the gate or its program ended without a decision, for example with a signal.
 - "Go on" for a limit starts the count from zero. A program can do this again and again, and each time costs.
 - An agent can also use the pages with a browser on this computer. This spec does not change that.
 - The message of `start` is text for the sessions, as from the page. The gate does not read it.
@@ -218,6 +282,7 @@ Scenario: K31-AC7 No way around the gate with a new run
   And the same is true when the stop comes after the refusal of the gate and before the question
   And the same is true when the stop comes before Koba reads this refusal
   And the same is true when Koba asked a limit after actions without a result, and a program answers "Stop"
+  And the same is true for each other line with "No" in the tables of decision 11, and for no line with "Yes"
   And the button on the page can start the ticket
 
 Scenario: K31-AC8 Answers from the API
@@ -324,8 +389,9 @@ Changes 2 and 5 come before change 6, so the rule about the owner is there befor
 **How each part works**
 
 - **The permission.** `Work.Permission.answer?/1` is true only for `product_choice` and `koba:limit`.
-  `start?/1` gets the newest run and looks at its questions and at its last attempt, as in decision 11. For the
-  last attempt, it refuses when the first missing condition is `control` or has no step. `Koba.Work.Server` calls
+  `start?/1` gets the newest run and looks at its questions and at the last action of each step that acts, as in
+  the tables of decision 11. The tables are also in `permission_test`, which tests each combination and compares
+  them with this spec. `Koba.Work.Server` calls
   `answer?/1` in its own process, directly before it saves. Act calls `start?/1` for the number of the ticket and
   for its earlier numbers (`aliases`), because a Linear ticket can get a new number.
 - **The answer.** The order in the server is: unknown, closed, needs the page, wrong name for `koba:limit`, and

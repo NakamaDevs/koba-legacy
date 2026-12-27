@@ -23,6 +23,21 @@ the last one. This question hid the state of the action, so an API stop or the a
 new run. The test "a limit about an action without a result does not hide it" in `permission_test` failed before the
 correction, and it passes with it. When Koba read a result that is not a refusal, the API can still start the ticket.
 
+The third review found the status 10 of an action that waits: a later try that hangs kept it, and it looked like a
+result. The rule is now the other way around. `Koba.Work.Permission` says which states permit a start from the API, and
+each other state refuses. This closed more orders that no review named:
+
+- An action without a known end in an earlier step, for example 12, when a later action in step 16 is done.
+- A gate that ended without a decision, for example with a signal.
+- A refusal with two conditions, when only the second one needs the owner.
+- The same refusal again, when the run ended before Koba asked the owner.
+
+The tables of decision 11 are also in `permission_test`. It tests each state, each decision of the gate, each status
+from 0 to 255 and none, each reason of a question with each end, and the moments of the stop. It also compares its tables
+with the spec. To show that the tests can fail, three parts of the rule were changed for a moment: status 10 as a
+result, only the last action of the run, and no look at a refusal that comes again. Each change made at least one test
+fail.
+
 ## The commands
 
 [commands.txt](commands.txt) has the output of the real `bin/koba` against an own server on the port 4197, with its
