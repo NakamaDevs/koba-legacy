@@ -579,6 +579,28 @@ defmodule Koba.StepSessionTest do
     end
   end
 
+  # The settings of the owner in Claude can give Koba to each session, so also to an agent of Koba.
+  defp only_reads_koba(folder) do
+    for tool <- ~w(mcp__koba__start mcp__Koba-local__start mcp__plugin_tools_koba__start) do
+      answer =
+        hook(folder, "PreToolUse", tool, %{input: %{repository: "example/repo", number: 8}})
+
+      assert answer["permissionDecision"] == "deny", tool
+      assert answer["permissionDecisionReason"] =~ "An agent of Koba does not start a ticket."
+    end
+
+    for tool <- ~w(mcp__koba__status mcp__koba__tickets mcp__koba__ticket mcp__koba__questions
+                   mcp__other__start),
+        do: refute(hook(folder, "PreToolUse", tool, %{}), tool)
+  end
+
+  test "K33-AC15 an agent of a step cannot start a ticket through MCP", %{root: root} do
+    for {place, number} <- [{"headless", "7"}, {"rex", "8"}] do
+      %{folder: folder} = start!(root, 7, %{place: place, number: number})
+      only_reads_koba(folder)
+    end
+  end
+
   test "K23-AC26 an old run keeps its conversation and its rules", %{root: root} do
     ticket = %{
       repository: "example/repo",
@@ -600,5 +622,7 @@ defmodule Koba.StepSessionTest do
     refute "AskUserQuestion" in settings["permissions"]["deny"]
     refute hook(folder, "PreToolUse", "Bash", %{command: "git push"})
     assert read(root, "claude.args") =~ "--session-id\n#{run.id}\n"
+    # K33-AC15 is also for a run without steps.
+    only_reads_koba(folder)
   end
 end

@@ -243,6 +243,9 @@ cloud, cannot use Koba.
 - **Let the application ask you before it calls `start`.** A run uses your allowance of the models, and it can push,
   merge, and release. A text in a ticket can try to make a model start one. Koba marks these texts as data, but a
   model can still obey them.
+- **`--scope user` gives the tools to each session of Claude Code, also to the agents of Koba.** They work without
+  a question to you, so Koba refuses `start` for them. Keep `koba` in the name of the server, because Koba knows
+  the tool by this name. This stops a mistake and not an attack: an agent can still run `koba start`.
 - An application that can also run commands can use `koba stop` and `koba answer`.
 
 See [the rules](docs/specs/k33-use-koba-through-mcp.md).

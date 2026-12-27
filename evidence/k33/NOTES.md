@@ -27,6 +27,13 @@ tests in three parts at the same time, each with its own database. Two tests fai
 which another command still built. K30-AC3 permits a start of `sh` only in the fixture of the API, so the start in
 K33-AC14 moved there. After this, one run of all tests passed: 835 tests, 0 failures.
 
+## After the review
+
+The review found that `--scope user` also gives `start` to the agents of Koba, which work without a question.
+K33-AC15 in `test/koba/step_session_test.exs` runs the real `event.pl` with the data of a hook, for a run with steps
+on both places and for a run without steps. Before the correction, both tests failed at `mcp__koba__start`. After it,
+all 27 tests of the file pass. No test asked a real Claude to call the tool.
+
 ## The official clients
 
 [client.txt](client.txt) has the output of the two official clients of MCP, `@modelcontextprotocol/client` 2.6.0

@@ -88,11 +88,21 @@ rule about the yes of the owner of [K31](k31-act-from-outside.md).
 18. **`AGENTS.md` says that an agent uses the tool `start` on a real tracker only with the yes of the owner,** as
     for `koba start`.
 
+**The agents of Koba**
+
+19. **An agent that Koba started cannot call `start`.** With `--scope user`, each session of Claude Code gets the
+    tools, also an agent of Koba. It works in auto mode, so no person sees a question before a call. The hook of
+    Koba (`priv/work/event.pl`) refuses the tool `start` of each MCP server with `koba` in its name. This is true
+    for a run with steps and for one without. The four tools that only read stay.
+
 ## Limits
 
 - The marks do not make a model safe. A model can still obey a text of a ticket and call `start`. Then the run has
-  a cost, and it can push, merge, and release by the rules of K23. The question of the application before a call
-  is the protection.
+  a cost, and it can push, merge, and release by the rules of K23. In an application of the owner, the question
+  before a call is the protection. An agent of Koba has no such question, so decision 19 is its protection.
+- Decision 19 stops a mistake and not an attack. The hook knows the server only by its name, so it does not refuse
+  `start` when the owner adds Koba with a name without `koba`. An agent of Koba can also run `koba start` or send
+  a request with the key, as the limits of K31 say. Other sessions of Claude Code do not have this hook.
 - An application that can also run commands can use `koba answer` and `koba stop`, as K31 permits.
 - Only an application on this computer that can send a header to an HTTP address works. An application that only
   starts a program (stdio), or that connects from a cloud, does not.
@@ -187,6 +197,12 @@ Scenario: K33-AC14 The way to add Koba
   Given the command of README.md that gives the header, and a home folder with a key
   When a test runs it
   Then its output is a JSON object with the correct header, and README.md has no key
+
+Scenario: K33-AC15 An agent of Koba
+  Given an agent that Koba started, with or without steps, headless or on Rex
+  When it calls the tool start of an MCP server with koba in its name
+  Then the hook of Koba refuses the call and says why
+  And it does not refuse the tools that only read, or the tool start of another server
 ```
 
 ## What the first test showed
@@ -219,6 +235,7 @@ say `Refs #63`.
 | 5 | The address with all its checks, in one commit | `koba_web/api.ex`, `koba_web/mcp.ex` (new) | `koba_web/mcp_test`: AC1 to AC4 and AC6 to AC12. `koba_web/api_test`: the new address in K29-AC10 and K29-AC11 |
 | 6 | The texts: how to add Koba, the rule for agents, and the line of the change | `README.md`, `AGENTS.md`, `CHANGELOG.md` | `mcp_test`: AC14 |
 | 7 | The proof with an official client, a look at the page of the started ticket, and `mix precommit` | `evidence/k33/` | A real browser |
+| 8 | After the review: the hook refuses the tool `start` for an agent of Koba | `priv/work/event.pl`, `README.md` | `step_session_test`: AC15 |
 
 Change 3 comes before change 5, so no address acts without the check. Changes 1 to 4 add no address.
 

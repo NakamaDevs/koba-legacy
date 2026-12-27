@@ -82,8 +82,8 @@ else {
     # finds another way. Without this, the terminal waits for an answer to a strange command.
     my $tool = $data->{tool_name} // '';
     my $steps = -e dirname($0) . '/refused';
-    my $reason = $steps && ($data->{hook_event_name} // '') eq 'PreToolUse'
-        && ($tool eq 'StructuredOutput' ? wrong($input) : refused($tool, $input->{command}));
+    my $reason = ($data->{hook_event_name} // '') eq 'PreToolUse' && (starts($tool)
+        || $steps && ($tool eq 'StructuredOutput' ? wrong($input) : refused($tool, $input->{command})));
     if ($reason) {
         $line{event} = 'refused';
         $line{text} = $reason if $tool eq 'StructuredOutput';
@@ -135,6 +135,15 @@ if (open(my $koba, '<', dirname($0) . '/koba')) {
         . "Content-Length: 0\r\nConnection: close\r\n\r\n" if $socket;
 }
 exit $wrong;
+
+# The settings of the owner can give the MCP server of Koba to each session of Claude. In auto mode
+# nobody sees a question, so a text of a ticket could start another run. This is for each kind of run.
+sub starts {
+    my ($tool) = @_;
+    return unless $tool =~ /\Amcp__.*koba.*__start\z/i;
+    return 'An agent of Koba does not start a ticket. Only a person starts one. Do not do this in another way. '
+        . 'Go on with your own ticket.';
+}
 
 # Why a step may not do this, or nothing. Only a program of Koba acts, after it checked the evidence.
 # This stops a mistake and not an attack: a script in a file can still do each action.

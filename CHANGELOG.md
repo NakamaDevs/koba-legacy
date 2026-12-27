@@ -6,7 +6,8 @@
 
 - An AI application on this computer can use Koba through MCP. It reads the status, the tickets, and the open
   questions, and it can start a ticket with the rules of `koba start`. It cannot answer a question, permit an action,
-  or stop a run. `README.md` says how to add Koba to Claude Code without the key in a settings file.
+  or stop a run. An agent of Koba cannot use the tool that starts a ticket. `README.md` says how to add Koba to
+  Claude Code without the key in a settings file.
 
 ## [0.24.0] - 2026-12-27
 
