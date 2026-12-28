@@ -45,6 +45,7 @@ earlier one then names it.
 | [K38](k38-open-the-tab-of-a-step.md) | Open the right tab of a step in the Rex app | [#76](https://github.com/NakamaDevs/koba/issues/76) | `v0.27.1` |
 | [K39](k39-correct-ticket-states.md) | Show what the evidence says about each ticket | none | the next one |
 | [K42](k42-no-loop.md) | Ask one time about what no test can prove, in plain words | [#97](https://github.com/NakamaDevs/koba/issues/97) | `v0.28.1` |
+| [K47](k47-current-cycle-first.md) | Show the current cycle first, by priority and date | [#92](https://github.com/NakamaDevs/koba/issues/92) | the next one |
 
 ## Not written yet
 

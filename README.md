@@ -381,6 +381,7 @@ mise run git-hooks:install   # run it before each push
 - [K38: open the right tab of a step in the Rex app](docs/specs/k38-open-the-tab-of-a-step.md)
 - [K39: show what the evidence says about each ticket](docs/specs/k39-correct-ticket-states.md)
 - [K42: ask one time about what no test can prove, in plain words](docs/specs/k42-no-loop.md)
+- [K47: show the current cycle first, by priority and date](docs/specs/k47-current-cycle-first.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)
 - `lib/koba/tickets/rules.ex` holds the state rules. They do not use Jido.
