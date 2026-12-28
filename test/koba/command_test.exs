@@ -15,6 +15,20 @@ defmodule Koba.CommandTest do
     assert {_, 127} = Command.run(["no-such-program"])
   end
 
+  test "the PATH in the variables finds the program" do
+    folder = Path.join(System.tmp_dir!(), "command-#{System.unique_integer([:positive])}")
+    File.mkdir!(folder)
+    on_exit(fn -> File.rm_rf!(folder) end)
+
+    # This name is also a program of the system.
+    File.write!(Path.join(folder, "date"), "#!/bin/sh\necho false\n")
+    File.chmod!(Path.join(folder, "date"), 0o755)
+
+    path = folder <> ":" <> System.get_env("PATH")
+    assert {"false\n", 0} = Command.run(["date"], env: [{"PATH", path}])
+    assert {_, 0} = Command.run(["sh", "-c", "exit 0"], env: [{"PATH", folder}])
+  end
+
   test "K12-AC5 a program gets no key of Koba" do
     System.put_env("KOBA_SYNTHETIC_KEY", "synthetic")
     on_exit(fn -> System.delete_env("KOBA_SYNTHETIC_KEY") end)

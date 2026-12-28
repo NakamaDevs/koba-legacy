@@ -21,6 +21,7 @@
 - A ticket that is "In Progress" is not "unknown" any more when Git or a pull request shows work. Its state then comes
   from the same evidence as its step, and its page shows the reason.
 - "Waiting for you" has a ticket with work in two repositories one time, with both names.
+- Koba finds a program, such as `claude`, in the same `PATH` that the program gets.
 - "Open in the Rex app" shows the tab of the step that works now, and not only the session. It is also there between two
   steps and after the end of a run, for the newest tab. The state "works now" does the same, and each step with an open
   tab has a small button for it. The message names the tab, and says when it is closed.

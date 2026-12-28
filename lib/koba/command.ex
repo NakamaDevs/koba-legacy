@@ -20,11 +20,11 @@ defmodule Koba.Command do
 
   `:progress` is a function that gets the output so far, at most every 2 seconds.
 
-  Options: `:cd`, `:timeout` in seconds, `:env` with more variables, `:input` with the path of a
-  file, and `:longest` with the bytes that a long output keeps at least.
+  Options: `:cd`, `:timeout` in seconds, `:env` with more variables (its `PATH` also finds the program),
+  `:input` with the path of a file, and `:longest` with the bytes that a long output keeps at least.
   """
   def run([program | arguments], options \\ []) do
-    executable = System.find_executable(program)
+    executable = find(program, options[:env] || [])
 
     if executable && !ServerMode.on?() do
       port =
@@ -48,6 +48,13 @@ defmodule Koba.Command do
         do: {ServerMode.text(), 126},
         else: {"#{program} is not installed", 127}
     end
+  end
+
+  # The program must be the same one that it is for the other programs with these variables.
+  defp find(program, env) do
+    path = Map.new(env)["PATH"]
+    found = path && :os.find_executable(to_charlist(program), to_charlist(path))
+    if found, do: to_string(found), else: System.find_executable(program)
   end
 
   defp environment(more) do
