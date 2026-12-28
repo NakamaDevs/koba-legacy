@@ -391,6 +391,7 @@ defmodule KobaWeb.CoreComponents do
               </span>
               <span :if={ticket.priority}>Priority: {@priorities[ticket.priority]}</span>
             </p>
+            <KobaWeb.CycleComponents.plan_line ticket={ticket} priority?={false} />
             <p class="text-sm text-muted-foreground">
               Since {Calendar.strftime(ticket.finding.since, "%Y-%m-%d")}
               <span :if={step = Koba.Work.step(@work.active, ticket)}>

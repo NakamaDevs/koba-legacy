@@ -89,7 +89,8 @@ defmodule Koba.BoardTest do
       number: number,
       url: "https://example.test/#{number}",
       assigned: assigned,
-      priority: priority
+      priority: priority,
+      due: nil
     })
     |> Map.merge(fields)
   end

@@ -5,7 +5,7 @@ defmodule Koba.Board do
   Names of repositories compare without case, as on GitHub.
   """
 
-  alias Koba.{Cleanup, Observer, Pulls, Work, Workspace}
+  alias Koba.{Cleanup, Cycle, Observer, Pulls, Work, Workspace}
   alias Koba.Tickets.{Finding, Progress}
 
   @doc """
@@ -22,7 +22,7 @@ defmodule Koba.Board do
         %{read | tickets: Workspace.with_progress(read.name, read.tickets, local, index)}
       end
 
-    tickets = Enum.flat_map(shown, & &1.tickets)
+    tickets = shown |> Enum.flat_map(& &1.tickets) |> Cycle.mark()
 
     %{
       names: Enum.map(all, & &1.name),
@@ -86,20 +86,18 @@ defmodule Koba.Board do
     |> Enum.map(
       &Map.merge(&1, %{whose: whose(&1), repositories: Enum.sort(repositories[&1.url])})
     )
-    |> Enum.sort_by(&place/1)
+    |> Cycle.sort_waiting(:priority)
     |> Enum.uniq_by(& &1.url)
   end
-
-  defp place(ticket),
-    do: {rank(ticket.whose), ticket.priority || 5, DateTime.to_unix(ticket.finding.since)}
 
   # Only the owner of this Koba can answer its agents.
   defp whose(%{finding: %{rule: "agent_" <> _}}), do: :agent
   defp whose(ticket), do: ticket.assigned
 
-  defp rank(whose) when whose in [:agent, :me], do: 0
-  defp rank(:other), do: 2
-  defp rank(_), do: 1
+  @doc "The place of a group in \"Waiting for you\"."
+  def rank(whose) when whose in [:agent, :me], do: 0
+  def rank(:other), do: 2
+  def rank(_), do: 1
 
   @doc "The ticket with the state of its agent. A ticket that is done stays done."
   def with_agent(%{finding: %{state: :done}} = ticket, _work), do: ticket
