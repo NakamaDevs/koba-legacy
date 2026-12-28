@@ -115,6 +115,40 @@ defmodule KobaWeb.TicketStateLiveTest do
     assert has_element?(home, "#home-example-repo", "2 for you")
   end
 
+  test "K39-AC8 K39-AC9 Waiting for you has mine first, and each ticket one time", %{conn: conn} do
+    mine = [assigned: :me, priority: 2]
+    observe([issue(1, assigned: :other), issue(2, mine), issue(3, assigned: :nobody)])
+
+    # A ticket of Linear with work in two repositories.
+    for name <- ~w(shop server) do
+      both = issue("EX-12", assigned: :me, priority: 1)
+      read = fn _ -> {:ok, %{issues: [both], tags: []}} end
+      :ok = Observer.observe("example-org/#{name}", read)
+    end
+
+    {:ok, view, _} = live(conn, ~p"/")
+    assert has_element?(view, "#waiting-for-you", "Waiting for you (4)")
+
+    lines =
+      view
+      |> element("#waiting-for-you")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-waiting]")
+      |> LazyHTML.attribute("data-waiting")
+
+    assert lines == ~w(EX-12 2 3 1)
+
+    line = "#waiting-for-you [data-waiting=EX-12]"
+    assert has_element?(view, line, "example-org/server")
+    assert has_element?(view, line, "example-org/shop")
+    assert has_element?(view, line, "Assigned to you")
+    assert has_element?(view, line, "Urgent")
+    assert has_element?(view, "#waiting-for-you [data-waiting='2']", "High")
+    assert has_element?(view, "#waiting-for-you [data-waiting='3']", "No assignee")
+    assert has_element?(view, "#waiting-for-you [data-waiting='1']", "Assigned to another person")
+  end
+
   test "K1-AC10 a closed issue is done, also when its agent stopped at step 11", %{conn: conn} do
     agent(state: "waits", step: 11)
     observe([issue(2)])

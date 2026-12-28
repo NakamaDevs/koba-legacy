@@ -12,7 +12,10 @@ defmodule Koba.GitHub.Client do
 
   @board """
   projectItems(first: 1) {
-    nodes { fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name updatedAt } } }
+    nodes {
+      fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name updatedAt } }
+      priority: fieldValueByName(name: "Priority") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+    }
   }
   """
 
@@ -28,6 +31,7 @@ defmodule Koba.GitHub.Client do
           number title url createdAt body
           issueType { name }
           labels(first: 20) { nodes { name } }
+          assignees(first: 10) { nodes { isViewer } }
           #{@board}
           comments(last: 10) { nodes { body url createdAt } }
         }
@@ -343,12 +347,32 @@ defmodule Koba.GitHub.Client do
       labels: Enum.map(node["labels"]["nodes"], & &1["name"]),
       board_status: board_status,
       board_status_at: board_status_at,
+      assigned: assigned(node["assignees"]["nodes"] || []),
+      priority: priority(node["projectItems"]["nodes"]),
       comments:
         for comment <- node["comments"]["nodes"] do
           %{body: comment["body"], url: comment["url"], created_at: time(comment["createdAt"])}
         end
     }
   end
+
+  # GitHub says only if it is the person of the token. Koba keeps no name.
+  defp assigned([]), do: :nobody
+  defp assigned(nodes), do: if(Enum.any?(nodes, & &1["isViewer"]), do: :me, else: :other)
+
+  @priorities %{
+    "urgent" => 1,
+    "p0" => 1,
+    "high" => 2,
+    "p1" => 2,
+    "medium" => 3,
+    "p2" => 3,
+    "low" => 4,
+    "p3" => 4
+  }
+
+  defp priority([%{"priority" => %{"name" => name}} | _]), do: @priorities[String.downcase(name)]
+  defp priority(_), do: nil
 
   defp board_status(%{
          "nodes" => [%{"fieldValueByName" => %{"name" => name, "updatedAt" => at}} | _]

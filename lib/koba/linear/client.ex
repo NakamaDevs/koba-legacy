@@ -11,6 +11,8 @@ defmodule Koba.Linear.Client do
   identifier previousIdentifiers title url createdAt startedAt completedAt canceledAt description
   state { name type }
   project { id }
+  assignee { isMe }
+  priority
   labels(first: 20) { nodes { name } }
   attachments(first: 20) { nodes { url } }
   comments(last: 10) { nodes { body url createdAt } }
@@ -304,12 +306,21 @@ defmodule Koba.Linear.Client do
       labels: Enum.map(node["labels"]["nodes"], & &1["name"]),
       board_status: meaning(node["state"], statuses),
       board_status_at: time(node["startedAt"]) || created_at,
+      assigned: assigned(node["assignee"]),
+      priority: priority(node["priority"]),
       comments:
         for comment <- node["comments"]["nodes"] do
           %{body: comment["body"], url: comment["url"], created_at: time(comment["createdAt"])}
         end
     }
   end
+
+  defp assigned(nil), do: :nobody
+  defp assigned(%{"isMe" => me?}), do: if(me?, do: :me, else: :other)
+
+  # Linear has 0 for no priority, and the type is a float.
+  defp priority(number) when number in 1..4 or number in [1.0, 2.0, 3.0, 4.0], do: trunc(number)
+  defp priority(_), do: nil
 
   @doc "The status of Koba for a state of Linear: from the file, the same name, or the type."
   def meaning(%{"name" => name, "type" => type}, statuses) do

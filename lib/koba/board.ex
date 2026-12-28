@@ -72,11 +72,34 @@ defmodule Koba.Board do
 
     Map.merge(board, %{
       tickets: tickets,
-      waiting: Enum.sort_by(waiting, & &1.finding.since, DateTime),
+      waiting: one_each(waiting),
       repositories:
         Enum.map(board.repositories, &Map.put(&1, :waiting, Map.get(counts, &1.name, 0)))
     })
   end
+
+  # A ticket of Linear can be in more than one repository. Mine are first, and then the priority decides.
+  defp one_each(waiting) do
+    repositories = Enum.group_by(waiting, & &1.url, & &1.repository)
+
+    waiting
+    |> Enum.map(
+      &Map.merge(&1, %{whose: whose(&1), repositories: Enum.sort(repositories[&1.url])})
+    )
+    |> Enum.sort_by(&place/1)
+    |> Enum.uniq_by(& &1.url)
+  end
+
+  defp place(ticket),
+    do: {rank(ticket.whose), ticket.priority || 5, DateTime.to_unix(ticket.finding.since)}
+
+  # Only the owner of this Koba can answer its agents.
+  defp whose(%{finding: %{rule: "agent_" <> _}}), do: :agent
+  defp whose(ticket), do: ticket.assigned
+
+  defp rank(whose) when whose in [:agent, :me], do: 0
+  defp rank(:other), do: 2
+  defp rank(_), do: 1
 
   @doc "The ticket with the state of its agent. A ticket that is done stays done."
   def with_agent(%{finding: %{state: :done}} = ticket, _work), do: ticket

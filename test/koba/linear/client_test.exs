@@ -86,6 +86,23 @@ defmodule Koba.Linear.ClientTest do
     assert [%{body: "Note", created_at: ~U[2026-12-15 08:00:00Z]}] = two.issue.comments
   end
 
+  test "K39-AC8 says whose ticket it is, and its priority, without a name" do
+    nodes = [
+      issue_node(1, %{assignee: %{isMe: true}, priority: 1}),
+      issue_node(2, %{assignee: %{isMe: false}, priority: 4.0}),
+      issue_node(3, %{assignee: nil, priority: 0})
+    ]
+
+    stub(fn _ -> page(nodes) end)
+    {:ok, found} = Client.open(["p1"], %{}, @options)
+
+    assert Enum.map(found, &{&1.issue.assigned, &1.issue.priority}) ==
+             [{:me, 1}, {:other, 4}, {:nobody, nil}]
+
+    assert_received {:request, %{"query" => query}, _}
+    assert query =~ "assignee { isMe }"
+  end
+
   test "a status gets its meaning from the file, a known name, or its type" do
     states = [
       {"Ready for QA", "started"},

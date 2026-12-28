@@ -2,8 +2,25 @@
 
 ## [Unreleased]
 
+### Added
+
+- Tickets shows the open Linear tickets that have no repository, with the reason and the text for `koba.json`. Home has
+  their number. Before, these tickets were on no page.
+- Home, Tickets, and the page of a ticket warn about a closed ticket whose pull request is still open.
+- An open pull request shows "approved" and "checks passed", and not only its problems.
+
+### Changed
+
+- A pull request that is ready for review moves its ticket to step 10, Review. A draft is step 8.
+- "Waiting for you" has your tickets first, in the order of their priority, then the ones without an assignee, and then the
+  ones of other persons. Each line says whose ticket it is. The tracker says who you are, and Koba saves no name.
+  On GitHub, the priority is the field `Priority` of the board.
+
 ### Fixed
 
+- A ticket that is "In Progress" is not "unknown" any more when Git or a pull request shows work. Its state then comes
+  from the same evidence as its step, and its page shows the reason.
+- "Waiting for you" has a ticket with work in two repositories one time, with both names.
 - "Open in the Rex app" shows the tab of the step that works now, and not only the session. It is also there between two
   steps and after the end of a run, for the newest tab. The state "works now" does the same, and each step with an open
   tab has a small button for it. The message names the tab, and says when it is closed.
