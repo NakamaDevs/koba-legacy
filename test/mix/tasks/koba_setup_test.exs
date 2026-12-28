@@ -52,6 +52,13 @@ defmodule Mix.Tasks.Koba.SetupTest do
     end
   end
 
+  test "K37-AC17 it stops when the projects come from the environment" do
+    Application.put_env(:koba, :config_text, "{}")
+    on_exit(fn -> Application.delete_env(:koba, :config_text) end)
+
+    assert_raise Mix.Error, ~r/KOBA_CONFIG_JSON/, fn -> Setup.run(["--dry-run"]) end
+  end
+
   test "K22-AC3 only yes writes the correction", context do
     say(["change default_branch trunk", "change color red", "help", "yes"])
     Setup.review(context.draft, context.source)

@@ -45,6 +45,12 @@ run = "perl scripts/test_run.pl 3"
 description = "Run every local check"
 depends = ["security:secrets", "verify:static", "verify:assets", "verify:test"]
 
+# Not a part of verify: it builds the images for two platforms, and one check waits 5 minutes. A name of a part
+# runs only this part, for example `mise run verify:server data`. See docs/specs/k37-run-on-a-server.md.
+[tasks."verify:server"]
+description = "Prove the images and the Compose file for a server, with real containers"
+run = "sh scripts/server/proof.sh"
+
 # The checks that a review of Koba runs, one by one. See docs/specs/k13-repository-tasks.md.
 [tasks.checks]
 description = "Run every check of this repository, one by one"

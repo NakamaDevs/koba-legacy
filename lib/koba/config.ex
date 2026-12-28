@@ -10,6 +10,8 @@ defmodule Koba.Config do
   alias Koba.Tickets.Progress
   alias Koba.Workspace.Local
 
+  @file_name "koba.json"
+
   @empty %{
     "schema_version" => 1,
     "github_owners" => [],
@@ -64,27 +66,33 @@ defmodule Koba.Config do
 
   @doc "No file is not an error: Koba also works without one."
   def load(path) do
-    with {:ok, text} <- File.read(path),
-         {:ok, map} <- Jason.decode(text) do
-      normalize(map)
-    else
-      {:error, :enoent} ->
-        {:ok, @empty}
+    case File.read(path) do
+      {:ok, text} -> parse(text, @file_name)
+      {:error, :enoent} -> {:ok, @empty}
+      {:error, reason} -> {:error, "koba.json cannot be read: #{:file.format_error(reason)}"}
+    end
+  end
 
-      {:error, %Jason.DecodeError{} = error} ->
-        {:error, "koba.json is not valid JSON: #{Exception.message(error)}"}
-
-      {:error, reason} ->
-        {:error, "koba.json cannot be read: #{:file.format_error(reason)}"}
+  @doc "Reads the text of the file. An error names its source: the file, or a setting of the environment."
+  def parse(text, source) do
+    case Jason.decode(text) do
+      {:ok, map} -> normalize(map, source)
+      {:error, error} -> {:error, "#{source} is not valid JSON: #{Exception.message(error)}"}
     end
   end
 
   @doc "Checks the values, and fills each one that is missing."
-  def normalize(%{"schema_version" => 1} = map) do
+  def normalize(map, source \\ @file_name)
+
+  def normalize(%{"schema_version" => 1, "linear" => linear}, _source)
+      when not is_map(linear) and linear != nil,
+      do: {:error, "linear must be an object"}
+
+  def normalize(%{"schema_version" => 1} = map, source) do
     linear = Map.merge(@empty["linear"], map["linear"] || %{})
     entries = map["repositories"] || []
 
-    with :ok <- fields("koba.json", map, @empty),
+    with :ok <- fields(source, map, @empty),
          :ok <- fields("linear", linear, @empty["linear"]),
          :ok <- list("github_owners", map["github_owners"] || [], &is_binary/1, "text"),
          :ok <- list("linear.teams", linear["teams"], &is_binary/1, "text"),
@@ -106,7 +114,7 @@ defmodule Koba.Config do
     end
   end
 
-  def normalize(_map), do: {:error, "schema_version must be 1"}
+  def normalize(_map, _source), do: {:error, "schema_version must be 1"}
 
   @doc "The entry of a repository, or nil. Names compare without case."
   def find(config, repository) do

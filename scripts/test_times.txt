@@ -38,3 +38,4 @@
 2 test/koba/tasks/watch_test.exs
 2 test/koba/workspace/local_test.exs
 1 test/koba/tasks/checks_test.exs
+4 test/koba/release_test.exs

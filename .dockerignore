@@ -1,0 +1,17 @@
+# Only these files go into the build. A new file stays out until this list names it.
+# See decision 2 of docs/specs/k37-run-on-a-server.md.
+*
+!mix.exs
+!mix.lock
+!config
+!lib
+!priv
+!assets
+priv/static/assets
+priv/static/cache_manifest.json
+priv/static/**/*.gz
+priv/static/**/*-????????????????????????????????.*
+**/node_modules
+**/.DS_Store
+**/.env*
+**/*.local.*

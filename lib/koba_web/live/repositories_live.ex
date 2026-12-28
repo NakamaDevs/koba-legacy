@@ -24,7 +24,13 @@ defmodule KobaWeb.RepositoriesLive do
     {:noreply, assign(socket, selected: selected)}
   end
 
-  defp load(socket), do: assign(socket, report: Workspace.report(), counts: Observer.counts())
+  defp load(socket),
+    do:
+      assign(socket,
+        report: Workspace.report(),
+        config_name: Workspace.config_name(),
+        counts: Observer.counts()
+      )
 
   defp linear_count(_counts, %{linear_projects: []}), do: nil
 
@@ -109,6 +115,15 @@ defmodule KobaWeb.RepositoriesLive do
       </div>
 
       <.config_notice error={@report.config_error} />
+
+      <.alert :if={@report.no_owners?} id="no-owners">
+        <.lucide name="lucide-circle-exclamation-point" />
+        <.alert_title>No GitHub account is set</.alert_title>
+        <.alert_description>
+          Koba reads no account of GitHub. Write its name in the list "github_owners" of {@config_name}, and start
+          Koba again.
+        </.alert_description>
+      </.alert>
 
       <.alert :if={@report.local_read_at == nil} id="first-read">
         <.lucide name="lucide-loader" />

@@ -60,7 +60,9 @@ KOBA_NOTIFICATIONS = "off"               # Only if you do not want the notificat
 
 Koba can run on a server, behind a reverse proxy with HTTPS. There, only one owner can sign in, with an OpenID
 provider such as the one of your other private sites. This needs the build for production, and these settings of
-its environment. Without one of them, Koba does not start. Only `PHX_SERVER` and `GITHUB_TOKEN` are different.
+its environment. [The guide for a server](docs/server.md) has each step with Docker Compose.
+Without one of these settings, Koba does not start. Only `PHX_SERVER`, `GITHUB_TOKEN`, and
+`KOBA_CONFIG_JSON` are different.
 
 | Setting | What it has |
 |---|---|
@@ -74,6 +76,7 @@ its environment. Without one of them, Koba does not start. Only `PHX_SERVER` and
 | `DATABASE_URL` | The PostgreSQL database, as `ecto://USER:PASSWORD@HOST/DATABASE`. Encode special characters of the password, for example `#` as `%23` |
 | `SECRET_KEY_BASE` | A random text of at least 64 bytes, from `mix phx.gen.secret` |
 | `GITHUB_TOKEN` | Optional. Koba reads GitHub only with it |
+| `KOBA_CONFIG_JSON` | Optional. The text of `koba.json`, with the GitHub accounts in `github_owners` |
 
 At the provider, make a client with the code flow, a secret, and `RS256`. Its only address for the return is
 `https://PHX_HOST/sign-in/callback`, with your name of the server. The client must accept its secret with
@@ -374,6 +377,7 @@ mise run git-hooks:install   # run it before each push
 - [K34: work with many computers from one Koba](docs/specs/k34-many-computers.md)
 - [K35: a migration that only makes new tables loses no data](docs/specs/k35-new-tables-lose-no-data.md)
 - [K36: sign in to the server with the OpenID provider of the owner](docs/specs/k36-sign-in-to-the-server.md)
+- [K37: run Koba on a server with Docker Compose](docs/specs/k37-run-on-a-server.md)
 - [K38: open the right tab of a step in the Rex app](docs/specs/k38-open-the-tab-of-a-step.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)

@@ -57,7 +57,10 @@ defmodule Koba.Workspace.Poller do
     {:noreply, changed_at}
   end
 
-  defp changed_at do
+  # A text of the environment cannot change while Koba runs.
+  defp changed_at, do: if(Koba.Workspace.config_text(), do: nil, else: file_changed_at())
+
+  defp file_changed_at do
     case File.stat(Koba.Workspace.config_path()) do
       {:ok, stat} -> {stat.mtime, stat.size}
       {:error, _} -> nil

@@ -41,12 +41,13 @@ earlier one then names it.
 | [K34](k34-many-computers.md) | Work with many computers from one Koba | [#56](https://github.com/NakamaDevs/koba/issues/56) | part 1: `v0.26.0` |
 | [K35](k35-new-tables-lose-no-data.md) | A migration that only makes new tables loses no data | [#67](https://github.com/NakamaDevs/koba/issues/67) | `v0.26.1` |
 | [K36](k36-sign-in-to-the-server.md) | Sign in to the server with the OpenID provider of the owner | [#74](https://github.com/NakamaDevs/koba/issues/74) | `v0.27.0` |
+| [K37](k37-run-on-a-server.md) | Run Koba on a server with Docker Compose | [#58](https://github.com/NakamaDevs/koba/issues/58) | part 1: `v0.28.0` |
 | [K38](k38-open-the-tab-of-a-step.md) | Open the right tab of a step in the Rex app | [#76](https://github.com/NakamaDevs/koba/issues/76) | `v0.27.1` |
 
 ## Not written yet
 
 These issues have the status `Needs spec` on the [board](../project-board.md). The next free
-number is K39. K37 is for [#58](https://github.com/NakamaDevs/koba/issues/58), which is in work.
+number is K39.
 
 | Issue | What the spec must decide |
 |---|---|

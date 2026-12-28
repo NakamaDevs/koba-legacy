@@ -36,6 +36,10 @@ if config_env() != :test do
     config :koba, config_file: Path.expand(file)
   end
 
+  # The text of this file, for a server without a folder for it. An empty text is a missing one.
+  text = System.get_env("KOBA_CONFIG_JSON", "")
+  if String.trim(text) != "", do: config(:koba, config_text: text)
+
   if prefix = System.get_env("KOBA_SESSION_PREFIX") do
     config :koba, session_prefix: prefix
   end

@@ -49,6 +49,25 @@ defmodule Koba.ConfigTest do
     end
   end
 
+  test "K37-AC17 a text of the environment has the same rules, and the error names its setting" do
+    assert {:ok, config} =
+             Config.parse(~s({"schema_version": 1, "github_owners": ["example"]}), "KOBA_TEXT")
+
+    assert config["github_owners"] == ["example"]
+
+    for {text, message} <- [
+          {"{", "KOBA_TEXT is not valid JSON"},
+          {"[]", "schema_version must be 1"},
+          {~s({"schema_version": 1, "owners": []}), ~s(KOBA_TEXT: unknown field "owners")},
+          {~s({"schema_version": 1, "github_owners": "a"}),
+           "github_owners must be a list of text"},
+          {~s({"schema_version": 1, "linear": "a"}), "linear must be an object"}
+        ] do
+      assert {:error, found} = Config.parse(text, "KOBA_TEXT")
+      assert found =~ message
+    end
+  end
+
   test "K11 the flow must name its branches", %{tmp_dir: root} do
     load = fn flow ->
       Config.load(write(root, ~s({"schema_version": 1, "flow": #{flow}, "repositories": []})))

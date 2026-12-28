@@ -40,6 +40,29 @@ defmodule KobaWeb.RepositoriesLiveTest do
     assert has_element?(view, "header a", "Tickets")
   end
 
+  test "K37-AC17 a server says which setting is missing or wrong", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/repositories")
+    refute has_element?(view, "#no-owners")
+
+    Koba.ServerFixture.server!()
+    start_supervised!(Koba.Computers.Connections)
+    conn = Koba.ServerFixture.visitor(conn, Koba.ServerFixture.session!())
+    Application.put_env(:koba, :config_text, "{")
+    on_exit(fn -> Application.delete_env(:koba, :config_text) end)
+    {:error, _} = Koba.Workspace.read_config()
+
+    {:ok, view, _html} = live(conn, ~p"/repositories")
+    assert has_element?(view, "#no-owners", "KOBA_CONFIG_JSON")
+    assert has_element?(view, "#config-error", "KOBA_CONFIG_JSON has an error")
+
+    text = ~s({"schema_version": 1, "github_owners": ["example"]})
+    Application.put_env(:koba, :config_text, text)
+    :ok = Koba.Workspace.read_config()
+    {:ok, view, _html} = live(conn, ~p"/repositories")
+    refute has_element?(view, "#no-owners")
+    refute has_element?(view, "#config-error")
+  end
+
   test "K6-AC3 opens the tickets of one repository or of a selection", %{conn: conn} do
     count = fn name ->
       %{

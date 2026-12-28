@@ -1,0 +1,182 @@
+# Koba on a server with Docker Compose, behind a reverse proxy with HTTPS. The guide is docs/server.md, and
+# the reasons are in docs/specs/k37-run-on-a-server.md.
+#
+# All settings come from the environment. The file opens no port of the server and uses no folder of it.
+# Each deploy runs `backup` and then `migrate`, and only then starts the new `app`.
+name: koba
+
+x-safe: &safe
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  init: true
+  cpus: 1
+  pids_limit: 256
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+# A service that works with the backups. They are in a folder that `postgres` can write to.
+x-backups: &backups
+  <<: *safe
+  image: ${KOBA_DB_IMAGE:?KOBA_DB_IMAGE is missing}
+  user: "70:70"
+  restart: "no"
+  mem_limit: 512m
+  tmpfs: ["/tmp:uid=70,gid=70,mode=0700"]
+  networks: [database]
+  working_dir: /var/lib/postgresql
+
+services:
+  app:
+    <<: *safe
+    image: ${KOBA_IMAGE:?KOBA_IMAGE is missing}
+    user: "10001:10001"
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 1g
+    tmpfs: ["/tmp:uid=10001,gid=10001,mode=0700,size=64m"]
+    environment:
+      KOBA_SERVER: "true"
+      DATABASE_URL: ecto://koba:${KOBA_DB_PASSWORD:?KOBA_DB_PASSWORD is missing}@koba-db/koba
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:?SECRET_KEY_BASE is missing}
+      PHX_HOST: ${PHX_HOST:?PHX_HOST is missing}
+      KOBA_OPENID_ISSUER: ${KOBA_OPENID_ISSUER:?KOBA_OPENID_ISSUER is missing}
+      KOBA_OPENID_SUBJECT: ${KOBA_OPENID_SUBJECT:?KOBA_OPENID_SUBJECT is missing}
+      KOBA_OPENID_CLIENT_ID: ${KOBA_OPENID_CLIENT_ID:?KOBA_OPENID_CLIENT_ID is missing}
+      KOBA_OPENID_CLIENT_SECRET: ${KOBA_OPENID_CLIENT_SECRET:?KOBA_OPENID_CLIENT_SECRET is missing}
+      KOBA_CONFIG_JSON: ${KOBA_CONFIG_JSON:?KOBA_CONFIG_JSON is missing}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:?GITHUB_TOKEN is missing}
+      LINEAR_API_KEY: ${LINEAR_API_KEY:-}
+    networks:
+      database: {}
+      proxy: { aliases: [koba] }
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+
+  db:
+    <<: *safe
+    image: ${KOBA_DB_IMAGE:?KOBA_DB_IMAGE is missing}
+    user: "70:70"
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 512m
+    shm_size: 128m
+    tmpfs:
+      - /tmp:uid=70,gid=70,mode=0700
+      - /var/run/postgresql:uid=70,gid=70,mode=0700
+    environment:
+      POSTGRES_USER: koba
+      POSTGRES_DB: koba
+      POSTGRES_PASSWORD: ${KOBA_DB_PASSWORD:?KOBA_DB_PASSWORD is missing}
+    volumes: ["database:/var/lib/postgresql"]
+    networks:
+      # Another project on the network of the proxy can also have a service with the name `db`.
+      database: { aliases: [koba-db] }
+    healthcheck:
+      # With an address, because the first start has a server without one that is not ready.
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "koba", "-d", "koba"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+
+  # The name of a backup has its time in UTC and the start of its SHA-256. It gets this name only when it is
+  # complete. KOBA_KEEP names a backup that must stay, because deploy/back.sh needs it next.
+  backup:
+    <<: *backups
+    environment: &database
+      PGHOST: koba-db
+      PGUSER: koba
+      PGPASSWORD: ${KOBA_DB_PASSWORD:?KOBA_DB_PASSWORD is missing}
+    volumes: ["backups:/var/lib/postgresql"]
+    depends_on:
+      db: { condition: service_healthy }
+    entrypoint: ["sh", "-euc"]
+    command:
+      - |
+        umask 077
+        part=koba.part
+        trap 'rm -f "$$part"' EXIT
+        pg_dump --format=custom --file="$$part" koba
+        pg_restore --list "$$part" > /dev/null
+        sync "$$part"
+        sum=$$(sha256sum "$$part" | cut -c1-12)
+        name=koba-$$(date -u +%Y%m%dT%H%M%SZ)-$$sum.dump
+        mv "$$part" "$$name"
+        echo "The backup is $$name"
+        ls | grep -Ex 'koba-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}[.]dump' | sort -r | tail -n +11 |
+          while read -r old; do
+            [ "$$old" = "$${KOBA_KEEP:-}" ] || rm -f "$$old"
+          done
+
+  migrate:
+    <<: *safe
+    image: ${KOBA_IMAGE:?KOBA_IMAGE is missing}
+    user: "10001:10001"
+    restart: "no"
+    mem_limit: 512m
+    tmpfs: ["/tmp:uid=10001,gid=10001,mode=0700,size=64m"]
+    command: ["/app/bin/koba", "eval", "Koba.Release.migrate"]
+    healthcheck: { disable: true }
+    environment:
+      DATABASE_URL: ecto://koba:${KOBA_DB_PASSWORD:?KOBA_DB_PASSWORD is missing}@koba-db/koba
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:?SECRET_KEY_BASE is missing}
+    networks: [database]
+    depends_on:
+      backup: { condition: service_completed_successfully }
+
+  # Only for deploy/back.sh. Without a name, it shows the backups. `check NAME` looks at one, and `NAME`
+  # restores it into a new database, which takes the place of the present one only when it is complete.
+  restore:
+    <<: *backups
+    profiles: [restore]
+    environment: *database
+    volumes: ["backups:/var/lib/postgresql:ro"]
+    depends_on:
+      db: { condition: service_healthy }
+    entrypoint:
+      - sh
+      - -euc
+      - |
+        form='koba-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}[.]dump'
+        if [ $$# = 0 ]; then
+          echo "The backups, the newest first:"
+          ls | grep -Ex "$$form" | sort -r || echo "There is no backup."
+          exit 0
+        fi
+        check=
+        if [ "$$1" = check ]; then check=yes; shift; fi
+        name=$${1:-}
+        if ! printf %s "$$name" | grep -Eqx "$$form" || ! [ -f "$$name" ]; then
+          echo "There is no backup with this name. Nothing changed." >&2
+          exit 2
+        fi
+        sum=$${name##*-}
+        if [ "$$(sha256sum "$$name" | cut -c1-12)" != "$${sum%.dump}" ]; then
+          echo "The backup $$name is damaged. Nothing changed." >&2
+          exit 3
+        fi
+        [ -z "$$check" ] || exit 0
+        sql() { psql -qX -v ON_ERROR_STOP=1 -d postgres "$$@"; }
+        # A restore that stopped before can leave these two.
+        sql -c 'DROP DATABASE IF EXISTS koba_restore WITH (FORCE)' -c 'DROP DATABASE IF EXISTS koba_old WITH (FORCE)'
+        sql -c 'CREATE DATABASE koba_restore TEMPLATE template0'
+        pg_restore --exit-on-error --no-owner --dbname=koba_restore "$$name"
+        sql -1 -c 'ALTER DATABASE koba RENAME TO koba_old' -c 'ALTER DATABASE koba_restore RENAME TO koba'
+        sql -c 'DROP DATABASE koba_old WITH (FORCE)' || echo "The old database koba_old is still there." >&2
+        echo "The data of $$name is back."
+      - restore
+
+networks:
+  # No way out, and no way in from the proxy.
+  database: { internal: true }
+  proxy:
+    external: true
+    name: ${KOBA_PROXY_NETWORK:?KOBA_PROXY_NETWORK is missing}
+
+volumes:
+  database: {}
+  backups: {}

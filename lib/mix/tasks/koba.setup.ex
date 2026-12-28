@@ -37,6 +37,13 @@ defmodule Mix.Tasks.Koba.Setup do
       OptionParser.parse!(arguments, strict: [dry_run: :boolean, repository: :string])
 
     Mix.Task.run("app.config")
+
+    if Workspace.config_text(),
+      do:
+        Mix.raise(
+          "The projects come from KOBA_CONFIG_JSON, so there is no file to write. Change it there."
+        )
+
     {:ok, _} = Application.ensure_all_started(:req)
 
     path = Workspace.config_path()

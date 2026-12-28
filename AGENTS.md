@@ -27,7 +27,8 @@ Koba uses the delivery model of [Atode](https://github.com/NakamaDevs/atode).
   for their addresses in the API (K31), and for the tool `start` of MCP (K33). `koba status`, `koba show`,
   `koba wait`, and the other tools of MCP only read. On the page Computers (K34), an agent must not press
   "Add a computer" or "Remove" in a real Koba, or use `mix koba.connector --add` for one, without the yes of
-  the owner. Another change
+  the owner. An agent must not deploy to a real server, run `deploy/back.sh` there, or push an image to a registry
+  without the yes of the owner (K37). Another change
   that writes to GitHub, to a repository, or to Discord needs a decision of the owner
   first. Koba never answers a question of Claude Code about trust or permission by itself. A person can publish a report to Discord by hand,
   after a confirmation in the page (K15). An agent must not press that button without the

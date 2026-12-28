@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added
+
+- Koba can run on a server with Docker Compose, behind a reverse proxy with HTTPS. The new guide `docs/server.md` has
+  each step. The `Dockerfile` makes one image for Koba and one for its PostgreSQL 18, for `linux/arm64` and
+  `linux/amd64`. Koba is not root there and writes only to memory, and `deploy/compose.yaml` opens no port of the
+  server. Each deploy makes a backup before the migration, and `deploy/back.sh` goes back to an image and a backup.
+- `KOBA_CONFIG_JSON` gives Koba the text of `koba.json` from the environment. On a server, Koba reads only the GitHub
+  accounts of this text. Without one, the page Repositories says which setting is missing.
+- `Koba.Release.migrate` runs the new migrations of a release. It refuses a database that is newer than the release.
+- `mise run verify:server` proves the images, the backup, the way back, the sign-in, and a connector with real
+  containers.
+
+### Fixed
+
+- A `koba.json` whose `linear` is not an object now shows its error. Before, Koba stopped.
+
 ## [0.27.1] - 2026-12-28
 
 ### Fixed

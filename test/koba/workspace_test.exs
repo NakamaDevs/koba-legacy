@@ -118,6 +118,55 @@ defmodule Koba.WorkspaceTest do
     assert Workspace.sources() == ["Example/cloud", "Example/quiet"]
   end
 
+  test "K37-AC17 the text of the environment wins over the file, and an error keeps the last projects",
+       %{tmp_dir: root} do
+    path = Path.join(root, "koba.json")
+    File.write!(path, @file_text)
+    before = Application.get_env(:koba, :config_file)
+
+    on_exit(fn ->
+      Application.delete_env(:koba, :config_text)
+
+      if before,
+        do: Application.put_env(:koba, :config_file, before),
+        else: Application.delete_env(:koba, :config_file)
+    end)
+
+    Application.put_env(:koba, :config_file, path)
+    assert :ok = Workspace.read_config()
+    assert Workspace.config()["linear"]["teams"] == ["APP"]
+    assert Workspace.config_name() == "koba.json"
+
+    Application.put_env(
+      :koba,
+      :config_text,
+      ~s({"schema_version": 1, "github_owners": ["example"]})
+    )
+
+    assert :ok = Workspace.read_config()
+    assert Workspace.owners(Workspace.config()) == ["example"]
+    assert Workspace.config()["repositories"] == []
+    assert Workspace.config_name() == "KOBA_CONFIG_JSON"
+
+    Application.put_env(:koba, :config_text, "{")
+    assert {:error, "KOBA_CONFIG_JSON is not valid JSON" <> _ = message} = Workspace.read_config()
+    assert Workspace.config_error() == message
+    assert Workspace.owners(Workspace.config()) == ["example"]
+  end
+
+  test "K37-AC17 a server does not use the accounts of its image" do
+    assert Workspace.owners(Koba.Config.empty()) == Application.fetch_env!(:koba, :owners)
+    refute Workspace.report().no_owners?
+
+    Koba.ServerFixture.server!()
+    assert Workspace.owners(Koba.Config.empty()) == []
+    assert Workspace.owners(%{"github_owners" => ["example"]}) == ["example"]
+    assert Workspace.report().no_owners?
+    # Without an account, Koba asks GitHub nothing.
+    assert :ok = Workspace.observe()
+    assert Workspace.report().github_read_at
+  end
+
   test "K26 gives one folder for each repository, and a submodule only without a clone" do
     Workspace.observe(
       fn ->

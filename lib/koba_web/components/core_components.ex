@@ -248,11 +248,15 @@ defmodule KobaWeb.CoreComponents do
   attr :error, :string, required: true
 
   def config_notice(assigns) do
+    assigns = assign(assigns, name: Koba.Workspace.config_name())
+
     ~H"""
     <.alert :if={@error} id="config-error" variant="destructive">
       <.lucide name="lucide-circle-exclamation-point" />
-      <.alert_title>koba.json has an error</.alert_title>
-      <.alert_description>{@error}. Koba uses the last good file.</.alert_description>
+      <.alert_title>{@name} has an error</.alert_title>
+      <.alert_description>
+        {@error}. Koba uses the last good {if @name == "koba.json", do: "file", else: "text"}.
+      </.alert_description>
     </.alert>
     """
   end

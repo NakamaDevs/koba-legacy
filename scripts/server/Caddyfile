@@ -1,0 +1,15 @@
+# The proxy of the proof, with an own certificate authority. It reaches Koba by the name of the guide.
+{
+	admin off
+	skip_install_trust
+	local_certs
+}
+
+koba.example.test {
+	reverse_proxy koba:4000
+}
+
+# The invented provider works in the network of `app`.
+id.example.test {
+	reverse_proxy koba:9100
+}

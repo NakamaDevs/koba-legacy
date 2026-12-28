@@ -7,6 +7,7 @@ defmodule Koba.Workspace do
 
   @topic "workspace"
   @id 1
+  @text_setting "KOBA_CONFIG_JSON"
 
   def subscribe, do: Phoenix.PubSub.subscribe(Koba.PubSub, @topic)
 
@@ -34,10 +35,26 @@ defmodule Koba.Workspace do
       Path.join(Application.fetch_env!(:koba, :workspace), "koba.json")
   end
 
-  @doc "Reads the file. An error keeps the last good file, and the page shows the error."
-  def read_config(path \\ config_path()) do
-    result = Config.load(path)
+  @doc """
+  The text of the file from the environment, or nil. It wins over each file, because a server has no
+  folder for one. See `docs/specs/k37-run-on-a-server.md`.
+  """
+  def config_text, do: Application.get_env(:koba, :config_text)
 
+  @doc "What the owner corrects when the projects are wrong."
+  def config_name, do: if(config_text(), do: @text_setting, else: "koba.json")
+
+  @doc "Reads the text or the file. An error keeps the last good one, and the page shows the error."
+  def read_config do
+    case config_text() do
+      nil -> read_config(config_path())
+      text -> keep(Config.parse(text, @text_setting))
+    end
+  end
+
+  def read_config(path), do: keep(Config.load(path))
+
+  defp keep(result) do
     case result do
       {:ok, config} -> save(config: config, config_error: nil)
       {:error, message} -> save(config_error: message)
@@ -51,10 +68,13 @@ defmodule Koba.Workspace do
 
   def config_error, do: last_read().config_error
 
-  @doc "The GitHub accounts from the file, or from the local settings."
+  @doc """
+  The GitHub accounts from the file, or from the local settings. The local settings of a server are the ones
+  of its image, so they do not count there. See `docs/specs/k37-run-on-a-server.md`.
+  """
   def owners(config) do
     case config["github_owners"] do
-      [] -> Application.fetch_env!(:koba, :owners)
+      [] -> if(ServerMode.on?(), do: [], else: Application.fetch_env!(:koba, :owners))
       owners -> owners
     end
   end
@@ -109,6 +129,7 @@ defmodule Koba.Workspace do
       totals: totals(rows),
       config: config,
       config_error: read.config_error,
+      no_owners?: owners(config) == [],
       local_read_at: read.local_read_at,
       github_read_at: read.github_read_at
     }

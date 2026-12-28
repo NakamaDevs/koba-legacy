@@ -1,0 +1,122 @@
+defmodule Koba.ReleaseTest do
+  @moduledoc """
+  `Koba.Release.migrate` of `docs/specs/k37-run-on-a-server.md`. It runs in an own Erlang, as in the image,
+  because Koba already works in the one of the tests. The database is new, and the test removes it.
+  """
+  use ExUnit.Case, async: true
+
+  @unknown 99_991_231_235_959
+
+  setup do
+    config = Application.fetch_env!(:koba, Koba.Repo)
+    name = "koba_test_release_#{System.pid()}_#{System.unique_integer([:positive])}"
+    server = Keyword.take(config, ~w(username password hostname port)a)
+
+    {:ok, admin} = Postgrex.start_link(server ++ [database: "postgres"])
+    Postgrex.query!(admin, ~s(CREATE DATABASE "#{name}"), [])
+
+    on_exit(fn ->
+      {:ok, admin} = Postgrex.start_link(server ++ [database: "postgres"])
+      Postgrex.query!(admin, ~s(DROP DATABASE "#{name}" WITH \(FORCE\)), [])
+    end)
+
+    database = start_supervised!({Postgrex, server ++ [database: name]})
+    %{database: database, repo: server ++ [database: name]}
+  end
+
+  # The calls run in a new Erlang that only knows the settings of this database.
+  defp migrate(repo) do
+    paths = Enum.flat_map(:code.get_path(), &[~c"-pa", &1])
+    {:ok, peer, _node} = :peer.start(%{connection: :standard_io, args: paths})
+
+    try do
+      {:ok, _} = :peer.call(peer, Application, :ensure_all_started, [:logger])
+      :ok = :peer.call(peer, Logger, :configure, [[level: :error]])
+      :ok = :peer.call(peer, Application, :load, [:koba])
+      :ok = :peer.call(peer, Application, :put_env, [:koba, :ecto_repos, [Koba.Repo]])
+      :ok = :peer.call(peer, Application, :put_env, [:koba, Koba.Repo, repo])
+
+      result =
+        try do
+          :peer.call(peer, Koba.Release, :migrate, [], 60_000)
+        catch
+          _kind, reason -> {:error, inspect(reason)}
+        end
+
+      started =
+        for {name, _, _} <- :peer.call(peer, :application, :which_applications, []), do: name
+
+      names = :peer.call(peer, :erlang, :registered, [])
+      {result, started, names}
+    after
+      :peer.stop(peer)
+    end
+  end
+
+  defp columns(database) do
+    Postgrex.query!(
+      database,
+      "SELECT table_name, column_name, data_type FROM information_schema.columns " <>
+        "WHERE table_schema = 'public' ORDER BY 1, 2",
+      []
+    ).rows
+  end
+
+  defp migrations(database),
+    do:
+      Postgrex.query!(
+        database,
+        "SELECT version, inserted_at FROM schema_migrations ORDER BY 1",
+        []
+      ).rows
+
+  test "K37-AC9 makes all tables, changes nothing the second time, and starts no part of Koba", %{
+    database: database,
+    repo: repo
+  } do
+    assert {:ok, started, names} = migrate(repo)
+
+    files = Path.wildcard(Application.app_dir(:koba, "priv/repo/migrations/*.exs"))
+    before = {columns(database), migrations(database)}
+    assert length(elem(before, 1)) == length(files)
+    assert Enum.any?(elem(before, 0), &match?(["computers" | _], &1))
+
+    refute :koba in started
+    refute :phoenix in started
+
+    for name <- names,
+        do: refute(String.starts_with?(inspect(name), ["Koba", "KobaWeb"]), inspect(name))
+
+    assert {:ok, _, _} = migrate(repo)
+    assert {columns(database), migrations(database)} == before
+  end
+
+  test "K37-AC10 refuses a database that is newer than the image, and changes nothing", %{
+    database: database,
+    repo: repo
+  } do
+    Postgrex.query!(
+      database,
+      "CREATE TABLE schema_migrations (version bigint PRIMARY KEY, inserted_at timestamp(0))",
+      []
+    )
+
+    Postgrex.query!(database, "INSERT INTO schema_migrations VALUES ($1, now())", [@unknown])
+    before = {columns(database), migrations(database)}
+
+    assert {{:error, text}, _, _} = migrate(repo)
+    assert text =~ "#{@unknown}"
+    assert text =~ "Restore the backup of this version"
+    refute text =~ repo[:password] <> "@"
+    assert {columns(database), migrations(database)} == before
+  end
+
+  test "K37-AC9 an error of a wrong address does not show the password" do
+    for password <- ["invented#text", "invented/text", "invented?text", "invented@text"] do
+      url = "ecto://koba:#{password}@koba-db.example.test/koba"
+      assert {{:error, text}, _, _} = migrate(url: url)
+      assert text =~ "DATABASE_URL is not correct"
+      refute text =~ "invented"
+    end
+  end
+end
