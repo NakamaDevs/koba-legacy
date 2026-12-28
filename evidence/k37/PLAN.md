@@ -195,9 +195,9 @@ The part `proxy`:
 | The images | `Dockerfile`, `.dockerignore` |
 | The deploy | `deploy/compose.yaml`, `deploy/back.sh` |
 | The workflow | `.github/workflows/image.yml`, `scripts/server/image.sh` |
-| The code | `lib/koba/release.ex`, `lib/koba/config.ex`, `lib/koba/workspace.ex`, `lib/koba/workspace/poller.ex`, `lib/mix/tasks/koba.setup.ex`, `lib/koba_web/components/core_components.ex`, `lib/koba_web/live/repositories_live.ex`, `config/runtime.exs` |
+| The code | `lib/koba/release.ex`, `lib/koba/config.ex`, `lib/koba/workspace.ex`, `lib/koba/workspace/poller.ex`, `lib/koba/tickets/store.ex`, `lib/mix/tasks/koba.setup.ex`, `lib/koba_web/components/core_components.ex`, `lib/koba_web/live/repositories_live.ex`, `config/runtime.exs` |
 | The proof | `mise.toml`, `scripts/server/proof.sh`, `scripts/server/lib.sh`, `scripts/server/images.sh`, `scripts/server/versions.sh`, `scripts/server/safe.sh`, `scripts/server/data.sh`, `scripts/server/proxy.sh`, `scripts/server/provider.exs`, `scripts/server/client.exs`, `scripts/server/connector.exs`, `scripts/server/Caddyfile` |
-| The tests | `test/koba/server_files_test.exs`, `test/koba/server_guide_test.exs`, `test/koba/image_workflow_test.exs`, `test/koba/release_test.exs`, `test/koba/config_test.exs`, `test/koba/workspace_test.exs`, `test/koba/git_fixture_test.exs`, `test/mix/tasks/koba_setup_test.exs`, `test/koba_web/live/repositories_live_test.exs`, `scripts/test_times.txt` |
+| The tests | `test/koba/server_files_test.exs`, `test/koba/server_guide_test.exs`, `test/koba/image_workflow_test.exs`, `test/koba/release_test.exs`, `test/koba/config_test.exs`, `test/koba/workspace_test.exs`, `test/koba/git_fixture_test.exs`, `test/koba/observer_test.exs`, `test/mix/tasks/koba_setup_test.exs`, `test/koba_web/live/repositories_live_test.exs`, `scripts/test_times.txt` |
 | The documents | `docs/server.md`, `docs/specs/k37-run-on-a-server.md`, `docs/specs/README.md`, `README.md`, `AGENTS.md`, `CHANGELOG.md` |
 | The evidence | `evidence/k37/PLAN.md`, `evidence/k37/NOTES.md`, `evidence/k37/sign-in-1280.png`, `evidence/k37/sign-in-375.png`, `evidence/k37/computers-1280.png`, `evidence/k37/computers-375.png`, `evidence/k37/repositories-1280.png`, `evidence/k37/repositories-375.png` |
 | Only for the release | `mix.exs` |

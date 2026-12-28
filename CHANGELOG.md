@@ -19,6 +19,8 @@
 ### Fixed
 
 - A `koba.json` whose `linear` is not an object now shows its error. Before, Koba stopped.
+- On a busy computer, a ticket that needs more than 5 seconds to save no longer stops the read of the repositories. Koba
+  now waits up to 40 seconds.
 
 ## [0.27.1] - 2026-12-28
 

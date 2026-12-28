@@ -180,6 +180,12 @@ on to its container. So a lost connection ended `migrate` and `restore`, and the
 
 ## The tests
 
+- **The local checks failed one time on 2026-12-28,** at a load of about 60: `test/koba_web/api_test.exs:495` stopped in its setup,
+  after 5 seconds in `Koba.Tickets.Store.save`. A save makes about 18 small writes, and Jido waits only 5 seconds for all of
+  them. The real Koba has the same limit, and there the read of the repositories stops. The limit in `lib/koba/tickets/store.ex` is
+  now 40 seconds. The new test in `test/koba/observer_test.exs` makes each write 0.4 seconds slower. It fails with the old limit.
+  Jido and `runic` keep their own limits of 5 seconds for a part of a save, and a slower part is still an error.
+  This correction is newer than the images of the proof, and the containers did not run again.
 - **After the rebase on `18fd8be` (0.27.1),** `mise run verify` passes on 2026-12-28: 1,090 tests, 0 failures. `main` changed only
   tests, the version, and documents, so the images and the containers did not run again. This branch does not change
   `test/support/agent_fixture.ex` any more: the limit of 30 seconds is the one of `main`.

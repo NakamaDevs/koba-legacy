@@ -4,6 +4,10 @@ defmodule Koba.Tickets.Store do
   alias Jido.AgentServer
   alias Koba.Tickets.{Finding, Issue, Ticket, TicketAgent}
 
+  # A save makes many small writes. Jido waits 5 seconds for all of them by default, and then the caller exits.
+  # A busy computer can need more. Each write has its own limit in Jido, and its error comes back as an answer.
+  @wait :timer.seconds(40)
+
   @spec observe(String.t(), Issue.t(), Finding.t()) :: :ok | {:error, term()}
   def observe(repository, %Issue{} = issue, %Finding{} = finding),
     do: save(repository, issue.number, dump(issue, finding))
@@ -13,9 +17,9 @@ defmodule Koba.Tickets.Store do
     with {:ok, address} <- Jido.agent_address(Koba.Jido, id(repository, number)),
          :ok <- ensure_created(address),
          {:ok, server} <- Jido.activate_agent(Koba.Jido, address),
-         :ok <- AgentServer.await_ready(server),
+         :ok <- AgentServer.await_ready(server, @wait),
          {:ok, signal} <- TicketAgent.observed_signal(%{ticket: ticket}),
-         {:ok, %{status: :committed}} <- AgentServer.call(server, signal) do
+         {:ok, %{status: :committed}} <- AgentServer.call(server, signal, @wait) do
       :ok
     else
       {:ok, turn} -> {:error, {:not_committed, turn}}

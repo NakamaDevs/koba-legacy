@@ -44,6 +44,22 @@ defmodule Koba.ObserverTest do
     assert Observer.report("example/repo") == before
   end
 
+  # A save makes many small writes, and Jido waits only 5 seconds for all of them by default.
+  test "a slow save is not an error" do
+    Koba.Repo.query!("""
+    CREATE FUNCTION slow_save() RETURNS trigger LANGUAGE plpgsql AS
+    $$ BEGIN PERFORM pg_sleep(0.4); RETURN NEW; END $$
+    """)
+
+    Koba.Repo.query!("""
+    CREATE TRIGGER slow_save BEFORE UPDATE ON jido_persistence_records
+    FOR EACH STATEMENT EXECUTE FUNCTION slow_save()
+    """)
+
+    assert :ok = Observer.observe("example/repo", reader([issue(1, "a")]))
+    assert [%{number: 1}] = Observer.report("example/repo").tickets
+  end
+
   test "a closed issue leaves the report" do
     assert :ok = Observer.observe("example/repo", reader([issue(1, "a"), issue(2, "b")]))
     assert :ok = Observer.observe("example/repo", reader([issue(2, "b")]))
