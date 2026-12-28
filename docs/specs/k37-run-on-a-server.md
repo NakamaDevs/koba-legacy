@@ -96,8 +96,11 @@ nothing. The settings page, the move of the history, and the schedule are part 2
 20. **`sh deploy/back.sh <image> <backup>` goes back.** Without arguments, it shows the backups. It checks both
     arguments, stops `app`, makes a backup of the present state, restores, runs the migrations of the image, starts it, and
     waits until it is healthy. The migrations are for a backup that is older than the image. Until the restore is
-    complete, a failure starts the old `app` again. A lost connection before the restore does the same. After this
-    point, it does not stop the way back.
+    complete, a failure starts the old `app` again. A lost connection or Ctrl-C before the restore does the same.
+    From the restore on, both change nothing: the restore and the migration are containers without the terminal, and
+    `back.sh` waits for their end. The number of the database `koba` shows if the restore is complete, and not the exit
+    status of its container. When Docker or the database gives no answer, no app starts, because the old one must never
+    start with restored data.
 21. **A restore goes into a new database first.** Only a complete one takes the place of the present one. A damaged
     backup changes nothing.
 22. **The way back uses no `down` migration,** because some migrations of Koba cannot give deleted data back.
@@ -133,6 +136,8 @@ The owner added this on 2026-12-28, in "Two parts" of the issue.
 - What Koba stored after a backup is not in it. After the way back, the owner can need to add a computer or sign in
   again. The backup of decision 20 still has this data.
 - The backups are on the disk of the server. A lost disk loses them too. The guide shows how to copy one.
+- A new start of the server, or `kill -9`, ends `deploy/back.sh` in the middle. Then no `app` runs until the owner uses the
+  same command again.
 - `/health` says that the pages answer. It does not check the database.
 - An administrator of Docker on the server can read the settings.
 - A new `KOBA_DB_PASSWORD` does not change the password of a database that exists. The guide has the command.
@@ -232,6 +237,8 @@ Scenario: K37-AC13 Go back
   When the owner runs deploy/back.sh with the image and the backup of version 1
   Then version 1 is healthy with its data, and a backup of the state of version 2 is there
   And an image without a digest, or a missing argument, stops nothing and changes nothing
+  And a lost connection or Ctrl-C before the restore starts version 2 again with its data
+  And a lost connection or Ctrl-C during the restore or the migration does not stop the way back
 
 Scenario: K37-AC14 Use it through the proxy
   Given the proxy with HTTPS and the invented provider

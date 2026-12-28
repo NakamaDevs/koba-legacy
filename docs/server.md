@@ -203,9 +203,14 @@ sh back.sh registry.example.com/koba@sha256:... koba-20270102T030405Z-0123456789
 - What Koba stored after the backup is not there any more. Maybe you must sign in or add a computer again.
 - **Change `KOBA_IMAGE` in `.env` to the old image after it.** The next deploy uses the settings.
 
-If the connection to the server ends before the restore starts, the Koba of before starts again. After this point,
-`back.sh` goes on alone: it restores, and starts the image. Sign in to the server again, and look with
-`docker compose ps`. If no `app` runs, use the same command of `back.sh` again.
+If the connection to the server ends, or you press Ctrl-C, the moment decides:
+
+- Before the restore starts, the Koba of before starts again.
+- After it started, `back.sh` goes on to its end without your terminal: it restores, runs the migrations, and starts the
+  image.
+
+Sign in to the server again, wait some minutes, and look with `docker compose ps`. If the server itself stopped, or
+something ended `back.sh` with force, it cannot go on. Then no `app` runs. Use the same command of `back.sh` again.
 
 To restore only the data, use the present image and a backup.
 

@@ -194,32 +194,65 @@ defmodule Koba.ServerFilesTest do
     assert String.replace(environment["KOBA_OPENID_CLIENT_SECRET"], "$$", "$") == secret
   end
 
-  # A false `docker` that writes its calls to a file. It fails when a call has the text of FAIL.
+  # A false `docker` that writes its calls to a file. It fails when a call has the text of FAIL. SIGNAL goes to all
+  # programs of the script when a call has the text of AT, as from a terminal. As the real one, `compose run` then
+  # stops its container, but not with `--detach`. DATA is the end of the restore: `new` or `old` data, or `lost`.
   defp back(root, arguments, options \\ []) do
     calls = Path.join(root, "calls")
     docker = Path.join(root, "docker")
+    for name <- ["calls", "number", "sent", "failed"], do: File.rm(Path.join(root, name))
 
-    File.write!(docker, """
+    File.write!(docker, ~S"""
     #!/bin/sh
-    echo "$KOBA_IMAGE $*" >> "#{calls}"
-    case "$*" in *" ps "*) echo old-app ;; esac
-    if [ -n "$HANG_UP" ]; then case "$*" in *"$HANG_UP"*) kill -HUP $PPID ;; esac; fi
+    cd "${0%/*}"
+    echo "$KOBA_IMAGE $*" >> calls
+    case "$*" in
+      *"--detach -T --no-deps --label "*" restore "*)
+        case "$DATA" in new) echo 2 > number ;; lost) : > number ;; esac ;;
+    esac
+    if [ -n "$AT" ] && ! [ -e sent ]; then
+      case "$*" in
+        *"$AT"*)
+          : > sent
+          kill "-$SIGNAL" 0
+          case "$*" in *"run --rm"*) exit 129 ;; esac ;;
+      esac
+    fi
+    case "$*" in
+      "compose ps --quiet --status running app") echo old-app ;;
+      "compose ps --quiet db") echo db ;;
+      "ps --all "*) all=$*; echo "box${all##*-}" ;;
+      "exec db "*) if [ -e number ]; then cat number; else echo 1; fi ;;
+      *State.Status*) echo exited ;;
+      *State.ExitCode*" box$FAILED_BOX") echo 1 ;;
+      *State.ExitCode*) echo 0 ;;
+    esac
     if [ -n "$FAIL" ]; then case "$*" in *"$FAIL"*) exit 1 ;; esac; fi
     """)
 
     File.chmod!(docker, 0o755)
+    # The pauses between two tries have no use here.
+    File.write!(Path.join(root, "sleep"), "#!/bin/sh\n")
+    File.chmod!(Path.join(root, "sleep"), 0o755)
 
-    # With `closed`, nobody can read the output, as after a lost connection.
+    # With `closed`, nobody can read the output, as after a lost connection. An own group of processes gets the
+    # signal, and not the tests.
     script = if options[:closed], do: ~s(exec "$@" >&- 2>&-), else: ~s(exec "$@")
     shell = options[:shell] || "sh"
+    own_group = ~S|$SIG{$_} = "DEFAULT" for qw(HUP INT TERM); setpgrp; exec @ARGV or die|
 
     {text, status} =
-      System.cmd("sh", ["-c", script, "sh", shell, "deploy/back.sh" | arguments],
+      System.cmd(
+        "perl",
+        ["-e", own_group, "sh", "-c", script, "sh", shell, "deploy/back.sh" | arguments],
         env: %{
           "PATH" => root <> ":" <> System.get_env("PATH"),
           "KOBA_IMAGE" => "present",
           "FAIL" => options[:fail] || "",
-          "HANG_UP" => options[:hang_up] || ""
+          "FAILED_BOX" => options[:failed_box] || "none",
+          "AT" => options[:at] || "",
+          "SIGNAL" => options[:signal] || "HUP",
+          "DATA" => options[:data] || "new"
         },
         stderr_to_stdout: true
       )
@@ -227,8 +260,11 @@ defmodule Koba.ServerFilesTest do
     calls =
       case File.read(calls) do
         {:ok, lines} ->
-          for line <- String.split(lines, "\n", trim: true),
-              do: String.replace(line, "compose ", "", global: false)
+          for line <- String.split(lines, "\n", trim: true) do
+            line
+            |> String.replace("compose ", "", global: false)
+            |> String.replace(~r/koba\.back=[0-9]+-[0-9]+/, "koba.back=RUN")
+          end
 
         {:error, :enoent} ->
           []
@@ -261,72 +297,104 @@ defmodule Koba.ServerFilesTest do
     {text, 0, calls} = back(root, [@digest, @backup])
     assert text =~ "Set KOBA_IMAGE to this image"
 
-    assert calls ==
+    # The commands that only look are not a part of the order.
+    acts = Enum.reject(calls, &(&1 =~ ~r{^\S+ (ps|inspect|exec|wait|logs|rm) }))
+
+    assert acts ==
              Enum.map(
                [
                  "config --quiet",
                  "image inspect #{@digest}",
                  "run --rm -T --no-deps restore check #{@backup}",
-                 "ps --quiet --status running app",
                  "stop app",
                  "up --detach --no-deps --wait db",
                  "run --rm -T --no-deps -e KOBA_KEEP=#{@backup} backup",
-                 "run --rm -T --no-deps restore #{@backup}",
-                 "run --rm -T --no-deps migrate",
+                 "run --detach -T --no-deps --label koba.back=RUN-restore restore #{@backup}",
+                 "run --detach -T --no-deps --label koba.back=RUN-migrate migrate",
                  "up --detach --no-deps --wait app"
                ],
                &"#{@digest} #{&1}"
              )
   end
 
+  defp old_app?(calls), do: List.last(calls) == "#{@digest} start old-app"
+  defp new_app?(calls), do: Enum.any?(calls, &(&1 =~ "--wait app"))
+
   test "K37-AC13 a failure before the end of the restore starts the old app again", %{
     tmp_dir: root
   } do
-    for fail <- ["KOBA_KEEP=", "restore koba-"] do
-      File.rm(Path.join(root, "calls"))
-      {text, status, calls} = back(root, [@digest, @backup], fail: fail)
+    for options <- [[fail: "KOBA_KEEP="], [failed_box: "restore", data: "old"]] do
+      {text, status, calls} = back(root, [@digest, @backup], options)
       assert status != 0
       assert text =~ "The old app runs again"
-      assert List.last(calls) == "#{@digest} start old-app"
-      refute Enum.any?(calls, &(&1 =~ "--wait app"))
+      assert old_app?(calls)
+      refute new_app?(calls)
     end
 
     # Before the stop, there is nothing to repair.
     for fail <- ["config", "restore check"] do
-      File.rm(Path.join(root, "calls"))
       {_text, status, calls} = back(root, [@digest, @backup], fail: fail)
       assert status != 0
       refute Enum.any?(calls, &(&1 =~ ~r/ (stop|start|up) /))
     end
   end
 
+  test "K37-AC13 the database decides which app starts, and not the end of the restore", %{
+    tmp_dir: root
+  } do
+    # The restore stopped after it gave the new database its name.
+    {_, 0, calls} = back(root, [@digest, @backup], failed_box: "restore", data: "new")
+    assert new_app?(calls)
+    refute Enum.any?(calls, &(&1 =~ "start old-app"))
+
+    # Without an answer of the database, or after a failed migration, no app starts.
+    for {options, wanted} <- [
+          {[data: "lost"], "the data is not known"},
+          {[fail: "State.Status", data: "old"], "the data is not known"},
+          {[failed_box: "migrate"], "the migration failed"}
+        ] do
+      {text, status, calls} = back(root, [@digest, @backup], options)
+      assert status != 0, inspect({options, text})
+      assert text =~ wanted
+      refute new_app?(calls)
+      refute Enum.any?(calls, &(&1 =~ "start old-app"))
+    end
+  end
+
   # `sh` is `dash` on Debian and Ubuntu, and `bash` on macOS. They do not treat a signal in the same way.
-  test "K37-AC13 a lost connection does not leave Koba stopped", %{tmp_dir: root} do
+  test "K37-AC13 a lost connection or Ctrl-C does not leave Koba stopped", %{tmp_dir: root} do
     shells = Enum.filter(~w(sh dash bash), &System.find_executable/1)
 
-    for shell <- shells, closed <- [false, true] do
-      options = [shell: shell, closed: closed]
+    for(
+      shell <- shells,
+      closed <- [false, true],
+      signal <- ["HUP", "INT"],
+      do: [shell: shell, closed: closed, signal: signal]
+    )
+    |> Task.async_stream(&signals(Path.join(root, Enum.join(Keyword.values(&1), "-")), &1),
+      max_concurrency: 4,
+      timeout: 60_000
+    )
+    |> Enum.each(fn result -> assert result == {:ok, :ok} end)
+  end
 
-      for hang_up <- ["stop app", "KOBA_KEEP="] do
-        File.rm(Path.join(root, "calls"))
-        {_, status, calls} = back(root, [@digest, @backup], [hang_up: hang_up] ++ options)
-        assert {status, List.last(calls)} == {129, "#{@digest} start old-app"}, inspect(options)
-      end
+  defp signals(root, options) do
+    File.mkdir_p!(root)
 
-      for more <- [[], [hang_up: "restore koba-"]], fail <- ["KOBA_KEEP=", "restore koba-"] do
-        File.rm(Path.join(root, "calls"))
-        {_, status, calls} = back(root, [@digest, @backup], [fail: fail] ++ more ++ options)
-        assert {status, List.last(calls)} == {1, "#{@digest} start old-app"}, inspect(options)
-      end
-
-      # When the restore is good, the old app must not get its data. So the new app starts.
-      for hang_up <- ["restore koba-", "--no-deps migrate"] do
-        File.rm(Path.join(root, "calls"))
-        {_, _, calls} = back(root, [@digest, @backup], [hang_up: hang_up] ++ options)
-        assert List.last(calls) == "#{@digest} up --detach --no-deps --wait app"
-        refute Enum.any?(calls, &(&1 =~ "start old-app"))
-      end
+    for at <- ["stop app", "KOBA_KEEP="] do
+      {_, status, calls} = back(root, [@digest, @backup], [at: at] ++ options)
+      assert {status != 0, old_app?(calls)} == {true, true}, inspect({at, options})
+      refute new_app?(calls)
     end
+
+    # From the restore on, the way back goes on to its end.
+    for at <- ["-restore restore", "wait boxrestore", "-migrate migrate", "wait boxmigrate"] do
+      {_, status, calls} = back(root, [@digest, @backup], [at: at] ++ options)
+      assert {status, new_app?(calls)} == {0, true}, inspect({at, options})
+      refute Enum.any?(calls, &(&1 =~ "start old-app"))
+    end
+
+    :ok
   end
 
   test "K37-AC13 without arguments, it only shows the backups", %{tmp_dir: root} do

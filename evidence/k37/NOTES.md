@@ -127,8 +127,8 @@ of the workflow during it.
 checks pass, with the two for K37-AC19. The images and the Compose file did not change, so the other parts did not run
 again. The review and this run found:
 
-- With `dash`, a lost connection during `back.sh` left Koba stopped. Now the old app starts again. The part `data` sends a
-  real `HUP` with a closed output, and `server_files_test.exs` does it with each shell that this computer has.
+- With `dash`, a lost connection during `back.sh` left Koba stopped. Now the old app starts again. This test sent `HUP` only
+  to the shell, so it missed the next defect.
 - The check of the order of K37-AC11 also passed without a start of `backup`. Now it fails then.
 - The first run of the corrected part failed. The part for K37-AC12 had deleted a row of `schema_migrations`, so `migrate`
   failed, and `app` did not run before the way back. So the old line "app did not stop" proved nothing. Now `app` must be
@@ -137,7 +137,27 @@ again. The review and this run found:
   Now the end of `proof.sh` also knows this name. The pattern is tested with four names, but no new run was stopped at
   this moment.
 
+**After the second review,** only `back.sh` and its tests changed. So only the part `data` ran again, and all its checks pass:
+80, with the two for K37-AC19. A terminal sends `HUP` or `INT` to all programs of the script, and `docker compose run` sends it
+on to its container. So a lost connection ended `migrate` and `restore`, and then no Koba ran, or the old app started.
+
+- Now both containers start without the terminal. `back.sh` waits for their end, and the number of the database decides
+  which app starts.
+- The part `data` sends `HUP` and `INT` to the group of all programs, with `dash` and a closed output. Each signal comes
+  at three moments: when Compose stops `app`, when the database `koba_restore` is there, and when `migrate` works. Before the
+  restore, version 2 ran again (status 129 and 130). Later, the way back ended with 0, version 1 was healthy, and all
+  3,000,000 rows of the backup were there.
+- A signal during the stop of `app` had one more defect, from reading: Docker goes on with the stop, so a start at once does
+  nothing. Now `back.sh` waits for the end of the stop first.
+- The new tests found two more defects without an output. `bash` 3.2 put the text of a failed `echo` into the next
+  `$(...)`, and `back.sh` then waited without an end. With `dash`, a good way back ended with the status 1.
+- The old `back.sh` fails 4 of the tests for K37-AC13. 4 wrong changes of the new one, one by one, each made a test fail.
+- Not tested: a real terminal that closes, a new start of the server in the middle, and Docker without an answer with real
+  containers. The false `docker` of `server_files_test.exs` tests the last one.
+
 ## The tests
+
+- After the corrections of the second review, `mise run verify` passes: 1,090 tests, 0 failures.
 
 - After the corrections of the review, `mise run verify` passes: 1,089 tests, 0 failures. Two tests of K33 had often failed at
   a high load, also on `main`, after 5 seconds in `wait_for`. The limit is now 30 seconds. The cause is not proven.

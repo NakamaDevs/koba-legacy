@@ -176,7 +176,9 @@ The part `proxy`:
 ### 10. The corrections of the review (added on 2026-12-28)
 
 - `deploy/back.sh`: a lost connection before the restore starts the old `app` again, also with `dash`. From the restore on,
-  only the result of each command decides. Tests: `server_files_test.exs` and the part `data`, for AC13.
+  `restore` and `migrate` are containers without the terminal, and the number of the database decides which app starts.
+  Tests: `server_files_test.exs` and the part `data` send `HUP` and `INT` to all programs of the script, before the
+  restore, during it, and during the migration, for AC13.
 - `docs/server.md` and the limits of the spec: a value of `.env` between two `'`, and the second name `app`.
 - `scripts/server/data.sh`: the check of the order of AC11 needs a start of `backup` in the events.
 - `scripts/server/data.sh`: `app` must be healthy before the checks of AC13. Before, the part for AC12 left a deleted row,

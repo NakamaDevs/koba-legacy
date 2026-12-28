@@ -100,19 +100,60 @@ check "K37-AC13 a missing argument is refused" refuses "Nothing changed" back "$
 check "K37-AC13 an unknown backup is refused" refuses "Nothing changed" back "$one" koba-20200103T000000Z-000000000001.dump
 check "K37-AC13 app did not stop" same "$now healthy" "$(ended app StartedAt) $(health app)"
 sql "INSERT INTO invented_things (name) VALUES ('the last one')" >> "$LOG" 2>&1
-# A lost connection: nobody can read the output, and HUP comes while Compose stops app. `dash` is the `sh` of
-# many servers.
-lost() {
+# `signal NAME WHEN BACKUP` starts the way back to version 1, and sends the signal to all its programs when WHEN is
+# true. A terminal does the same for a lost connection (HUP) and for Ctrl-C (INT). Nobody can read the output.
+# `dash` is the `sh` of many servers.
+signal() {
   shell=$(command -v dash || command -v sh)
-  "$shell" "$WORK/deploy/back.sh" "$one" "$first" > /dev/null 2>&- &
-  lost=$!
-  until_true 60 not running app
-  kill -HUP "$lost"
-  ! wait "$lost"
+  perl -e 'setpgrp; $SIG{$_} = "DEFAULT" for qw(HUP INT); exec @ARGV or die' \
+    "$shell" "$WORK/deploy/back.sh" "$one" "$3" > /dev/null 2>&- &
+  signaled=$!
+  if ! wait_for "$2"; then
+    echo "the moment did not come"
+    status=unknown
+    kill -TERM -- "-$signaled"
+    return 1
+  fi
+  kill "-$1" -- "-$signaled"
+  echo "sent $1"
+  wait "$signaled"
+  status=$?
+  echo "the way back ended with $status"
 }
-check "K37-AC13 a lost connection stops the way back" lost
-check "K37-AC13 version 2 runs again after it" until_true 60 is_health app healthy
-check "K37-AC13 it is still version 2" same "$two" "$(version)"
+# Without a pause, because the restore is short.
+wait_for() {
+  end=$(($(date +%s) + 90))
+  until "$1"; do [ "$(date +%s)" -lt "$end" ] || return 1; done
+}
+one_offs() {
+  docker ps --all --quiet --filter "label=com.docker.compose.project=$NAME" \
+    --filter label=com.docker.compose.oneoff=True "$@"
+}
+works() { [ -n "$(one_offs --filter status=running --filter "label=com.docker.compose.service=$1")" ]; }
+stops() {
+  docker events --since "$began" --until "$(date +%s)" --filter "container=$running_app" --filter event=kill \
+    --format stopped | grep -q stopped
+}
+restores() {
+  works restore && docker exec "$database" psql -qXAt -U koba -d postgres -c 'SELECT datname FROM pg_database' |
+    grep -qx koba_restore
+}
+migrates() { works migrate; }
+database=$(compose ps --quiet db)
+
+early() {
+  running_app=$(compose ps --quiet --no-trunc app)
+  began=$(date +%s)
+  signal "$1" stops "$first" && [ "$status" != 0 ]
+}
+late() { signal "$1" "$2" "$large" && [ "$status" = 0 ]; }
+for name in HUP INT; do
+  check "K37-AC13 $name before the restore stops the way back" early "$name"
+  check "K37-AC13 $name before the restore: version 2 runs again" until_true 60 is_health app healthy
+  check "K37-AC13 $name before the restore: it is still version 2 with its data" \
+    same "$two t" "$(version) $(has_table invented_things && echo t)"
+done
+
 check "K37-AC13 the way back is good" back "$one" "$first"
 check "K37-AC13 version 1 runs" same "$one" "$(version)"
 check "K37-AC13 version 1 is healthy" is_health app healthy
@@ -121,6 +162,25 @@ steady() { echo "$1" | grep -E '^(computers|sign_ins|sign_in_sessions) '; }
 check "K37-AC13 the data of version 1 is there" same "$(steady "$one_rows")" "$(steady "$(rows)")"
 check "K37-AC13 the state of version 2 is in a backup" \
   in_backups "pg_restore --data-only --table=invented_things --file=- '$(newest)' | grep -q 'the last one'"
+
+# A longer restore, so that the signal comes in the middle of it.
+sql "CREATE TABLE much AS SELECT n, md5(n::text) FROM generate_series(1, 3000000) n" >> "$LOG" 2>&1
+make_backup >> "$LOG" 2>&1
+large=$(newest)
+for name in HUP INT; do
+  for moment in restores migrates; do
+    sql "DROP TABLE much" >> "$LOG" 2>&1
+    set_to KOBA_IMAGE "$two"
+    check "K37-AC13 version 2 runs before $name" deploy
+    check "K37-AC13 $name when it $moment does not stop the way back" late "$name" "$moment"
+    check "K37-AC13 $name when it $moment: version 1 is healthy" same "$one healthy" "$(version) $(health app)"
+    check "K37-AC13 $name when it $moment: the data is the one of the backup" same 3000000 "$(sql 'SELECT count(*) FROM much')"
+    check "K37-AC13 $name when it $moment: the table of version 2 is gone" not has_table invented_things
+    check "K37-AC13 $name when it $moment: no container of the way back stays" \
+      same "" "$(one_offs)"
+  done
+done
+sql "DROP TABLE much" >> "$LOG" 2>&1
 set_to KOBA_IMAGE "$one"
 
 # K37-AC11, the number of the backups
