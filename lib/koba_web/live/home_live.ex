@@ -2,20 +2,21 @@ defmodule KobaWeb.HomeLive do
   @moduledoc "What is pressing in all repositories."
   use KobaWeb, :live_view
 
-  alias Koba.{Board, Observer, Workspace}
+  alias Koba.{Board, Observer, Pulls, Workspace}
 
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket) do
       Observer.subscribe()
       Workspace.subscribe()
+      Pulls.subscribe()
     end
 
     {:ok, socket |> assign(page_title: "Home") |> load()}
   end
 
   @impl true
-  def handle_info(event, socket) when event in [:observed, :workspace_observed],
+  def handle_info(event, socket) when event in [:observed, :workspace_observed, :pulls_observed],
     do: {:noreply, load(socket)}
 
   defp load(socket),

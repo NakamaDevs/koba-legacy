@@ -198,12 +198,28 @@ defmodule KobaWeb.CoreComponents do
         <p :if={pull.reasons != []} class="text-muted-foreground">
           {Enum.join(pull.reasons, ", ")}
         </p>
+        <.pull_signs signs={pull.signs} />
       </div>
       <p :if={@more > 0} class="text-muted-foreground">and {@more} more</p>
       <p :if={@merged > 0} class="text-muted-foreground">
         {@merged} merged, {Koba.Flow.text(@place)}
       </p>
     </div>
+    """
+  end
+
+  @doc "What is good about an open pull request, such as an approved review."
+  attr :signs, :list, required: true
+
+  def pull_signs(assigns) do
+    ~H"""
+    <span
+      :if={@signs != []}
+      data-signs
+      class="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400"
+    >
+      <.lucide name="lucide-check" /> {Enum.join(@signs, ", ")}
+    </span>
     """
   end
 

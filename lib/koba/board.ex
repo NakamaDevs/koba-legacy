@@ -109,10 +109,10 @@ defmodule Koba.Board do
           {"agent_done", :done, nil, "The agent says that it is done."}
 
         :works ->
-          {"agent_step", state(step), :agent, "The agent works at step #{step}."}
+          {"agent_step", Progress.state(step), :agent, "The agent works at step #{step}."}
 
         _ ->
-          {"agent_step", state(step), :person,
+          {"agent_step", Progress.state(step), :person,
            "The agent stopped at step #{step}, without a question."}
       end
 
@@ -124,12 +124,6 @@ defmodule Koba.Board do
       waiting_for: waiting_for
     }
   end
-
-  defp state(step) when step in 1..5, do: :clarifying
-  defp state(step) when step in 6..9, do: :building
-  defp state(step) when step in 10..14, do: :verifying
-  defp state(step) when step in 16..18, do: :releasing
-  defp state(_step), do: :accepting
 
   def selected?(_name, []), do: true
   def selected?(nil, _only), do: false

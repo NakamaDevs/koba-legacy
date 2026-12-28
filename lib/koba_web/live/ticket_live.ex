@@ -222,6 +222,7 @@ defmodule KobaWeb.TicketLive do
               <p class="flex flex-wrap items-center gap-x-2">
                 <.pull_state state={pull.state} />
                 <span :if={pull.reasons != []}>{Enum.join(pull.reasons, ", ")}</span>
+                <.pull_signs signs={pull.signs} />
                 <span :if={pull.base} class="text-muted-foreground">
                   {if pull.state == :merged, do: "merged into", else: "goes to"}
                   <code>{pull.base}</code>

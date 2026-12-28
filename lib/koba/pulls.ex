@@ -185,6 +185,7 @@ defmodule Koba.Pulls do
       state: state(pull, reasons),
       place: pull["place"],
       reasons: reasons,
+      signs: signs(pull),
       at: time(pull["merged_at"] || pull["updated_at"])
     }
   end
@@ -202,6 +203,7 @@ defmodule Koba.Pulls do
       state: :not_found,
       place: nil,
       reasons: [],
+      signs: [],
       at: nil
     }
   end
@@ -222,6 +224,18 @@ defmodule Koba.Pulls do
         pull["checks"] in ["FAILURE", "ERROR"] && "failed check",
         pull["review"] == "CHANGES_REQUESTED" && "changes requested",
         quiet >= @quiet_days && "no update for #{quiet} days"
+      ],
+      & &1
+    )
+  end
+
+  defp signs(%{"merged_at" => "" <> _}), do: []
+
+  defp signs(pull) do
+    Enum.filter(
+      [
+        pull["review"] == "APPROVED" && "approved",
+        pull["checks"] == "SUCCESS" && "checks passed"
       ],
       & &1
     )
