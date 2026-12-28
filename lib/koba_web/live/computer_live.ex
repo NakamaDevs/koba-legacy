@@ -3,7 +3,7 @@ defmodule KobaWeb.ComputerLive do
   use KobaWeb, :live_view
 
   alias Koba.Computers
-  alias Koba.Computers.Connections
+  alias Koba.Computers.{Connections, Message}
 
   @reasons %{
     "unknown_folder" => "It does not have this clone in the folders of its file any more.",
@@ -85,13 +85,11 @@ defmodule KobaWeb.ComputerLive do
   # Nil also says that no message can have this name.
   defp branch(item), do: item["branch"] || "no known branch"
 
-  defp last_commit(%{"last_commit_at" => nil}), do: "not known"
   defp last_commit(%{"last_commit_at" => "none"}), do: "none"
 
-  # The time has the zone of the other computer.
+  # An old row can have a time that no message can have now.
   defp last_commit(%{"last_commit_at" => text}) do
-    {:ok, time, _offset} = DateTime.from_iso8601(text)
-    local_time(time)
+    if time = Message.time(text), do: local_time(time), else: "not known"
   end
 
   attr :item, :map, required: true
@@ -212,8 +210,9 @@ defmodule KobaWeb.ComputerLive do
                   :if={clone["worktrees_outside"] == nil}
                   class="text-sm text-amber-700 dark:text-amber-400"
                 >
-                  Worktrees not known. Git gave no answer in time or cannot read this clone, Koba cannot
-                  send the name of a worktree, or the clone has more than 2,000 worktrees.
+                  Worktrees not known. Git gave no answer in time or cannot read this clone, its branch
+                  data has a link, Koba cannot send the name of a worktree, or the clone has more than
+                  2,000 worktrees.
                 </p>
                 <p
                   :if={clone["worktrees_outside"] not in [nil, 0]}

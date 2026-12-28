@@ -117,7 +117,8 @@ defmodule Koba.Computers.Message do
   defp good?("folder", folder), do: folder?(folder)
   defp good?("repository", name), do: repository?(name)
   defp good?("branch", branch), do: branch == nil or text?(branch, 500)
-  defp good?("last_commit_at", time), do: time?(time)
+  # Nil says that Git gave no answer, and this text says that there is no commit.
+  defp good?("last_commit_at", time), do: time in [nil, "none"] or time(time) != nil
   defp good?("worktrees", worktrees), do: items?(worktrees, &worktree?/1)
   defp good?(name, number) when name in ~w(changes worktrees_outside), do: number?(number)
 
@@ -136,11 +137,14 @@ defmodule Koba.Computers.Message do
   defp number?(number),
     do: number == nil or (is_integer(number) and number in 0..10_000_000)
 
-  # Nil says that Git gave no answer, and this text says that there is no commit.
-  defp time?(time) when time in [nil, "none"], do: true
-
-  defp time?(text),
-    do: text?(text, 40) and match?({:ok, _time, _offset}, DateTime.from_iso8601(text))
+  @doc "The time in UTC, or nil when a page cannot show it. Erlang knows no local time long before 1970."
+  def time(text) do
+    with true <- text?(text, 40),
+         {:ok, %{year: year} = time, _offset} when year in 1970..9999 <-
+           DateTime.from_iso8601(text),
+         do: time,
+         else: (_ -> nil)
+  end
 
   @doc "If this is one line of text that is not longer than this."
   def text?(text, longest) do

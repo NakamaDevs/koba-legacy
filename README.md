@@ -288,6 +288,8 @@ connector must be on the same computer. Do not make a tunnel for a connector, su
 - The connector starts no filter of a clone. So a file of Git LFS can count as changed when only its time changed.
   `git status` in this clone corrects the number.
 - "Not known" on the page says that Git gave no good answer. It does not say that nothing changed.
+- The connector reads nothing of a clone or a worktree with a link in its branch data, such as `.git/refs`. The page
+  then says "not known". When the link goes out of the folder, the page does not show the clone.
 
 See [the rules](docs/specs/k34-many-computers.md).
 

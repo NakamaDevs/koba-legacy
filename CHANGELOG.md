@@ -10,7 +10,7 @@
   comes back by itself after sleep or a lost network. In this version, the connector must be on the computer of the
   server. `README.md` has the commands. The connector starts no program that the settings of a clone name, such as a
   filter. When Git gives no good answer, the page says "not known". A clone with a value that Koba cannot send does not
-  stop the state of the other clones.
+  stop the state of the other clones. The connector reads nothing of a clone with a link in its branch data.
 
 ### Fixed
 

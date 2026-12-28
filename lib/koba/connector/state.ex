@@ -105,53 +105,44 @@ defmodule Koba.Connector.State do
   # Git removes only the ends of lines.
   defp named(folder, from), do: folder |> String.replace(~r/[\r\n]+\z/, "") |> Path.expand(from)
 
-  # `git-new-workdir` makes a clone whose branches are links to another one. A single branch, or a table
-  # of branches, can also be such a link.
-  defp own_data?(git, permitted?) do
-    names = ~w(HEAD config config.worktree packed-refs refs worktrees)
+  # No link in the data of the branches goes out, as `git-new-workdir` makes them.
+  defp own_data?(git, permitted?), do: Enum.all?(links(git), &permitted?.(real(&1)))
 
-    Enum.all?(names, &own?(Path.join(git, &1), permitted?)) and
-      Enum.all?(~w(refs/heads reftable), &own_folder?(Path.join(git, &1), permitted?))
+  # The links in the data of the branches. Git would follow them, so with one, inside or not, it reads
+  # nothing. The search never goes behind a link. In `worktrees`, it looks only at the entries.
+  defp links(git) do
+    names = ~w(HEAD config config.worktree packed-refs commondir refs reftable)
+
+    Enum.flat_map(names, &links(Path.join(git, &1), 1_000)) ++
+      links(Path.join(git, "worktrees"), 1)
   end
 
-  defp own?(path, permitted?),
-    do: match?({:error, _}, File.read_link(path)) or permitted?.(real(path))
-
-  # The folder and all below it. The search follows no link there, so it has an end.
-  defp own_folder?(path, permitted?) do
-    folder = real(path)
-    permitted?.(folder) and own_files?(folder, permitted?)
-  end
-
-  defp own_files?(folder, permitted?) do
-    case File.ls(folder) do
-      {:ok, names} ->
-        Enum.all?(names, fn name ->
-          path = Path.join(folder, name)
-          own?(path, permitted?) and (link?(path) or own_files?(path, permitted?))
-        end)
-
-      # A file, or a folder that is missing.
-      {:error, _} ->
-        true
+  defp links(path, levels) do
+    with false <- link?(path), true <- levels > 0, {:ok, names} <- File.ls(path) do
+      Enum.flat_map(names, &links(Path.join(path, &1), levels - 1))
+    else
+      true -> [path]
+      # The last level, a file, or a folder that is missing.
+      _ -> []
     end
   end
 
   defp link?(path), do: match?({:ok, _}, File.read_link(path))
 
   # Git keeps an old entry of a worktree. Its folder can be missing, or have another repository now.
-  # With tables of branches, a worktree has its own ones.
   defp worktree_of?(folder, clone, roots) do
     git = real(git_folder(folder))
 
     Path.dirname(git) == Path.join(clone, "worktrees") and common(git) == clone and
-      own_folder?(Path.join(git, "reftable"), &permitted?(&1, roots))
+      own_data?(git, &permitted?(&1, roots))
   end
 
   defp read({name, directory}, roots, limit) do
-    case Git.worktrees(directory, limit) do
-      nil -> unknown(name)
-      [main | worktrees] -> read(name, directory, main, worktrees, roots, limit)
+    with [] <- links(real(git_folder(directory))),
+         [main | worktrees] <- Git.worktrees(directory, limit) do
+      read(name, directory, main, worktrees, roots, limit)
+    else
+      _ -> unknown(name)
     end
   end
 
@@ -182,12 +173,16 @@ defmodule Koba.Connector.State do
 
   # The list of Git can have the branch of an old entry, so the folder says which one it has.
   defp worktree({name, path}, roots, limit) do
-    %{
-      "folder" => name,
-      "branch" => Git.branch(path, limit),
-      "changes" => changes(path, roots, limit),
-      "last_commit_at" => Git.last_commit_at(path, [], limit)
-    }
+    if links(real(git_folder(path))) == [] do
+      %{
+        "folder" => name,
+        "branch" => Git.branch(path, limit),
+        "changes" => changes(path, roots, limit),
+        "last_commit_at" => Git.last_commit_at(path, [], limit)
+      }
+    else
+      unknown(name)
+    end
   end
 
   # The setting `core.worktree` can name a work folder outside all folders. Nobody reads that one.

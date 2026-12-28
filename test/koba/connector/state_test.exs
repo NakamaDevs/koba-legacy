@@ -350,15 +350,102 @@ defmodule Koba.Connector.StateTest do
     git = clone!.(Path.join(context.folder, "table"), ["--ref-format=reftable"])
     link!.(table, Path.join(git, "reftable/" <> Path.basename(table)))
 
-    # The link goes to a clone in the folders, and the link there goes out.
+    # The link goes to a link in the folders, and that one goes out.
     git = clone!.(Path.join(context.folder, "chain"), [])
-    link!.(Path.join(context.folder, "links-refs-heads/.git/refs"), Path.join(git, "refs"))
+    link!.(Path.join(context.folder, "links-refs-heads/.git/refs/heads"), Path.join(git, "refs"))
 
-    # A link that stays in the folders is good, as before.
-    link!.("main", Path.join(context.app, ".git/refs/heads/other"))
     clone!.(Path.join(context.folder, "good-tables"), ["--ref-format=reftable"])
 
     assert Map.keys(accepted!(context)) == ["work/app", "work/good-tables"]
+  end
+
+  test "K34-AC7 Git reads nothing in a clone with a link that stays inside", context do
+    outside = repository!(Path.join(context.tmp_dir, "outside"), "git@github.com:Example/no.git")
+    there = Path.join(outside, ".git")
+
+    unknown = %{
+      "repository" => nil,
+      "branch" => nil,
+      "changes" => nil,
+      "last_commit_at" => nil,
+      "worktrees" => [],
+      "worktrees_outside" => nil
+    }
+
+    clone! = fn name, options ->
+      path = Path.join(context.folder, name)
+      File.mkdir_p!(path)
+      git!(path, ["init", "-q" | options])
+      git!(path, ["remote", "add", "origin", "git@github.com:Example/x.git"])
+      Path.join(path, ".git")
+    end
+
+    # The link stays inside, and behind it is a link that goes out.
+    git = clone!.("behind", [])
+    File.rm_rf!(Path.join(git, "objects"))
+    File.ln_s!(Path.join(there, "objects"), Path.join(git, "objects"))
+    File.mkdir!(Path.join(context.folder, "data"))
+    File.ln_s!(Path.join(there, "refs/heads"), Path.join(context.folder, "data/out"))
+    File.ln_s!(Path.join(context.folder, "data"), Path.join(git, "refs/heads/x"))
+    # Git reads the commit outside.
+    assert git!(Path.dirname(git), ~w(log -1 --branches --format=%s)) == "first"
+
+    # Circles, which a search behind the links would follow.
+    File.ln_s!("..", Path.join(clone!.("circle", []), "refs/heads/up"))
+    git = clone!.("circle-tables", ["--ref-format=reftable"])
+    File.ln_s!("../..", Path.join(git, "reftable/up"))
+
+    # Each name of the rule is a link to its data at another place in the same Git folder.
+    names =
+      ~w(HEAD config config.worktree packed-refs commondir worktrees refs refs/heads) ++
+        ~w(refs/heads/main refs/remotes reftable worktrees/x)
+
+    for name <- names do
+      git = clone!.("name-" <> String.replace(name, "/", "-"), [])
+      path = Path.join(git, name)
+      moved = Path.join(git, "moved")
+      File.mkdir_p!(Path.dirname(path))
+
+      cond do
+        File.exists?(path) -> File.rename!(path, moved)
+        name == "commondir" -> File.write!(moved, ".\n")
+        true -> File.mkdir!(moved)
+      end
+
+      File.ln_s!(moved, path)
+    end
+
+    {app, clones} = context |> accepted!() |> Map.pop!("work/app")
+    assert %{"branch" => "main", "changes" => 0, "last_commit_at" => "20" <> _} = app
+    assert map_size(clones) == 3 + length(names)
+
+    for {folder, clone} <- clones,
+        do: assert(clone == Map.put(unknown, "folder", folder))
+
+    assert folder(context, "work/behind") == {:ok, clones["work/behind"]}
+  end
+
+  test "K34-AC7 Git reads nothing in a worktree with a link", context do
+    for name <- ~w(x y z),
+        do: git!(context.app, ["worktree", "add", "-q", ".worktrees/" <> name])
+
+    entries = Path.join(context.app, ".git/worktrees")
+    outside = Path.join(context.tmp_dir, "outside")
+    for file <- [outside, Path.join(entries, "x/moved")], do: File.write!(file, "")
+    # The first link stays inside, and the second one goes out.
+    File.ln_s!("moved", Path.join(entries, "x/config.worktree"))
+    File.ln_s!(outside, Path.join(entries, "z/config.worktree"))
+
+    assert %{"branch" => "main", "worktrees" => [x, y]} = accepted!(context)["work/app"]
+
+    assert x == %{
+             "folder" => "work/app/.worktrees/x",
+             "branch" => nil,
+             "changes" => nil,
+             "last_commit_at" => nil
+           }
+
+    assert %{"folder" => "work/app/.worktrees/y", "branch" => "y", "changes" => 0} = y
   end
 
   test "K34-AC7 a worktree with the tables of another repository is not in the state", context do

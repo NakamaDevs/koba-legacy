@@ -93,7 +93,16 @@ defmodule Koba.Computers.MessageTest do
     ],
     "branch" => [String.duplicate("a", 501), "a\u0085b", "a\nb", <<255>>, 1],
     "changes" => [-1, 10_000_001, 1.5, "1"],
-    "last_commit_at" => ["yesterday", String.duplicate("1", 41), 1],
+    "last_commit_at" => [
+      "yesterday",
+      String.duplicate("1", 41),
+      1,
+      "1900-01-01T00:00:00Z",
+      "1969-12-31T23:59:59Z",
+      # The zone puts both into another year.
+      "1970-01-01T00:00:00+01:00",
+      "9999-12-31T23:59:59-01:00"
+    ],
     "worktrees_outside" => [-1, 10_000_001, "1"]
   }
 

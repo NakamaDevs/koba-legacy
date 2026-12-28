@@ -105,7 +105,8 @@ from another address is not possible in this release. Part 1 is the base for the
     page shows each value as plain text. A state has at most 2,000 clones. Single clones (`folder`) cannot make it larger
     than one message `state` can be: the server refuses the clone. The computer uses the same rules before it sends a
     state, so one clone cannot stop the others: a value that the server would refuse is null, and no folder is there two
-    times. With more than 2,000 clones, it sends `refused` with `file_error`.
+    times. With more than 2,000 clones, it sends `refused` with `file_error`. A time must be in the years 1970 to 9999
+    in UTC, because a page cannot show each other one. The page shows "not known" for a wrong time in an old row.
 21. **The computer sends its state** when it connects, every 5 minutes, and when the owner presses "Read again". That
     button is there for the computer (`read`) and for each clone (`read_folder`). The computer does one read at a time:
     a request during a read gets the result of the next one. One command of Git has 30 seconds, one clone has 2
@@ -133,8 +134,13 @@ from another address is not possible in this release. Part 1 is the base for the
 24. **The server names a clone as `work/app`,** the name of the folder and the path below it. The connector accepts only
     a name that its own search found in the folders of the file. It refuses an absolute path, `..`, and a link that
     goes out of the folder, before it starts a program there. A clone whose Git folder uses the branches of another
-    repository, with `commondir` or with a link that goes out, is also not in the state. This is also true for a link of
-    one branch, of a folder of branches, or of a table in `reftable`.
+    repository, with `commondir` or with a link that goes out, is also not in the state.
+
+    **With a link in the branch data, the connector reads nothing there with Git.** This data is `HEAD`, `config`,
+    `config.worktree`, `packed-refs`, `commondir`, `worktrees` with its entries, and `refs` and `reftable` with all below them. The rule
+    is the same for a clone and for a worktree, and the connector does not look behind a link. When all these links stay
+    in the folder, the clone or the worktree is in the state as not known. The link of `.git` itself is not a part of
+    this rule: it must stay in the folder.
 25. **A worktree outside the folders of the file stays private.** The connector does not read it, and sends only the
     number of such worktrees. A clone or a worktree in a folder can also name a work folder outside, with
     `core.worktree`. The connector does not look for changes there, and `changes` is null. Git also keeps old entries of
@@ -154,7 +160,7 @@ from another address is not possible in this release. Part 1 is the base for the
     Null in a number says that Git gave no good answer. The page then says "not known", and never "no changes".
     Null in `branch` or `repository` says that there is none, or that Koba cannot send its name. The page then says "no
     known branch", or shows no repository. `last_commit_at` is a time, `"none"` when Git says that there is no
-    commit, or null when Git gave no good answer.
+    commit, or null when Git gave no good answer. All are null when the branch data has a link (decision 24).
 
     Code, names of changed files, commit messages, transcripts, keys, logins, absolute paths, and the address of a
     remote stay on the computer. An address of a remote can have a token.
@@ -264,6 +270,7 @@ Scenario: K34-AC7 A folder that is not on the list
   When the server asks for another folder, an absolute path, a path with "..", or a link that goes out
   Then the connector refuses it with "unknown_folder", and starts no program there
   And a worktree outside the folders is only a number in the state
+  And a clone with a link in its branch data that stays in the folder is not known, and Git reads nothing in it
 
 Scenario: K34-AC8 The file of the computer
   When the server sends each message of the list
@@ -305,6 +312,7 @@ Scenario: K34-AC14 A wrong message from a computer
   When a computer sends an unknown field, a wrong type, too many bytes, or the identifier of another computer
   Then the server saves nothing from it, and the last good state of each computer stays
   And a branch name with HTML is plain text on the page
+  And both pages show the lowest and the highest value of each field, and an old row with a wrong time
 
 Scenario: K34-AC15 A Koba without another computer
   Given the settings of the version before

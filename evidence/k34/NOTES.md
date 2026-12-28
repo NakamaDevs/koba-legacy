@@ -172,6 +172,30 @@ and the page shows the clones in that order.
 
 `mise run verify` passes after these corrections: 943 tests, 0 failures. `main` had no new commit.
 
+## The corrections after the sixth review
+
+The review had two findings. Each cause now has one rule. The new tests ran first with the code from before the
+corrections, and failed:
+
+| Finding | Correction | With the old code |
+|---|---|---|
+| K34-AC7: behind a link that stays inside, a second link went to a clone outside | With a link in the branch data of a clone or a worktree, the connector reads nothing there with Git, and does not look behind the link. When all links stay inside, the clone is there as not known. When one goes out, the clone is not in the state, as before | The state had the time of the last commit outside |
+| K34-AC14: the server saved a time that the page cannot show, so the page of the computer had an error and no "Remove" | Both sides accept only the years 1970 to 9999 in UTC, from one place. The page shows "not known" for a wrong time in an old row | The page had the same error, with 1900 |
+
+The rule for links looks at `HEAD`, `config`, `config.worktree`, `packed-refs`, `commondir`, `worktrees` with its
+entries, and `refs` and `reftable` with all below them. A test has each of these names, the proved case, and two
+circles. `lib/koba/connector/state.ex` is 5 lines shorter. A clone whose tool makes such links, or a `HEAD` that is a
+link, is now "not known". Before, the page showed its state.
+
+A server on port 4577 with an own database showed what the connector reads in a good clone with two worktrees, one of
+them with a link, in a clone with a link inside, in one with a circle, and in one with a link that goes out. The last
+one was not on the page. This time, a script saved the state, and no connector process ran. A second computer had an old
+row with the years 1900, 1970, and 9999. Chromium showed both without an error and without a page wider than the
+screen, and "Remove" removed the second one: links in [1280 pixels](links-1280.png) and [375 pixels](links-375.png), the
+old row in [1280 pixels](old-row-1280.png) and [375 pixels](old-row-375.png).
+
+`mise run verify` passes after these corrections: 947 tests, 0 failures. `main` had no new commit.
+
 ## Limits of this proof
 
 - No computer slept. A network that stops without a close takes the place of it.

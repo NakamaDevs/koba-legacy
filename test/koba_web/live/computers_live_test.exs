@@ -6,7 +6,7 @@ defmodule KobaWeb.ComputersLiveTest do
   import Phoenix.LiveViewTest
 
   alias Koba.{Computers, Connector, Repo}
-  alias Koba.Computers.Connections
+  alias Koba.Computers.{Connections, Message}
 
   setup {Koba.FolderFixture, :folder}
 
@@ -154,7 +154,13 @@ defmodule KobaWeb.ComputersLiveTest do
 
     for text <-
           ["branch not known", "changes not known", "commit: not known", "Worktrees not"] ++
-            ["gave no answer", "cannot read", "cannot send the name", "more than 2,000"],
+            [
+              "gave no answer",
+              "cannot read",
+              "cannot send the name",
+              "more than 2,000",
+              "has a link"
+            ],
         # Each cause that the computer can have.
         do: assert(has_element?(page, "[data-clone='work/broken']", text))
 
@@ -207,6 +213,94 @@ defmodule KobaWeb.ComputersLiveTest do
 
     {:ok, page, _html} = live(conn, ~p"/computers/#{id}")
     assert has_element?(page, "[data-clone]", html)
+  end
+
+  defp worktrees(folders, time) do
+    for folder <- folders,
+        do: %{"folder" => folder, "branch" => "", "changes" => 0, "last_commit_at" => time}
+  end
+
+  test "K34-AC14 both pages show the lowest and the highest value of each field", %{conn: conn} do
+    long = String.duplicate("a", 100)
+    name = &String.pad_trailing(&1, 1_000, "a")
+    first = "1970-01-01T00:00:00Z"
+    last = "9999-12-31T23:59:59Z"
+
+    low = %{
+      "folder" => "a",
+      "repository" => "a/b",
+      "branch" => "",
+      "last_commit_at" => first,
+      "worktrees" => worktrees(["b"], first)
+    }
+
+    high = %{
+      "folder" => name.("work/high"),
+      "repository" => long <> "/" <> long,
+      "branch" => String.duplicate("ü", 500),
+      "changes" => 10_000_000,
+      "last_commit_at" => last,
+      "worktrees" => worktrees([name.("work/")], last),
+      "worktrees_outside" => 10_000_000
+    }
+
+    empty = Map.new(clone(%{}), fn {field, _} -> {field, nil} end)
+    empty = %{empty | "folder" => "work/empty", "worktrees" => []}
+    most = for n <- 1..1_997, do: clone(%{"folder" => "c/#{n}"})
+    full = clone(%{"worktrees" => worktrees(Enum.map(1..2_000, &"w/#{&1}"), nil)})
+
+    for {version, rex, clones} <- [
+          {"0", "off", []},
+          {String.duplicate("9", 40), "works", [clone(low), clone(high), empty | most]},
+          {"1", "not_installed", [full]}
+        ] do
+      fields = %{"id" => nil, "version" => version, "rex" => rex, "clones" => clones}
+      assert {:ok, {:state, nil, state}} = Message.from_computer("state", fields)
+      id = saved!("computer #{rex}", [])
+      :ok = Computers.save_state(id, state, DateTime.utc_now())
+
+      {:ok, view, _html} = live(conn, ~p"/computers")
+      assert has_element?(view, "#computer-#{id}", "#{length(clones)} clone")
+      {:ok, page, _html} = live(conn, ~p"/computers/#{id}")
+      assert has_element?(page, "#clones", "Clones (#{length(clones)})")
+      assert has_element?(page, "#remove-yes")
+
+      if rex == "works" do
+        for %{"last_commit_at" => time} = clone <- [low, high],
+            {kind, folder} <- [
+              {"clone", clone["folder"]},
+              {"worktree", hd(clone["worktrees"])["folder"]}
+            ] do
+          {:ok, time, 0} = DateTime.from_iso8601(time)
+          assert has_element?(page, "[data-#{kind}='#{folder}']", Koba.Tasks.clock(time))
+        end
+      end
+    end
+  end
+
+  test "K34-AC14 an old row with a wrong time stops no page and no removal", %{conn: conn} do
+    times = ["1900-01-01T00:00:00Z", "9999-12-31T23:59:59-14:00", "yesterday", "", 1]
+
+    clones =
+      for {time, n} <- Enum.with_index(times) do
+        worktrees = worktrees(["w/#{n}"], time)
+        clone(%{"folder" => "c/#{n}", "last_commit_at" => time, "worktrees" => worktrees})
+      end
+
+    # The database can have such a row from a version without the limits.
+    id = saved!("old", clones)
+    {:ok, view, _html} = live(conn, ~p"/computers")
+    assert has_element?(view, "#computer-#{id}", "5 clones")
+
+    {:ok, page, _html} = live(conn, ~p"/computers/#{id}")
+
+    for n <- 0..4,
+        item <- ["[data-clone='c/#{n}'] > div", "[data-worktree='w/#{n}']"],
+        do: assert(has_element?(page, item, "commit: not known"))
+
+    page |> element("#remove-yes") |> render_click()
+    assert_redirect(page, ~p"/computers")
+    refute Computers.get(id)
   end
 
   test "K34-AC16 a visitor who cannot start an agent changes nothing", %{conn: conn, port: port} do
