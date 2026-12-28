@@ -403,6 +403,8 @@ defmodule Koba.RunnerTest do
     assert main(source) == before
     assert [question] = Questions.open(run)
     assert Enum.map(question.parts["answers"], & &1["name"]) == ["Do it", "Try again", "Stop"]
+    # K42-AC8: words, and not an identifier.
+    assert question.parts["why_now"] == "No test or task proves this yet: It finds a link"
 
     # K23-AC18: the yes is for this commit.
     assert :ok = Work.answer(question.id, "Do it")
@@ -410,6 +412,80 @@ defmodule Koba.RunnerTest do
     proof = (run |> Attempts.list() |> Attempts.valid())[12].proof
     assert proof["owner"] and proof["commit"] == main(source)
     refute proof["commit"] == before
+  end
+
+  # Step 7 checked the criterion by hand, because no test can prove it.
+  defp by_hand!(root) do
+    handoff!(root, 7, %{
+      files: ["lib/link.ex", "test/link_test.exs"],
+      evidence: [%{criterion: "K1-AC1", checked: "I opened the page and saw the link."}]
+    })
+
+    does!(root, 7, "mkdir -p lib test; echo code > lib/link.ex; echo no > test/link_test.exs")
+  end
+
+  test "K42-AC1 K42-AC2 K42-AC5 one question about a result that no test can prove", context do
+    %{root: root, source: source} = context
+    run = middle!(root, "headless")
+    before = main(source)
+    by_hand!(root)
+    run = run |> launch!() |> waits()
+
+    assert Enum.count(steps(run), &(elem(&1, 0) == 7)) == 1
+    assert main(source) == before
+    assert [%{reason: "koba:results", parts: parts} = question] = Questions.open(run)
+
+    assert [%{"text" => "It finds a link", "checked" => "I opened the page and saw the link."}] =
+             parts["results"]
+
+    # The owner reads words, and not the identifier of a criterion.
+    refute Jason.encode!(Map.delete(parts, "results")) =~ "K1-AC1"
+    assert Enum.map(parts["answers"], & &1["name"]) == ["Accept", "Check again", "Stop"]
+
+    assert :ok = Work.answer(question.id, "Accept")
+    run = ended(run)
+    assert {12, "program", "done"} = List.last(steps(run))
+    refute main(source) == before
+    assert length(Questions.all(run)) == 1
+    assert Enum.count(steps(run), &(elem(&1, 0) == 7)) == 1
+  end
+
+  test "K42-AC6 the owner asks for another check, and step 7 gets the words", context do
+    run = middle!(context.root, "headless")
+    by_hand!(context.root)
+    run = run |> launch!() |> waits()
+    [question] = Questions.open(run)
+    assert :ok = Work.answer(question.id, "Look at the second page too")
+    run = wait_for(run.id, &(&1.state == "waits" and Questions.open(&1) != []))
+    assert Enum.count(steps(run), &(elem(&1, 0) == 7)) == 2
+    assert read(context.root, "prompt.7") =~ "Look at the second page too"
+    assert read(context.root, "prompt.7") =~ "The owner did not accept"
+  end
+
+  test "K42-AC5 the API cannot accept a result, and the page can", context do
+    run = middle!(context.root, "headless")
+    by_hand!(context.root)
+    run = run |> launch!() |> waits()
+    question = refuses_each_answer!(context, run, ["Accept", "Check again", "Stop"])
+    assert question.reason == "koba:results"
+  end
+
+  test "K42-AC7 Koba does not recommend the same try again", %{root: root} do
+    run = middle!(root, "headless")
+    text = String.duplicate("The server does not answer. ", 13) <> "This is the end."
+    handoff!(root, 7, %{result: "failed", summary: text, files: [], evidence: []})
+    launch!(run)
+    run = waits(run)
+    assert [%{parts: parts} = question] = Questions.open(run)
+    assert parts["recommended"]["answer"] == "Go on"
+    # The owner reads the full text.
+    assert parts["why_now"] =~ "This is the end."
+
+    assert :ok = Work.answer(question.id, "Go on")
+    run = wait_for(run.id, &(&1.state == "waits" and Questions.open(&1) != []))
+    assert [%{parts: parts}] = Questions.open(run)
+    assert parts["recommended"]["answer"] == "Stop"
+    assert parts["why_now"] =~ "You already said \"Go on\""
   end
 
   # Step 7 also changes a file that controls the checks, and gives a decision for it.

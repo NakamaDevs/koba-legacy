@@ -76,13 +76,20 @@ defmodule Koba.Work.Schema do
   defp part("evidence", _, _) do
     list(
       40,
-      "What proves the work. Each one has exactly one of test, command, and text. For each " <>
-        "criterion that you prove, give its id as criterion, and a test or a command.",
+      "What proves the work. Each one has exactly one of test, command, checked, and text. For each " <>
+        "criterion that you prove, give its id as criterion, and a test or a command. Give checked " <>
+        "only when no test and no task can prove it.",
       object([], %{
         "criterion" => identifier(),
         "test" =>
           text(300, "The path of a test file that has the id of the criterion in its text."),
         "command" => text(300, "A `mise run` task. Koba runs it again."),
+        "checked" =>
+          text(
+            300,
+            "What you did by hand and what you saw, in words that the owner understands. Koba asks " <>
+              "the owner to accept it. It needs a criterion."
+          ),
         "text" => text(300, "Only a note. It proves no criterion.")
       })
     )
@@ -91,7 +98,8 @@ defmodule Koba.Work.Schema do
   defp part("criteria", _, _) do
     list(
       40,
-      "What must be true at the end, so that a test can check it.",
+      "What must be true at the end, so that a test can check it. Do not write a criterion for " <>
+        "something that Koba does in a later step, such as a comment on the ticket, a push, or a release.",
       object(~w(id text), %{
         "id" => identifier(),
         "text" => text(300),

@@ -176,13 +176,13 @@ defmodule Koba.Work.Handoff do
   # A text alone is only the word of a model, and the check of the evidence does not count it.
   defp evidence(%{} = evidence, at) do
     proof =
-      case Enum.filter(~w(test command text), &(evidence[&1] != nil)) do
+      case Enum.filter(~w(test command checked text), &(evidence[&1] != nil)) do
         ["test"] -> file(evidence["test"], "#{at}.test")
         [kind] -> text(evidence[kind], "#{at}.#{kind}", 300)
-        _ -> ["#{at} does not have exactly one of test, command, and text"]
+        _ -> ["#{at} does not have exactly one of test, command, checked, and text"]
       end
 
-    if(evidence["criterion"] == nil,
+    if(evidence["criterion"] == nil and evidence["checked"] == nil,
       do: [],
       else: identifier(evidence["criterion"], "#{at}.criterion")
     ) ++ proof
@@ -313,7 +313,7 @@ defmodule Koba.Work.Handoff do
     |> Map.take(~w(result summary files data) ++ @lists)
     |> Map.merge(%{
       "decisions" => each(data["decisions"], ~w(text reason options evidence)),
-      "evidence" => each(data["evidence"], ~w(criterion test command text)),
+      "evidence" => each(data["evidence"], ~w(criterion test command checked text)),
       "criteria" => each(data["criteria"], ~w(id text owner)),
       "findings" => each(data["findings"], ~w(text file open)),
       "questions" => questions

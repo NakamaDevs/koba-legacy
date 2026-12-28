@@ -149,6 +149,8 @@ defmodule Koba.Work.Next do
     cond do
       # Only the owner can permit this. It has its own answers.
       missing["name"] == "control" -> {:ask, :control, last.step, missing["text"]}
+      # No test can prove this, so another round gives the same. See `docs/specs/k42-no-loop.md`.
+      missing["name"] == "results" -> {:ask, :results, last.step, missing["text"]}
       # No step can correct this.
       missing["step"] == nil -> {:ask, :evidence, last.step, missing["text"]}
       # A third round would give the same.

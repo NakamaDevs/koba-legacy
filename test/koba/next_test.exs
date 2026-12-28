@@ -118,6 +118,11 @@ defmodule Koba.NextTest do
     assert next([{12, "returned", control}]) == {:ask, :control, 12, control["text"]}
   end
 
+  test "K42-AC1 Koba asks at once about a result that no test can prove" do
+    results = %{"name" => "results", "text" => "No test can prove 1 point"}
+    assert next([{12, "returned", results}]) == {:ask, :results, 12, results["text"]}
+  end
+
   test "K28-AC11 a round without a change asks at the second refusal" do
     scope = %{"name" => "scope", "step" => 11, "text" => "Not in the plan: a"}
     back = fn missing, files -> [{12, "returned", missing, files}] end

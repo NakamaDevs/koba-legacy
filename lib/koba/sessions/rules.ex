@@ -23,6 +23,9 @@ defmodule Koba.Sessions.Rules do
 
   def version, do: 1
 
+  @doc "If Claude Code wrote this text, and not a person."
+  def injected?(text), do: is_binary(text) and text =~ @injected
+
   @doc "`:prompt` or `:runtime` for a message with this text. The first rule that fits wins."
   def message(record, text) do
     case record do

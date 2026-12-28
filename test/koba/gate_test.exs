@@ -147,6 +147,74 @@ defmodule Koba.GateTest do
     assert File.read!(log) == "run bad\nrun good\n"
   end
 
+  describe "a result that no test can prove" do
+    @checked [%{"criterion" => "K1-AC1", "checked" => "I opened the page and saw the list"}]
+
+    test "K42-AC1 the gate asks for the owner, and names no step", context do
+      input = input(context.work, %{"evidence" => @checked})
+      missing = refused(context, input, "results")
+      refute missing["step"]
+      {3, proof} = gate(context, input)
+      assert [%{"name" => "results"}] = proof["missing"]
+
+      assert proof["results"]["criteria"] == [
+               %{
+                 "id" => "K1-AC1",
+                 "text" => "It works",
+                 "checked" => "I opened the page and saw the list"
+               }
+             ]
+    end
+
+    test "K42-AC2 the yes is for these results and these files", context do
+      input = input(context.work, %{"evidence" => @checked})
+      {3, %{"results" => yes}} = gate(context, input)
+      with_yes = &Map.put(&1, "owner_accepted", yes)
+
+      other = [%{"criterion" => "K1-AC1", "checked" => "The page was empty"}]
+      refused(context, with_yes.(%{input | "evidence" => other}), "results")
+
+      changed = %{input | "criteria" => [%{"id" => "K1-AC1", "text" => "Another text"}]}
+      refused(context, with_yes.(changed), "results")
+
+      commit(context.work, %{"lib/a.ex" => "other code\n"}, "feat: other\n\nRefs #7")
+      refused(context, with_yes.(input(context.work, %{"evidence" => @checked})), "results")
+
+      git!(context.work, ~w(reset -q --hard HEAD~1))
+      assert {0, proof} = gate(context, with_yes.(input))
+      assert proof["owner"]
+    end
+
+    test "K42-AC2 a release can change its version files after the yes", context do
+      input = input(context.work, %{"evidence" => @checked})
+      {3, %{"results" => yes}} = gate(context, input)
+      reviewed = input["review"]
+      commit(context.work, %{"mix.exs" => "1.1.0\n"}, "chore: version\n\nRefs #7")
+
+      changes = %{
+        "evidence" => @checked,
+        "owner_accepted" => yes,
+        "review" => reviewed,
+        "version_files" => ["mix.exs"]
+      }
+
+      assert {0, _} = gate(context, input(context.work, changes))
+    end
+
+    test "K42-AC3 the owner gets the question after all other corrections", context do
+      input = input(context.work, %{"evidence" => @checked, "planned" => ["lib/a.ex"]})
+      {3, proof} = gate(context, input)
+      assert Enum.map(proof["missing"], & &1["name"]) == ~w(scope results)
+    end
+
+    test "K42-AC4 a criterion without any result still goes to step 7", context do
+      criteria = [%{"id" => "K1-AC1", "text" => "A"}, %{"id" => "K1-AC2", "text" => "B"}]
+      input = input(context.work, %{"evidence" => @checked, "criteria" => criteria})
+      missing = refused(context, input, "criteria")
+      assert missing["step"] == 7 and missing["text"] == "No evidence for K1-AC2"
+    end
+  end
+
   test "a result of the owner is evidence", context do
     changes = %{"evidence" => [], "owner_results" => %{"K1-AC1" => true}}
     assert {0, _} = gate(context, input(context.work, changes))

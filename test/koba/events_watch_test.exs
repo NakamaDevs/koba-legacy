@@ -40,6 +40,19 @@ defmodule Koba.EventsWatchTest do
     assert Events.busy?([a, event("Stop", %{"background" => true})])
   end
 
+  test "K42-AC9 a text that Claude Code writes is not a message of the owner" do
+    lines = fn text ->
+      Jason.encode!(event("UserPromptSubmit", %{"text" => text})) <> "\n"
+    end
+
+    run = %Koba.Work.Run{place: "rex", state: "waits", seen: 0}
+    note = lines.("<task-notification> <task-id>b1</task-id>")
+    assert %{state: "working", events: [], questions: []} = Events.changes(note, run)
+
+    assert %{events: [%{"text" => "Use CSV"}], questions: [{:close, 1, "Use CSV"}]} =
+             Events.changes(lines.("Use CSV"), run)
+  end
+
   defp read(events) do
     text = Enum.map_join(events, &(Jason.encode!(&1) <> "\n"))
     attempt = %Koba.Work.Attempt{kind: "claude", step: 2, state: "working"}

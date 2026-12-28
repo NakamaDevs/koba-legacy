@@ -124,7 +124,8 @@ defmodule Koba.Work.Runner do
     ]
   end
 
-  defp limit?(question), do: question.reason in ["koba:limit", "koba:evidence", "koba:control"]
+  defp limit?(question),
+    do: question.reason in ~w(koba:limit koba:evidence koba:control koba:results)
 
   # The owner answered what Koba asked after the last attempt, so this step starts.
   defp after_answer(questions, attempts) do
@@ -137,6 +138,7 @@ defmodule Koba.Work.Runner do
     cond do
       question == nil -> nil
       question.answer in ["Do it", "Go on"] -> question.needed_step
+      question.reason == "koba:results" and question.answer == "Accept" -> question.needed_step
       # The owner starts the run again, and still has to decide about the file.
       question.reason == "koba:control" and question.answer == "Stop" -> question.needed_step
       true -> question.parts["again"] || question.needed_step
@@ -198,12 +200,19 @@ defmodule Koba.Work.Runner do
 
   defp act({:ask, kind, step, text}, run, attempts, _) do
     last = List.last(attempts)
-    reason = if kind in [:evidence, :control], do: to_string(kind), else: "limit"
+    reason = if kind in [:evidence, :control, :results], do: to_string(kind), else: "limit"
 
     parts =
-      if kind == :control,
-        do: control_parts(run, attempts, step, text),
-        else: parts(kind, run, last, step, text)
+      case kind do
+        :control ->
+          control_parts(run, attempts, step, text)
+
+        :results ->
+          results_parts(run, last, step)
+
+        _ ->
+          kind |> parts(run, last, step, in_words(text, attempts)) |> tried(kind, run, attempts)
+      end
 
     Questions.ask_koba(run, last, reason, step, parts)
     run |> Work.update(state: "waits", message: text) |> Notice.stopped(:question)
@@ -332,10 +341,10 @@ defmodule Koba.Work.Runner do
 
     %{
       "question" => question,
-      "why_now" => short(text, 300),
+      "why_now" => short(text, 600),
       "facts" => [
         %{
-          "text" => short(last.message || text, 200),
+          "text" => short(last.message || text, 400),
           "url" => "/tickets/#{run.repository}/#{run.number}"
         }
       ],
@@ -345,6 +354,93 @@ defmodule Koba.Work.Runner do
       "continues" => "Nothing. Koba waits for your answer.",
       # Where Koba goes on when the answer is not a yes for the action itself.
       "again" => missing["step"]
+    }
+  end
+
+  # The owner reads what the criteria say, and not their identifiers.
+  defp in_words("No evidence for " <> ids = text, attempts) do
+    criteria = (Attempts.handoffs(attempts)[3] || %{})["criteria"] || []
+    texts = Map.new(criteria, &{&1["id"], &1["text"]})
+    ids = String.split(ids, ", ")
+
+    if Enum.all?(ids, &texts[&1]),
+      do: "No test or task proves this yet: #{Enum.map_join(ids, "; ", &texts[&1])}",
+      else: text
+  end
+
+  defp in_words(text, _attempts), do: text
+
+  # The owner said "Go on", and the step failed again before it ended well. A third time gives the same.
+  defp tried(parts, kind, run, attempts) when kind in [:failure, :refused] do
+    step = List.last(attempts).step
+    good = for a <- attempts, a.step == step, a.state in ~w(done nothing_to_do), do: a.position
+    since = Enum.max(good, fn -> 0 end)
+
+    again? =
+      Enum.any?(
+        Questions.all(run),
+        &(&1.reason == "koba:limit" and &1.step == step and &1.answer == "Go on" and
+            &1.line > since)
+      )
+
+    if again? do
+      %{
+        parts
+        | "why_now" =>
+            ~s(You already said "Go on", and this step failed again. ) <> parts["why_now"],
+          "recommended" => %{
+            "answer" => "Stop",
+            "reason" =>
+              "Another try probably gives the same result. To change it, write what the agent must " <>
+                ~s(do in "Other answer".)
+          }
+      }
+    else
+      parts
+    end
+  end
+
+  defp tried(parts, _kind, _run, _attempts), do: parts
+
+  # The agent checked something that no test can prove. Koba asks this last, so one answer is enough.
+  defp results_parts(run, last, step) do
+    results = last.proof["results"]["criteria"]
+    {_, name} = List.keyfind(Koba.Tickets.Progress.steps(), step, 0)
+    count = if length(results) == 1, do: "1 point", else: "#{length(results)} points"
+
+    %{
+      "question" => "The agent checked #{count} by hand. Do you accept what it saw?",
+      "why_now" =>
+        "No test in this repository can prove this, so only you can accept it. Everything else is " <>
+          "ready for step #{step}, #{name}.",
+      "facts" => [
+        %{
+          "text" => "All other conditions of Koba for this step are true.",
+          "url" => "/tickets/#{run.repository}/#{run.number}"
+        }
+      ],
+      "answers" => [
+        %{
+          "name" => "Accept",
+          "result" =>
+            "Koba goes on with step #{step}, #{name}. It asks again only when the files or the results change.",
+          "can_undo" => false
+        },
+        %{
+          "name" => "Check again",
+          "result" => "The agent goes back to step 7, and checks these points again.",
+          "can_undo" => true
+        },
+        @stop
+      ],
+      "recommended" => %{
+        "answer" => "Accept",
+        "reason" => "Read the results first. Another round cannot make a test for them."
+      },
+      "waits" => "Step #{step} and all steps after it.",
+      "continues" => "Nothing. Koba waits for your answer.",
+      "again" => 7,
+      "results" => results
     }
   end
 

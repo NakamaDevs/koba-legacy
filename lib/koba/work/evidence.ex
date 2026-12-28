@@ -199,6 +199,7 @@ defmodule Koba.Work.Evidence do
       owner_results: owner_results(step, handoffs),
       owner_yes: owner_yes(run, attempts),
       owner_control: owner_control(run, attempts),
+      owner_accepted: owner_accepted(run, attempts),
       checks: last_checks(counted),
       review: review(counted),
       planned: Enum.flat_map([3, 5], &((handoffs[&1] || %{})["files"] || [])),
@@ -254,6 +255,22 @@ defmodule Koba.Work.Evidence do
          %{proof: %{"control" => %{"files" => files}}} <-
            Enum.find(attempts, &(&1.id == question.attempt_id)) do
       files
+    else
+      _ -> nil
+    end
+  end
+
+  # The results that no test can prove, as the owner saw them. The last answer wins.
+  defp owner_accepted(run, attempts) do
+    last =
+      run
+      |> Questions.all()
+      |> Enum.filter(&(&1.reason == "koba:results" and &1.state == "answered"))
+      |> List.last()
+
+    with %{answer: "Accept"} <- last,
+         %{proof: %{"results" => results}} <- Enum.find(attempts, &(&1.id == last.attempt_id)) do
+      results
     else
       _ -> nil
     end

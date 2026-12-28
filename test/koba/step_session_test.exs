@@ -129,6 +129,27 @@ defmodule Koba.StepSessionTest do
       refute prompt =~ "No evidence for K1-AC2"
     end
 
+    test "K42-AC8 each session gets the rules for the words that the owner reads" do
+      failed = attempt(9, "failed", %{kind: "program", message: "A check failed"})
+
+      for {:ok, prompt} <- [
+            Work.step_prompt(run!(), 2, []),
+            Work.step_prompt(run!(%{number: "9"}), 7, []),
+            Work.fix_prompt(run!(%{number: "10"}), [failed])
+          ] do
+        assert prompt =~ "Simplified Technical English"
+        assert prompt =~ "as one colleague to another"
+      end
+    end
+
+    test "K42-AC4 step 7 knows what to do when no test can prove a criterion" do
+      {:ok, prompt} = Work.step_prompt(run!(), 7, [])
+      assert prompt =~ "give what you did and saw as `checked`"
+      # Step 3 gets this rule in the schema of its result.
+      schema = 3 |> Work.Schema.of() |> Jason.encode!()
+      assert schema =~ "that Koba does in a later step"
+    end
+
     test "K28-AC10 K28-AC18 the rules stay with an own text of the owner" do
       for step <- [11, 16], do: :ok = Work.Steps.save("example/repo", step, "My text.", false)
       control = "A decision does not permit a change of a control file"

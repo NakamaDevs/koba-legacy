@@ -156,6 +156,25 @@ defmodule KobaWeb.QuestionsLiveTest do
     refute has_element?(view, "#{id} [data-hidden]")
   end
 
+  test "K42-AC5 the question shows each result, and not behind a click", %{conn: conn, root: root} do
+    [question] = Work.Questions.open(asked(root))
+
+    results = [
+      %{"id" => "K1-AC1", "text" => "The page shows a list", "checked" => "I saw <b>3</b> lines"}
+    ]
+
+    question
+    |> Ecto.Changeset.change(parts: Map.put(question.parts, "results", results))
+    |> Koba.Repo.update!()
+
+    {:ok, view, _} = live(conn, @page)
+    id = "#question-#{question.id}-results"
+    assert has_element?(view, "#{id} li", "The page shows a list")
+    assert has_element?(view, "#{id} li", "I saw <b>3</b> lines")
+    refute has_element?(view, id, "K1-AC1")
+    refute has_element?(view, "details #{id}")
+  end
+
   test "K28-AC4 the question says that a part of the change is not shown", %{
     conn: conn,
     root: root

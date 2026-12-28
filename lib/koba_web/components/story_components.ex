@@ -53,7 +53,8 @@ defmodule KobaWeb.StoryComponents do
     "clean" => "All changes are in the commit",
     "review" => "The review has no open finding",
     "scope" => "All files are in the plan",
-    "data" => "No data is lost without a way back"
+    "data" => "No data is lost without a way back",
+    "results" => "You accepted each result that no test can prove"
   }
 
   @doc "What Koba does with the ticket, and how to help it. A question has its own callout above this."
@@ -359,7 +360,12 @@ defmodule KobaWeb.StoryComponents do
             <.lucide name="lucide-app-window" />
           </.button>
         </p>
-        <p :if={@step.summary} data-summary class="line-clamp-3 wrap-anywhere">
+        <%!-- A summary has at most 400 bytes, so only a long error is cut. --%>
+        <p
+          :if={@step.summary}
+          data-summary
+          class={["wrap-anywhere", String.length(@step.summary) > 400 && "line-clamp-3"]}
+        >
           {KobaWeb.Markdown.plain(@step.summary)}
         </p>
         <div :if={@step.decisions != [] or @step.answers != []} class="border-l-2 pl-3">
@@ -497,10 +503,11 @@ defmodule KobaWeb.StoryComponents do
   defp more(count), do: "#{count} more decisions, reasons, and evidence"
 
   defp evidence(%{"criterion" => id} = evidence),
-    do: "#{id}: #{evidence["test"] || evidence["command"] || evidence["text"]}"
+    do:
+      "#{id}: #{evidence["test"] || evidence["command"] || evidence["checked"] || evidence["text"]}"
 
   defp evidence(%{} = evidence),
-    do: evidence["test"] || evidence["command"] || evidence["text"] || ""
+    do: evidence["test"] || evidence["command"] || evidence["checked"] || evidence["text"] || ""
 
   defp evidence(text), do: to_string(text)
 

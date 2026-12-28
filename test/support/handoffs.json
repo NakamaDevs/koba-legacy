@@ -5,6 +5,8 @@
     "files": ["lib/a.ex"], "evidence": [{"criterion": "K1-AC1", "test": "test/a_test.exs"}, {"criterion": "K1-AC2", "command": "mise run check"}, {"text": "I read it"}],
     "criteria": [{"id": "K1-AC1", "text": "It works", "owner": true}], "findings": [{"text": "A defect", "file": "lib/a.ex", "open": false}],
     "data": {"destroys": true, "way_back": "Restore the copy"}}, "errors": []},
+  {"name": "a result by hand", "step": 7, "change": {"evidence": [{"criterion": "K1-AC1", "checked": "I saw it"}]}, "errors": []},
+  {"name": "a result by hand for nothing", "step": 7, "change": {"evidence": [{"checked": "I saw it"}]}, "errors": ["evidence[0].criterion is missing"]},
   {"name": "no result", "step": 7, "change": {"result": null}, "errors": ["result is missing"]},
   {"name": "strange result", "step": 7, "change": {"result": "good"}, "errors": ["result is not one of done, nothing_to_do, changes_needed, failed"]},
   {"name": "review", "step": 10, "change": {"result": "changes_needed"}, "errors": []},
@@ -12,7 +14,7 @@
   {"name": "two bytes for each letter", "step": 7, "change": {"summary": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"}, "errors": ["summary has more than 400 bytes"]},
   {"name": "wrong parts", "step": 7, "change": {"summary": "a\nb", "files": ["../a", "/b"], "evidence": [{"test": "a", "text": "b"}, {}], "criteria": [{"id": "a b", "text": ""}], "findings": [{"text": "A"}], "decisions": [{"text": "A"}], "data": {}}, "errors": [
     "summary has a line break or a control character", "decisions[0].reason is missing", "files[0] is not a path in the worktree", "files[1] is not a path in the worktree",
-    "evidence[0] does not have exactly one of test, command, and text", "evidence[1] does not have exactly one of test, command, and text",
+    "evidence[0] does not have exactly one of test, command, checked, and text", "evidence[1] does not have exactly one of test, command, checked, and text",
     "criteria[0].id is not an identifier", "criteria[0].text is missing", "findings[0].open is missing", "data.destroys is missing"]},
   {"name": "not a list", "step": 7, "change": {"files": "lib/a.ex"}, "errors": ["files is not a list"]},
   {"name": "good question", "step": 3, "question": {"reason": "product_choice", "needed_step": 7}, "change": {}, "errors": []},

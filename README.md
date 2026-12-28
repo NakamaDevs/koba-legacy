@@ -379,6 +379,7 @@ mise run git-hooks:install   # run it before each push
 - [K36: sign in to the server with the OpenID provider of the owner](docs/specs/k36-sign-in-to-the-server.md)
 - [K37: run Koba on a server with Docker Compose](docs/specs/k37-run-on-a-server.md)
 - [K38: open the right tab of a step in the Rex app](docs/specs/k38-open-the-tab-of-a-step.md)
+- [K42: ask one time about what no test can prove, in plain words](docs/specs/k42-no-loop.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)
 - `lib/koba/tickets/rules.ex` holds the state rules. They do not use Jido.

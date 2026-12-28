@@ -38,13 +38,15 @@ my $rule = qr{(?:\A|/)\.koba/|\A\.github/|(?:\A|/)\.?mise(?:\.[\w.]+)?\.toml\z|(
 my %makes = map { $_ => 1 } qw(def do end change up create table index unique_index constraint add timestamps
     references fragment true false nil);
 my %planned = map { $_ => 1 } @{ $input->{planned} // [] };
-my (@conditions, $control, $permitted);
+my (@conditions, $control, $permitted, $results, $accepted, @by_hand);
 control();
 criteria();
 checks();
 review();
 scope();
 data();
+# The last one, so that the owner answers when nothing else can change the files.
+results();
 
 # This yes of the owner is for one action and one commit. It never covers a changed file, and a control
 # file has its own yes.
@@ -61,7 +63,8 @@ my %proof = (
     action => $input->{action}, commit => $commit, base => $base, at => time,
     conditions => \@conditions, missing => \@missing,
     files => digests($base), $control ? (control => $control) : (),
-    owner => $covered || $permitted ? JSON::PP::true : JSON::PP::false,
+    $results ? (results => $results) : (),
+    owner => $covered || $permitted || $accepted ? JSON::PP::true : JSON::PP::false,
     result => @missing ? 'missing' : 'started',
 );
 save();
@@ -104,7 +107,7 @@ sub difference {
 }
 
 # Each criterion has a test in this commit with its identifier, a task of the repository that passes
-# now, or a result of the owner.
+# now, or a result of the owner. What a model checked by hand is only for the owner, in `results`.
 sub criteria {
     my @criteria = @{ $input->{criteria} // [] };
     return missing('criteria', 3, 'Step 3 has no criterion') unless @criteria;
@@ -122,10 +125,35 @@ sub criteria {
             }
             elsif (defined $command) { $found = $command if task($command) }
         }
-        $found ? push(@proofs, { criterion => $id, evidence => $found }) : push(@without, $id);
+        # The newest one, because a later step can check again.
+        my ($checked) = $found ? () : map { $_->{checked} }
+            grep { ($_->{criterion} // '') eq $id && defined $_->{checked} } reverse @{ $input->{evidence} // [] };
+        if ($found) { push @proofs, { criterion => $id, evidence => $found } }
+        elsif (defined $checked) { push @by_hand, { id => $id, text => $criterion->{text}, checked => $checked } }
+        else { push @without, $id }
     }
     return missing('criteria', 7, 'No evidence for ' . join(', ', @without)) if @without;
     return ok('criteria', \@proofs);
+}
+
+# No test can prove these criteria, so only the owner can accept them. The yes is for exactly these
+# results and these files. A release can still change its version files. See docs/specs/k42-no-loop.md.
+sub results {
+    return unless @by_hand;
+    my ($now, $yes) = (digests($base), $input->{owner_accepted} // {});
+    my ($then, $pushed) = ($yes->{files} // {}, $input->{pushed} // []);
+    my %version = map { $_ => 1 } @{ $input->{version_files} // [] };
+    my @changed = grep {
+        my $file = $_;
+        !$version{$file} && ($now->{$file} // '') ne ($then->{$file} // '')
+            && ($now->{$file} || !grep { ($_->{$file} // '') eq $then->{$file} } @$pushed)
+    } keys %{ { %$now, %$then } };
+    my %seen = map { $json->encode($_) => 1 } @{ $yes->{criteria} // [] };
+    $accepted = !@changed && !grep { !$seen{ $json->encode($_) } } @by_hand;
+    return ok('results', [map { "$_->{id}: the yes of the owner" } @by_hand]) if $accepted;
+    $results = { criteria => \@by_hand, files => $now };
+    my $count = @by_hand == 1 ? '1 point' : @by_hand . ' points';
+    return ask('results', 'results_by_hand', "The agent checked $count by hand, because no test can prove it");
 }
 
 # The command is from a model, and this program has more rights than the model. So only a task of the

@@ -18,6 +18,14 @@
 
 ### Fixed
 
+- A ticket no longer goes around in a circle when no test can prove one of its criteria, for example a criterion about a
+  real computer. The agent now gives what it checked by hand. Koba asks one time if you accept it, after all other
+  corrections, and the push obeys your answer. The API cannot give this yes.
+- Koba no longer recommends "Go on" when you already said it and the same step failed again.
+- The agents get rules for each text that you read: Simplified Technical English, as one colleague to another. A question
+  of Koba says what a criterion means, and not only its identifier.
+- The page shows the full summary of each step, and the full reason of a question. A text of Claude Code, such as
+  `<task-notification>`, is not in the list of the agent any more, and it does not close a question.
 - A `koba.json` whose `linear` is not an object now shows its error. Before, Koba stopped.
 - On a busy computer, a ticket that needs more than 5 seconds to save no longer stops the read of the repositories. Koba
   now waits up to 40 seconds.

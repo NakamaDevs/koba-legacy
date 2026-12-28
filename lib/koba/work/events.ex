@@ -1,6 +1,7 @@
 defmodule Koba.Work.Events do
   @moduledoc "Reads the lines that the hooks of an agent write, and says what the agent does."
 
+  alias Koba.Sessions.Rules
   alias Koba.Work.Question
 
   # The page shows only the last ones.
@@ -50,7 +51,10 @@ defmodule Koba.Work.Events do
           end
 
         {%{"event" => "UserPromptSubmit"} = event, line}, step ->
-          {[{:close, line, event["text"]}], step}
+          # Claude Code also gives its own texts here, for example the end of a command in the background.
+          if Rules.injected?(event["text"]),
+            do: {[], step},
+            else: {[{:close, line, event["text"]}], step}
 
         _, step ->
           {[], step}
@@ -64,6 +68,7 @@ defmodule Koba.Work.Events do
 
     for event <- events,
         event["event"] not in hidden,
+        event["event"] != "UserPromptSubmit" or not Rules.injected?(event["text"]),
         event["event"] == "refused" or event["tool"] != "StructuredOutput",
         do: Map.drop(event, ~w(questions handoff result review id agent))
   end

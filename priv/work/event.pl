@@ -419,10 +419,11 @@ sub handoff_errors {
         some($data, 'evidence', 40, sub {
             my ($value, $at) = @_;
             return "$at is not an object" unless ref $value eq 'HASH';
-            my @kinds = grep { defined $value->{$_} } qw(test command text);
+            my @kinds = grep { defined $value->{$_} } qw(test command checked text);
             return (
-                defined $value->{criterion} ? identifier($value->{criterion}, "$at.criterion") : (),
-                @kinds != 1 ? "$at does not have exactly one of test, command, and text"
+                defined $value->{criterion} || defined $value->{checked}
+                    ? identifier($value->{criterion}, "$at.criterion") : (),
+                @kinds != 1 ? "$at does not have exactly one of test, command, checked, and text"
                 : $kinds[0] eq 'test' ? worktree_file($value->{test}, "$at.test")
                 :                       text($value->{ $kinds[0] }, "$at.$kinds[0]", 300));
         }),

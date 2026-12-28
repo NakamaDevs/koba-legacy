@@ -207,8 +207,8 @@ defmodule Koba.Api.Answer do
           %{answer: clean(recommended["answer"]), reason: clean(recommended["reason"])},
       waits: clean(parts["waits"]),
       continues: clean(parts["continues"]),
-      # The page shows a difference of a control file, and the API does not.
-      on_page: is_map_key(parts, "control"),
+      # The page shows a difference of a control file or the results of an agent, and the API does not.
+      on_page: is_map_key(parts, "control") or is_map_key(parts, "results"),
       only_page: not Permission.answer?(question)
     }
   end

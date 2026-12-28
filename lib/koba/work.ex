@@ -420,6 +420,18 @@ defmodule Koba.Work do
   @doc "The name of the session."
   def label(run), do: Path.basename(run.folder)
 
+  # The owner reads these texts on the page, and has not followed the work. See `docs/specs/k42-no-loop.md`.
+  @writing """
+  The owner reads your summary, your decisions, and your questions. Write them as one colleague to another:
+  - Use Simplified Technical English: short full sentences, active voice, one idea in each sentence, and
+    the same word for the same thing.
+  - Say first what is true now, and then what the owner must know or do. Write for a person who did not
+    see your work and does not know the code.
+  - Do not use a name that you made up, a list of key words, or an identifier such as K1-AC1 without
+    what it means. Say what a part of the code does, and not only its name.
+  - Do not hide a failure, a risk, or something that you did not check.\
+  """
+
   defp prompt(ticket, step, text, instructions, parts) do
     steps = Steps.list(ticket.repository, List.wrap(instructions.parent) ++ parts)
     step = step || (ticket.step && ticket.step.number) || 1
@@ -451,6 +463,8 @@ defmodule Koba.Work do
       say that the owner starts a new agent on its page. Then stop.
     - Koba gave the Rex session its name. Do not rename it.
     - Do not write a secret to a file, a log, a commit, or an answer.
+
+    #{@writing}
     #{text && "\nThe owner says:\n#{text}\n"}
     """
     |> String.trim()
@@ -539,6 +553,12 @@ defmodule Koba.Work do
              "are the files in `.koba/` and `.github/`, and the files of `mise`. Only the owner can " <>
              "permit such a change, and Koba asks for it."
 
+  # Without this, a step can only fail when the proof is on a real system, and then it starts again.
+  @by_hand "Some criteria are about a real system or a computer, and no test and no `mise` task of the " <>
+             "repository can prove them. Check such a criterion on the real system, and give what you " <>
+             "did and saw as `checked`, with its id. Koba then asks the owner one time. This is not a " <>
+             "failure of the step. Do not use it when you can write a test."
+
   # The program of step 8 makes the commit, so these steps leave their changes in the worktree.
   @commits [6, 8, 16]
 
@@ -558,6 +578,7 @@ defmodule Koba.Work do
          "What you do in this step:\n\n#{work}",
          earlier(number, Evidence.handoffs(run, attempts)),
          again(number, attempts),
+         number in [7, 11] && @by_hand,
          number == 11 && refused_files(run, attempts),
          number == 11 && @control,
          owner_words(run),
@@ -660,6 +681,11 @@ defmodule Koba.Work do
         "Koba checked the evidence before an action, and this is missing: #{missing["text"]}. " <>
           "Correct exactly this."
 
+      %{state: "returned", proof: %{"missing" => [%{"name" => "results"} | _]}}
+      when number == 7 ->
+        "The owner did not accept the results that the last session checked by hand. Check these " <>
+          "criteria again, and give new results. Obey the words of the owner below, when there are any."
+
       %{step: ^number, state: "handed_over", message: message} ->
         "The program of this step could not do it: #{message}"
 
@@ -709,9 +735,12 @@ defmodule Koba.Work do
       these actions after it checked the evidence. A refused command is an answer.
     - #{commit_rule(commits?)}
     - Do not use Rex. Koba makes the session and the tabs.
+    - Give each command a short description in plain words. The owner sees it on the page.
     - Use simple commands, one action in each call. Put a longer script in a file of your scratch
       folder.
-    - Do not write a secret to a file, a log, a commit, or an answer.\
+    - Do not write a secret to a file, a log, a commit, or an answer.
+
+    #{@writing}\
     """
   end
 

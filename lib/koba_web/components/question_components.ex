@@ -128,6 +128,8 @@ defmodule KobaWeb.QuestionComponents do
 
       <.control :if={@parts["control"]} id={@id <> "-control"} control={@parts["control"]} />
 
+      <.results :if={@parts["results"]} id={@id <> "-results"} results={@parts["results"]} />
+
       <ul class="space-y-3" aria-label="Answers">
         <.answer
           :for={{answer, index} <- @answers}
@@ -245,6 +247,21 @@ defmodule KobaWeb.QuestionComponents do
         </p>
       </div>
     </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :results, :list, required: true
+
+  # What the owner accepts, so it is not behind a click. See `docs/specs/k42-no-loop.md`.
+  defp results(assigns) do
+    ~H"""
+    <ul id={@id} class="space-y-3 text-sm" aria-label="What the agent checked">
+      <li :for={result <- @results} class="wrap-anywhere">
+        <p class="font-medium">{result["text"]}</p>
+        <p class="text-muted-foreground">What the agent saw: {result["checked"]}</p>
+      </li>
+    </ul>
     """
   end
 

@@ -124,6 +124,22 @@ defmodule KobaWeb.StoryLiveTest do
     refute has_element?(view, "#decision")
   end
 
+  test "K42-AC10 the page shows the full summary of a step", %{conn: conn} do
+    long = String.duplicate("word ", 70) <> "end."
+    error = String.duplicate("error ", 200)
+
+    run!(%{step: 7}, [
+      {3, "claude", "done", said(long)},
+      {5, "claude", "failed", [message: error]},
+      {7, "claude", "working", []}
+    ])
+
+    view = open(conn)
+    assert has_element?(view, "#run-step-3 [data-summary]", "end.")
+    refute has_element?(view, "#run-step-3 [data-summary].line-clamp-3")
+    assert has_element?(view, "#run-step-5 [data-summary].line-clamp-3")
+  end
+
   test "K23-AC54 the page shows what the session does now", %{conn: conn} do
     events =
       for {event, more} <- [

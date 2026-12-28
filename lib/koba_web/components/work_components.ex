@@ -606,6 +606,7 @@ defmodule KobaWeb.WorkComponents do
   defp event_name(%{"event" => "result", "error" => _}), do: "Error"
   defp event_name(%{"event" => "result"}), do: "Result"
   defp event_name(%{"event" => "refused", "tool" => "StructuredOutput"}), do: "Wrong result"
+  defp event_name(%{"tool" => "Bash"}), do: "Command"
   defp event_name(%{"tool" => tool}), do: tool
   defp event_name(%{"event" => event}), do: event
 end
