@@ -39,11 +39,12 @@ earlier one then names it.
 | [K32](k32-faster-tests.md) | Run the full tests in less than half of the time | [#61](https://github.com/NakamaDevs/koba/issues/61) | `v0.25.1` |
 | [K33](k33-use-koba-through-mcp.md) | Use Koba from an AI application through MCP | [#63](https://github.com/NakamaDevs/koba/issues/63) | `v0.25.0` |
 | [K34](k34-many-computers.md) | Work with many computers from one Koba | [#56](https://github.com/NakamaDevs/koba/issues/56) | part 1: `v0.26.0` |
+| [K35](k35-new-tables-lose-no-data.md) | A migration that only makes new tables loses no data | [#67](https://github.com/NakamaDevs/koba/issues/67) | `v0.26.1` |
 
 ## Not written yet
 
 These issues have the status `Needs spec` on the [board](../project-board.md). The next free
-number is K35.
+number is K36.
 
 | Issue | What the spec must decide |
 |---|---|

@@ -413,4 +413,210 @@ defmodule Koba.GateTest do
     back = review(context.work, %{"data" => %{"destroys" => true, "way_back" => "Use the copy"}})
     assert {0, _} = gate(context, Map.put(input, "review", back))
   end
+
+  # All forms are invented. A form that passes uses an action that does nothing, so the base stays.
+  describe "a migration with on_delete: :delete_all" do
+    @migration "priv/repo/migrations/1_a.exs"
+    @option "add :computer_id, references(:computers, on_delete: :delete_all), null: false"
+
+    defp migration(body, functions \\ "") do
+      """
+      defmodule Koba.Repo.Migrations.CreateA do
+        use Ecto.Migration
+
+        def change do
+          #{body}
+        end
+      #{functions}end
+      """
+    end
+
+    defp new_table(columns, after_table \\ "") do
+      "create table(:clones) do\n      #{columns}\n    end\n    #{after_table}"
+    end
+
+    # Puts the files in a new commit, and gives the input for the gate.
+    defp migrate(context, files, changes \\ %{}) do
+      commit(context.work, files, "feat: m\n\nRefs #7")
+      planned = ["lib/a.ex", "test/a_test.exs" | Map.keys(files)]
+      input(context.work, Map.put(changes, "planned", planned))
+    end
+
+    # Each form is a migration of its own in one change, because the gate looks at each file separately.
+    defp forms(texts) do
+      for {text, number} <- Enum.with_index(texts, 101), into: %{} do
+        {"priv/repo/migrations/#{number}_a.exs", text}
+      end
+    end
+
+    defp passes(context, texts) do
+      {status, proof} = gate(context, migrate(context, forms(texts)), ["true"])
+      assert {status, proof["missing"]} == {0, []}
+      assert %{"ok" => true} = Enum.find(proof["conditions"], &(&1["name"] == "data"))
+    end
+
+    # The text names each file that asks, so a form that passes is not in it.
+    defp asks(context, texts) do
+      files = forms(texts)
+      missing = refused(context, migrate(context, files), "data")
+      assert missing["reason"] == "destroys_data"
+      "Removes data without a way back: " <> names = missing["text"]
+      passed = Map.drop(files, String.split(names, ", "))
+      assert passed == %{}, "The gate does not ask for:\n#{Enum.join(Map.values(passed), "\n")}"
+    end
+
+    test "K35-AC1 only new tables", context do
+      index = "create unique_index(:clones, [:computer_id, :path])"
+      text = migration(new_table(@option <> "\n      timestamps()", index))
+      input = migrate(context, %{@migration => text})
+      assert {0, proof} = gate(context, input)
+      assert %{"ok" => true} = Enum.find(proof["conditions"], &(&1["name"] == "data"))
+      assert git!(context.server, ~w(rev-parse main)) == head(context.work)
+    end
+
+    test "K35-AC2 other forms of the same option", context do
+      own_line = """
+      add :computer_id,
+              references(:computers,
+                type: :uuid,
+                on_delete: :delete_all
+              ),
+              null: false
+      """
+
+      new_line = "add :computer_id, references(:computers, on_delete:\n        :delete_all)"
+      without = "add :b, references :computers, on_delete: :delete_all"
+      strings = ~S|add :color, :string, default: "#fff" # alter table, execute "SQL"|
+      number = "add :cost, :float, default: 0.0"
+
+      columns =
+        [own_line, new_line, without] ++
+          Enum.map([strings, number], &(@option <> "\n      " <> &1))
+
+      option = "references(:computers, on_delete: :delete_all)\n"
+
+      functions = [
+        {"computer()", "\n  defp computer do\n    #{option}  end\n"},
+        {"computer", "\n  defp computer(), do: #{option}"},
+        {"computer", "\n  defp computer,\n    do: #{option}"}
+      ]
+
+      in_functions =
+        for {call, text} <- functions,
+            do: migration(new_table("add :b, #{call}, null: false"), text)
+
+      passes(context, Enum.map(columns, &migration(new_table(&1))) ++ in_functions)
+    end
+
+    test "K35-AC3 a table that exists", context do
+      bodies = [
+        "alter table(:clones) do\n      #{@option}\n    end",
+        "alter table(:clones) do\n      #{String.replace(@option, "add", "modify")}\n    end",
+        "alter table(:clones) do\n      add :b,\n        references(:computers,\n" <>
+          "          on_delete:\n            :delete_all\n        )\n    end",
+        "# create table(:clones) do\n    alter table(:clones) do\n      #{@option}\n    end",
+        "alter table(:clones) do\n      add :a, :string, default: \"create table\"\n" <>
+          "      #{@option}\n    end"
+      ]
+
+      asks(context, Enum.map(bodies, &migration/1))
+    end
+
+    test "K35-AC4 a new table and a table that exists", context do
+      alter = &"alter table(:tasks) do\n      #{&1}\n    end"
+      new = new_table(@option, alter.("add :a, :string"))
+      existing = new_table("add :a, :string", alter.(@option))
+      asks(context, [migration(new), migration(existing)])
+    end
+
+    test "K35-AC5 the other words", context do
+      bodies = [
+        new_table(@option, "drop table(:tasks)"),
+        new_table(@option, "remove :name"),
+        new_table(@option, ~s|execute "DELETE FROM tasks"|),
+        new_table(@option, ~s|execute "TRUNCATE tasks"|),
+        new_table(@option, "Koba.Repo.delete_all(Koba.Task)"),
+        new_table(@option, "# This does not remove a row"),
+        new_table(@option <> " # and drop the rest"),
+        new_table(@option <> ~s|, comment: "truncate"|),
+        new_table(@option <> ", comment: \"delete\""),
+        new_table("add :a, :string, default: \"remove\", " <> String.slice(@option, 4..-1//1)),
+        new_table("add :b, references(:c, [{:on_delete, :delete_all}])")
+      ]
+
+      asks(context, Enum.map(bodies, &migration/1))
+    end
+
+    test "K35-AC6 commands that the gate does not know", context do
+      commands = [
+        {~s|execute "UPDATE tasks SET name = NULL"|, ""},
+        {~s|execute("UPDATE tasks SET name = NULL")|, ""},
+        {"execute(\n      \"UPDATE tasks SET name = NULL\"\n    )", ""},
+        {~s/"UPDATE tasks SET name = NULL" |> execute()/, ""},
+        {"drop_if_exists table(:tasks)", ""},
+        {"create_if_not_exists table(:tasks)", ""},
+        {~s|repo().query!("UPDATE tasks SET name = NULL")|, ""},
+        {"Koba.Other.go()", ""},
+        {~S|create index(:clones, [:a], name: "a#{execute(sql())}")|, ""},
+        {~s|create index(:clones, [:a], name: "a"); execute "UPDATE tasks SET a = 1"|, ""},
+        # A function of the file has the same name as a command of Ecto.
+        {~s|execute "UPDATE tasks SET a = 1"|, "\n  defp execute, do: nil\n"},
+        {~s|execute("UPDATE tasks SET a = 1")|, "\n  defp execute, do: nil\n"},
+        {~s/"UPDATE tasks SET a = 1" |> execute()/, "\n  defp execute, do: nil\n"},
+        # A definition in a comment or in a string is no definition.
+        {"go()", "\n  # defp go, do: nil\n"},
+        {"go()\n    create index(:clones, [:a], name: \"defp go, do: nil\")", ""}
+      ]
+
+      texts = for {command, text} <- commands, do: migration(new_table(@option, command), text)
+      asks(context, texts)
+    end
+
+    test "K35-AC7 a file that the gate cannot be sure about", context do
+      safe = migration(new_table(@option))
+
+      texts = [
+        migration(new_table(@option, ~s|"""\n    execute "a"\n    """|)),
+        migration(new_table(@option <> "\n      add :a, :string, default: ~s(a)")),
+        migration(new_table(@option <> ~S|, comment: "a\" b"|)),
+        migration(new_table(@option <> ", comment: \"a\n b\"")),
+        migration(new_table(@option <> "\n      add :a, :integer, default: ?\"")),
+        migration(new_table(@option), "\n  @option on_delete: :delete_all\n"),
+        String.replace(safe, "use Ecto.Migration", "use Koba.Migration"),
+        String.replace(safe, "use Ecto.Migration", "import Ecto.Migration"),
+        "import Koba.Other\n" <> safe,
+        safe <> "\ndefmodule Koba.B do\nend\n",
+        new_table(@option)
+      ]
+
+      asks(context, texts)
+
+      # The same good text, but the file is already on the main branch.
+      git!(context.work, ~w(reset -q --hard HEAD^))
+      context = other_person(context, %{@migration => migration(new_table("add :a, :string"))})
+      missing = refused(context, migrate(context, %{@migration => safe}), "data")
+      assert missing["text"] == "Removes data without a way back: #{@migration}"
+    end
+
+    test "K35-AC8 the review says that data goes away", context do
+      input = migrate(context, %{@migration => migration(new_table(@option))})
+      input = put_in(input["review"]["data"], %{"destroys" => true})
+      missing = refused(context, input, "data")
+      assert missing["reason"] == "destroys_data"
+      assert missing["text"] == "The change destroys data, and the review has no way back"
+    end
+
+    test "K35-AC9 the text names only the migration that asks", context do
+      second = "priv/repo/migrations/2_b.exs"
+
+      files = %{
+        @migration => migration(new_table(@option)),
+        second => migration("alter table(:tasks) do\n      #{@option}\n    end")
+      }
+
+      missing = refused(context, migrate(context, files), "data")
+      assert missing["reason"] == "destroys_data"
+      assert missing["text"] == "Removes data without a way back: #{second}"
+    end
+  end
 end

@@ -337,6 +337,7 @@ mise run git-hooks:install   # run it before each push
 - [K32: run the full tests in less than half of the time](docs/specs/k32-faster-tests.md)
 - [K33: use Koba from an AI application through MCP](docs/specs/k33-use-koba-through-mcp.md)
 - [K34: work with many computers from one Koba](docs/specs/k34-many-computers.md)
+- [K35: a migration that only makes new tables loses no data](docs/specs/k35-new-tables-lose-no-data.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)
 - `lib/koba/tickets/rules.ex` holds the state rules. They do not use Jido.

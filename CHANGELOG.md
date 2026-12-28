@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The gate does not ask the owner about lost data any more when a new migration only makes new tables and has a
+  reference with `on_delete: :delete_all`. It still asks for a table that exists, for each other word that removes
+  data, and for a migration that it cannot read completely.
+
 ## [0.26.0] - 2026-12-27
 
 ### Added

@@ -34,6 +34,9 @@ if (defined $ENV{KOBA_ACTION}) { utf8::decode($input->{action} = $ENV{KOBA_ACTIO
 # The files that control the checks or the agents. A change of them could make each other check
 # worthless, so a decision of an agent does not permit it.
 my $rule = qr{(?:\A|/)\.koba/|\A\.github/|(?:\A|/)\.?mise(?:\.[\w.]+)?\.toml\z|(?:\A|/)\.?mise(?:/|-tasks/)};
+# The words of a migration that only makes new things. See `only_new_things`.
+my %makes = map { $_ => 1 } qw(def do end change up create table index unique_index constraint add timestamps
+    references fragment true false nil);
 my %planned = map { $_ => 1 } @{ $input->{planned} // [] };
 my (@conditions, $control, $permitted);
 control();
@@ -207,12 +210,49 @@ sub data {
         if $data->{destroys};
     my @removes;
     for my $file (grep { /migrat/i } sort keys %{ digests($base) }) {
-        push @removes, $file if grep { /^\+(?!\+\+).*\b(?:drop|remove|delete|truncate|delete_all)\b/i }
+        my $added = join "\n", map { /^\+(?!\+\+)(.*)/ ? $1 : () }
             git('diff', '--no-color', '--no-ext-diff', "$base...$commit", '--', ":(literal)$file");
+        # This option of a new table removes nothing now. The space keeps the words on its two sides apart.
+        $added =~ s/\bon_delete:[ \t\n]*:delete_all(?![A-Za-z0-9_?!@])/ /g if only_new_things($file);
+        push @removes, $file if $added =~ /\b(?:drop|remove|delete|truncate|delete_all)\b/i;
     }
     return ask('data', 'destroys_data', 'Removes data without a way back: ' . join(', ', @removes))
         if @removes;
     return ok('data', []);
+}
+
+# Yes only for a new migration of Ecto that this program can read completely, and that only makes new things.
+# It reads the text one time, from left to right. Each part that it does not know means no, so `alter`,
+# `execute`, `|>`, a heredoc, and `#{}` need no rule. See docs/specs/k35-new-tables-lose-no-data.md.
+sub only_new_things {
+    my ($file) = @_;
+    return 0 unless grep { $_ eq $file }
+        git('diff', '--name-only', '--no-renames', '--diff-filter=A', '-z', "$base...$commit");
+    my $text = join "\n", git('cat-file', 'blob', "$commit:$file");
+    my $name = qr/[a-z_][A-Za-z0-9_]*+(?![?!:@])/;
+    my (%defined, %called);
+    return 0 unless $text =~ /\Adefmodule [A-Za-z0-9_.]+ do\n\s*use Ecto\.Migration[ \t]*(?:\n|\z)/gc;
+    while ($text !~ /\G\z/gc) {
+        next if $text =~ /\G(?:[ \t\n]+|#[^\n]*)/gc;
+        return 0 if $text =~ /\G"""/gc;
+        next if $text =~ /\G"(?:[^"\\\n#]|#(?!\{))*"/gc;
+        # An atom, the name of an option, a number, or a sign.
+        next if $text =~ /\G:[a-z_][A-Za-z0-9_]*+(?![?!@])/gc;
+        next if $text =~ /\G[a-z_][A-Za-z0-9_]*+:(?=[ \t\n])/gc;
+        next if $text =~ /\G[0-9][0-9_]*+(?:\.[0-9]++)?(?![A-Za-z0-9_.])/gc;
+        next if $text =~ /\G(?:[()\[\]{},]|%\{)/gc;
+        # A private function without arguments. Its text is in this file, so the loop reads it too.
+        if ($text =~ /\Gdefp[ \t]+($name)(?:\(\))?(?:[ \t]+do(?![A-Za-z0-9_?!:@])|,[ \t\n]+do:(?=[ \t\n]))/gc) {
+            $defined{$1} = 1;
+            next;
+        }
+        return 0 unless $text =~ /\G($name)/gc;
+        next if $makes{$1};
+        # Without arguments, because the file can define `execute` and also call `execute "SQL"` of Ecto.
+        $called{$1} = 1;
+        return 0 unless $text =~ /\G(?:\(\))?[ \t]*(?=[,)\n]|\z)/gc;
+    }
+    return !grep { !$defined{$_} } keys %called;
 }
 
 sub ok { push @conditions, { name => $_[0], ok => JSON::PP::true, evidence => $_[1] }; return }
