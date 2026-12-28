@@ -231,6 +231,34 @@ defmodule Koba.Connector.StateTest do
     assert read.() == one
   end
 
+  test "K34-AC1 an empty line in the path of a worktree does not stop the other clones",
+       context do
+    other = repository!(Path.join(context.folder, "other"), "git@github.com:Example/other.git")
+    git!(context.app, ["worktree", "add", "-q", "-b", "good", ".worktrees/good"])
+
+    # The second name looks like an entry of its own.
+    for {name, branch} <- [{"w\n\nz", "x"}, {"v\n\nworktree " <> other, "y"}],
+        do: git!(context.app, ["worktree", "add", "-q", "-b", branch, ".worktrees/" <> name])
+
+    clones = accepted!(context)
+    assert %{"branch" => "main", "worktrees_outside" => 0} = clones["work/other"]
+    # Koba cannot send these names, so the page must not say that it knows all worktrees.
+    assert %{"branch" => "main", "worktrees_outside" => nil} = clones["work/app"]
+    assert [%{"branch" => "good"}] = clones["work/app"]["worktrees"]
+  end
+
+  test "K34-AC7 a worktree outside that Git lists two times counts one time", context do
+    [a, b] = for name <- ~w(a b), do: Path.join(context.tmp_dir, "outside-" <> name)
+    for path <- [a, b], do: git!(context.app, ["worktree", "add", "-q", path])
+    assert accepted!(context)["work/app"]["worktrees_outside"] == 2
+
+    File.rm_rf!(a)
+    File.rename!(b, a)
+    git!(context.app, ["worktree", "repair", a])
+    assert length(String.split(git!(context.app, ~w(worktree list)), "/outside-a ")) == 3
+    assert accepted!(context)["work/app"]["worktrees_outside"] == 1
+  end
+
   test "K34-AC7 an old entry of a worktree shows no other repository", context do
     path = Path.join(context.folder, "wt")
     git!(context.app, ["worktree", "add", "-q", "-b", "feat/x", path])
@@ -295,6 +323,12 @@ defmodule Koba.Connector.StateTest do
       File.write!(file, text)
       clone = accepted!(context)["work/app/library"]
       assert [%{"folder" => "work/app/wt", "branch" => "x"}] = clone["worktrees"]
+    end
+
+    # As a folder of the file, both are not in the state, because their Git folder is outside.
+    for name <- ~w(library wt) do
+      settings = %{folders: [%{name: "one", path: Path.join(context.app, name), skip: []}]}
+      assert State.all(settings, "false")["clones"] == []
     end
   end
 
@@ -446,6 +480,51 @@ defmodule Koba.Connector.StateTest do
     {state, log} = with_log(fn -> State.all(context.settings, "false") end)
     assert [%{"folder" => "work/app"}] = state["clones"]
     assert log =~ "Koba skips #{Path.dirname(git)}"
+  end
+
+  test "a named pipe in the place of a file of Git does not stop the read", context do
+    pipe! = fn path ->
+      File.mkdir_p!(Path.dirname(path))
+      {_, 0} = System.cmd("mkfifo", [path])
+    end
+
+    pipe!.(Path.join(context.folder, "pipe/.git"))
+    linked = Path.join(context.folder, "linked/.git")
+    File.mkdir_p!(Path.dirname(linked))
+    File.ln_s!("../pipe/.git", linked)
+
+    # Here Git has an entry of a worktree, and its folder has a pipe now.
+    git!(context.app, ["worktree", "add", "-q", "-b", "x", ".worktrees/x"])
+    file = Path.join(context.app, ".worktrees/x/.git")
+    File.rm!(file)
+    pipe!.(file)
+
+    common = repository!(Path.join(context.folder, "common"), "git@github.com:Example/c.git")
+    pipes = [Path.join(context.folder, "pipe/.git"), file, Path.join(common, ".git/commondir")]
+    pipe!.(List.last(pipes))
+
+    # Git also reads `commondir`, and it has a limit.
+    limits = %{git: 1_000, clone: 10_000}
+    read = Task.async(fn -> with_log(fn -> State.all(context.settings, "false", limits) end) end)
+    result = Task.yield(read, 20_000)
+
+    # Nothing can stop a read of a pipe, and then no other test can use a file. This gives it an end.
+    if result == nil do
+      for pipe <- pipes do
+        {:ok, writer} = :file.open(pipe, [:raw, :read, :write])
+        :ok = :file.delete(pipe, [:raw])
+        :file.close(writer)
+      end
+
+      Task.shutdown(read, :brutal_kill)
+    end
+
+    assert {:ok, {state, log}} = result
+    clones = Map.new(state["clones"], &{&1["folder"], &1})
+    assert %{"branch" => "main", "worktrees" => []} = clones["work/app"]
+    assert %{"branch" => nil, "worktrees_outside" => nil} = clones["work/common"]
+    refute clones["work/pipe"] || clones["work/linked"]
+    assert log =~ "Koba skips #{Path.join(context.folder, "pipe")}"
   end
 
   test "without an answer of Git, a number is not known", context do

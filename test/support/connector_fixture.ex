@@ -11,7 +11,9 @@ defmodule Koba.ConnectorFixture do
   alias Koba.{Computers, Connector}
   alias Koba.Computers.Connections
 
-  @fast %{waits: [50, 100], beat: 150, answer: 300, every: 300_000}
+  # The answer to a sign of life has its normal time. With a short one, a busy computer ends a good
+  # connection, and the new one makes a read that the test did not ask for.
+  @fast %{waits: [50, 100], beat: 150}
 
   @doc "A server on a free port, with the process that knows the connections."
   def koba! do

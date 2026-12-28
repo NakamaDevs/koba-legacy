@@ -399,7 +399,19 @@ defmodule Koba.Workspace.Local do
     cond do
       File.dir?(git) -> :repository
       not File.exists?(git) -> nil
-      true -> kind_of(File.read(git), directory)
+      true -> kind_of(read_file(git), directory)
+    end
+  end
+
+  @doc """
+  Reads a regular file, or one behind a link. A read of a named pipe has no end, and it stops each other
+  use of a file in this program.
+  """
+  def read_file(path) do
+    case File.stat(path) do
+      {:ok, %{type: :regular}} -> File.read(path)
+      {:ok, _other} -> {:error, :einval}
+      error -> error
     end
   end
 
@@ -470,11 +482,14 @@ defmodule Koba.Workspace.Local do
   @doc "The clone, and then its worktrees, with the path that Git knows."
   def worktrees(directory), do: worktrees_of(git(directory, ~w(worktree list --porcelain)))
 
-  @doc "The same from the text of `git worktree list --porcelain`."
-  def worktrees_of(text) do
-    for block <- String.split(text, "\n\n", trim: true) do
+  @doc """
+  The same from the text of `git worktree list --porcelain`. With `-z`, `ending` is `"\\0"`, and a path
+  can then have each character.
+  """
+  def worktrees_of(text, ending \\ "\n") do
+    for block <- String.split(text, ending <> ending, trim: true) do
       fields =
-        Map.new(lines(block), fn line ->
+        Map.new(String.split(block, ending, trim: true), fn line ->
           case String.split(line, " ", parts: 2) do
             [key, value] -> {key, value}
             [key] -> {key, ""}

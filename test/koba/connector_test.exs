@@ -184,7 +184,7 @@ defmodule Koba.ConnectorTest do
     {port, network} = network!(context.port)
     one = computer!(context.tmp_dir, "one", port)
     id = add!(one)
-    connector = connect!(one, id)
+    connector = connect!(one, id, times: %{waits: [50, 100], beat: 150, answer: 300})
     before = Computers.get(id).state.read_at
     old = client(connector)
 

@@ -212,7 +212,8 @@ defmodule KobaWeb.ComputerLive do
                   :if={clone["worktrees_outside"] == nil}
                   class="text-sm text-amber-700 dark:text-amber-400"
                 >
-                  Worktrees not known. Git gave no answer in time, or it cannot read this clone.
+                  Worktrees not known. Git gave no answer in time or cannot read this clone, Koba cannot
+                  send the name of a worktree, or the clone has more than 2,000 worktrees.
                 </p>
                 <p
                   :if={clone["worktrees_outside"] not in [nil, 0]}

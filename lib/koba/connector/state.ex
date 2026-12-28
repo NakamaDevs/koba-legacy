@@ -88,7 +88,7 @@ defmodule Koba.Connector.State do
   defp git_folder(directory) do
     git = Path.join(directory, ".git")
 
-    case File.read(git) do
+    case Local.read_file(git) do
       {:ok, "gitdir: " <> folder} -> named(folder, directory)
       _ -> git
     end
@@ -96,7 +96,7 @@ defmodule Koba.Connector.State do
 
   # The folder with the branches. The Git folder of a worktree names the one of its clone.
   defp common(git) do
-    case File.read(Path.join(git, "commondir")) do
+    case Local.read_file(Path.join(git, "commondir")) do
       {:ok, folder} -> real(named(folder, git))
       _ -> git
     end
@@ -127,17 +127,16 @@ defmodule Koba.Connector.State do
   end
 
   defp read(name, directory, main, worktrees, roots, limit) do
+    # Two entries can name the same folder.
     {inside, outside} =
       worktrees
       |> Enum.map(&real(&1.folder))
+      |> Enum.uniq()
       |> Enum.map(&{place(&1, roots), &1})
       |> Enum.split_with(&elem(&1, 0))
 
-    # Two entries can name the same folder.
     clone = real(git_folder(directory))
-
-    inside =
-      inside |> Enum.uniq() |> Enum.filter(fn {_name, path} -> worktree_of?(path, clone) end)
+    inside = Enum.filter(inside, fn {_name, path} -> worktree_of?(path, clone) end)
 
     %{
       "folder" => name,

@@ -152,7 +152,10 @@ defmodule KobaWeb.ComputersLiveTest do
     assert has_element?(page, "[data-clone='work/log']", "no changes")
     assert has_element?(page, "[data-clone='work/log']", "commit: not known")
 
-    for text <- ["branch not known", "changes not known", "commit: not known", "Worktrees not"],
+    for text <-
+          ["branch not known", "changes not known", "commit: not known", "Worktrees not"] ++
+            ["gave no answer", "cannot read", "cannot send the name", "more than 2,000"],
+        # Each cause that the computer can have.
         do: assert(has_element?(page, "[data-clone='work/broken']", text))
 
     refute has_element?(page, "[data-clone='work/broken']", "no changes")

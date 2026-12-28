@@ -12,6 +12,10 @@
   filter. When Git gives no good answer, the page says "not known". A clone with a value that Koba cannot send does not
   stop the state of the other clones.
 
+### Fixed
+
+- A named pipe with the name `.git` in the workspace does not stop Koba any more. Koba skips its folder.
+
 ## [0.25.1] - 2026-12-27
 
 ### Changed

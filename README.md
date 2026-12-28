@@ -269,6 +269,7 @@ connector must be on the same computer. Do not make a tunnel for a connector, su
    ```
 
    Each folder is a clone, or it has clones below it. `skip` is optional. Koba never writes this file.
+   A folder that is itself a submodule or a worktree is not on the page. Name the folder of its clone.
 2. Open "Computers" in Koba, press "Add a computer", and write a name. The code works one time, for 10 minutes.
 3. In the folder of Koba on that computer, add it, and write the code when the command asks. Then start the connector:
 

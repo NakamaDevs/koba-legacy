@@ -124,8 +124,9 @@ from another address is not possible in this release. Part 1 is the base for the
     ```
 
     Each folder is a clone, or it has clones below it. `skip` is optional. To permit only one repository, name only its
-    folder. A name in `skip` means the real folder: on a disk that ignores upper and lower case, `Old` also skips `old`.
-    The connector gives a warning at its start about a name in `skip` that is missing.
+    folder. A submodule is only in the state when the clone above it is also in the folder. A name in `skip` means the
+    real folder: on a disk that ignores upper and lower case, `Old` also skips `old`. The connector gives a warning at
+    its start about a name in `skip` that is missing.
 23. **No message can change this file, and the connector never writes it.** The connector reads it before each read, so a
     change counts for the next one. With an error in the file, an unknown field, or a file that another user can write,
     the connector does not start. When this occurs later, it refuses each request with `file_error`.
@@ -205,8 +206,12 @@ These decisions of the ticket stay for part 2. This spec gets their details befo
   number is then too high. `git status` in this clone corrects it.
 - The number of changes of a clone does not count changes inside a submodule. The submodule is a clone of its own in the
   state, except in a folder that the search does not open, such as `vendor`.
-- With a Git before 2.43, a clone without a commit has "Last commit: not known" in place of "none".
-- The connector skips a folder whose `.git` file it cannot read. Only its terminal says so.
+- When a folder of the file is itself a submodule or a worktree, it is not in the state, and nothing says why. Its Git
+  folder is in another clone, and the connector does not read outside the folders. Name the folder of that clone.
+- With a Git before 2.36, no worktree and no value of a clone is known. With a Git before 2.43, a clone without a commit
+  has "Last commit: not known" in place of "none".
+- The connector skips a folder whose `.git` it cannot read, or whose `.git` is not a file or a folder. Only its terminal
+  says so.
 - Koba cannot send a name that is too long or has a character that cannot be printed. The limits are 1,000 characters for
   a folder, 500 for a branch, and 100 for the owner and for the name of a repository. A clone in a folder with such a
   name is not in the state, and nothing says so. For such a worktree, and for more than 2,000 worktrees, the page says

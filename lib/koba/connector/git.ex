@@ -17,8 +17,8 @@ defmodule Koba.Connector.Git do
 
   @doc "The clone, and then its worktrees, or nil."
   def worktrees(directory, limit) do
-    with {:ok, text} <- run(directory, ~w(worktree list --porcelain), limit),
-         [_ | _] = worktrees <- Local.worktrees_of(text),
+    with {:ok, text} <- run(directory, ~w(worktree list --porcelain -z), limit),
+         [_ | _] = worktrees <- Local.worktrees_of(text, "\0"),
          do: worktrees,
          else: (_ -> nil)
   end

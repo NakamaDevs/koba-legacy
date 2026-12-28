@@ -128,6 +128,31 @@ and nothing of the clone outside. Chromium showed them without an error and with
 
 `mise run verify` passes after these corrections: 936 tests, 0 failures. `main` had no new commit.
 
+## The corrections after the fourth review
+
+The review had five findings. All are corrected. The new tests ran first with the code from before the corrections:
+
+| Finding | Correction | With the old code |
+|---|---|---|
+| An empty line in the path of a worktree ended the read of all clones | The connector uses `git worktree list --porcelain -z`. The other clones arrive, and the page says "Worktrees not known" at this one | The test fails, with the same error |
+| A named pipe called `.git` stopped the read without an end | Koba reads `.git` and `commondir` only when they are regular files. The pipe stopped all use of files in the program, because Erlang has one process for them | The test fails |
+| The text "Worktrees not known" did not name all causes | It also names a worktree whose name Koba cannot send, and more than 2,000 worktrees | The test fails |
+| A worktree outside that Git lists two times counted as two | Each folder counts one time | The test fails: 2 in place of 1 |
+| Nothing said that a submodule as the folder of the file gives an empty state | The rule stays. The spec and `README.md` say it, also for a worktree. A test keeps it | The rule is the same, so the test passes |
+
+**The test of K34-AC7 and K34-AC8 failed one time again,** in a run of a part of the tests. The connector in the tests
+waited only 300 ms for the answer to a sign of life. On a busy computer, it then connects again, and a new connection
+makes a read that the test did not ask for. A forced new connection in this test made it fail three times out of three,
+at an earlier line than the first time. So this is the probable cause, and not a proved one. Now only the test of the
+lost network has the short time.
+
+A server on port 4576 and a real connector, with an own home folder and an own database, had a good clone, one with an
+empty line in the path of a worktree, one with a worktree outside that Git lists two times, and a named pipe called
+`.git`. Chromium showed the three clones without an error and without a page wider than the screen:
+[1280 pixels](worktrees-1280.png), [375 pixels](worktrees-375.png).
+
+`mise run verify` passes after these corrections: 939 tests, 0 failures. `main` had no new commit.
+
 ## Limits of this proof
 
 - No computer slept. A network that stops without a close takes the place of it.
