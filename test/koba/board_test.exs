@@ -76,6 +76,64 @@ defmodule Koba.BoardTest do
     assert state(work(run("waits", 11), [:question]), done) == {:done, nil}
   end
 
+  defp waiting(tickets, work \\ %{active: %{}, asking: %{}}) do
+    board = %{tickets: tickets, repositories: [%{name: "Example/repo"}, %{name: "Example/two"}]}
+    Board.with_agents(board, work)
+  end
+
+  defp item(number, assigned, priority, day, fields \\ %{}) do
+    finding = %{@text | since: DateTime.new!(Date.new!(2026, 12, day), ~T[08:00:00])}
+
+    ticket(finding)
+    |> Map.merge(%{
+      number: number,
+      url: "https://example.test/#{number}",
+      assigned: assigned,
+      priority: priority
+    })
+    |> Map.merge(fields)
+  end
+
+  test "K39-AC8 mine first, then the priority, then the date" do
+    tickets = [
+      item(1, :other, 1, 1),
+      item(2, :nobody, nil, 2),
+      item(3, :nobody, 2, 9),
+      item(4, :me, 4, 3),
+      item(5, :me, 1, 8),
+      item(6, :me, nil, 1),
+      item(7, :me, 1, 7),
+      # A read of an older Koba does not have it.
+      item(8, nil, nil, 1),
+      %{item(9, :me, 1, 1) | finding: %Finding{state: :new, rule: "not_started"}}
+    ]
+
+    found = waiting(tickets).waiting
+    assert Enum.map(found, & &1.number) == [7, 5, 4, 6, 3, 8, 2, 1]
+
+    assert found |> Enum.map(& &1.whose) |> Enum.uniq() == [:me, :nobody, nil, :other]
+  end
+
+  test "K39-AC8 the question of an agent is for the owner of this Koba" do
+    asks = work(run("waits", 7), [:question])
+    tickets = [item(2, :me, nil, 1), item(1, :other, 1, 2)]
+
+    assert [%{number: 1, whose: :agent}, %{number: 2, whose: :me}] =
+             waiting(tickets, asks).waiting
+  end
+
+  test "K39-AC9 a ticket with work in two repositories is there one time" do
+    one = item("EX-12", :me, 2, 1)
+    two = %{one | repository: "Example/two"}
+    board = waiting([one, two, item(3, :me, 3, 1)])
+
+    assert [%{number: "EX-12", repositories: ["Example/repo", "Example/two"]}, %{number: 3}] =
+             board.waiting
+
+    # The card of each repository still counts it.
+    assert Enum.map(board.repositories, & &1.waiting) == [2, 1]
+  end
+
   test "a ticket without an agent keeps its state" do
     assert Board.with_agent(ticket(), %{active: %{}, asking: %{}}) == ticket()
   end

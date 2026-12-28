@@ -11,6 +11,8 @@ defmodule Koba.Linear.Client do
   identifier previousIdentifiers title url createdAt startedAt completedAt canceledAt description
   state { name type }
   project { id }
+  assignee { isMe }
+  priority
   labels(first: 20) { nodes { name } }
   attachments(first: 20) { nodes { url } }
   comments(last: 10) { nodes { body url createdAt } }
@@ -19,6 +21,15 @@ defmodule Koba.Linear.Client do
   @open_query """
   query($filter: IssueFilter!, $after: String) {
     issues(first: 50, after: $after, filter: $filter) { pageInfo { hasNextPage endCursor } nodes { #{@fields} } }
+  }
+  """
+
+  @elsewhere_query """
+  query($filter: IssueFilter!, $after: String) {
+    issues(first: 100, after: $after, filter: $filter) {
+      pageInfo { hasNextPage endCursor }
+      nodes { identifier previousIdentifiers title url project { id name } }
+    }
   }
   """
 
@@ -105,6 +116,26 @@ defmodule Koba.Linear.Client do
       Map.merge(@open, %{team: %{key: %{eq: team}}, number: %{in: numbers}})
     end)
     |> read_open(linear, options)
+  end
+
+  @doc "The open issues that have none of these projects, as maps with text keys."
+  def elsewhere(projects, linear, options) do
+    other = %{or: [%{project: %{null: true}}, %{project: %{id: %{nin: projects}}}]}
+    active = if linear["tickets"] == "active", do: [@active], else: []
+    filter = Map.put(@open, :and, [other | active])
+
+    with {:ok, nodes} <- pages(@elsewhere_query, %{filter: filter}, "issues", options) do
+      {:ok,
+       for node <- nodes do
+         %{
+           "number" => node["identifier"],
+           "aliases" => node["previousIdentifiers"],
+           "title" => node["title"],
+           "url" => node["url"],
+           "project" => node["project"] && Map.take(node["project"], ~w(id name))
+         }
+       end}
+    end
   end
 
   defp read_open(filters, linear, options) do
@@ -275,12 +306,21 @@ defmodule Koba.Linear.Client do
       labels: Enum.map(node["labels"]["nodes"], & &1["name"]),
       board_status: meaning(node["state"], statuses),
       board_status_at: time(node["startedAt"]) || created_at,
+      assigned: assigned(node["assignee"]),
+      priority: priority(node["priority"]),
       comments:
         for comment <- node["comments"]["nodes"] do
           %{body: comment["body"], url: comment["url"], created_at: time(comment["createdAt"])}
         end
     }
   end
+
+  defp assigned(nil), do: :nobody
+  defp assigned(%{"isMe" => me?}), do: if(me?, do: :me, else: :other)
+
+  # Linear has 0 for no priority, and the type is a float.
+  defp priority(number) when number in 1..4 or number in [1.0, 2.0, 3.0, 4.0], do: trunc(number)
+  defp priority(_), do: nil
 
   @doc "The status of Koba for a state of Linear: from the file, the same name, or the type."
   def meaning(%{"name" => name, "type" => type}, statuses) do

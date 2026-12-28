@@ -24,6 +24,7 @@ fast.
 
 ## Limits
 
+- K39 shows the tickets that have no repository in the file.
 - With `"active"`, a ticket that is not in the cycle, that nobody started, and that has
   no local work is not on a page.
 

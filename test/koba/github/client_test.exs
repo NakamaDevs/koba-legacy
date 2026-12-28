@@ -69,6 +69,56 @@ defmodule Koba.GitHub.ClientTest do
     assert second.number == 2
   end
 
+  test "K39-AC8 says whose ticket it is, and its priority, without a name" do
+    node = fn number, viewers, priority ->
+      board = %{
+        fieldValueByName: %{name: "In Progress", updatedAt: "2026-12-16T08:00:00Z"},
+        priority: priority && %{name: priority}
+      }
+
+      number
+      |> issue_node()
+      |> Map.merge(%{
+        assignees: %{nodes: Enum.map(viewers, &%{isViewer: &1})},
+        projectItems: %{nodes: [board]}
+      })
+    end
+
+    nodes = [
+      node.(1, [false, true], "Urgent"),
+      node.(2, [false], "p1"),
+      node.(3, [], "Medium"),
+      node.(4, [], "P3"),
+      node.(5, [], "Someday"),
+      node.(6, [], nil),
+      Map.put(node.(7, [], nil), :projectItems, %{nodes: []})
+    ]
+
+    parent = self()
+
+    Req.Test.stub(__MODULE__, fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      send(parent, {:query, Jason.decode!(body)["query"]})
+      respond(conn, nodes, %{hasNextPage: false, endCursor: nil})
+    end)
+
+    {:ok, %{issues: issues}} =
+      Client.read("example/repo", token: "synthetic", plug: {Req.Test, __MODULE__})
+
+    assert Enum.map(issues, &{&1.assigned, &1.priority}) == [
+             {:me, 1},
+             {:other, 2},
+             {:nobody, 3},
+             {:nobody, 4},
+             {:nobody, nil},
+             {:nobody, nil},
+             {:nobody, nil}
+           ]
+
+    assert_received {:query, query}
+    assert query =~ ~r/assignees\(first: \d+\) \{ nodes \{ isViewer \} \}/
+  end
+
   test "K1-AC3 sends only the read query" do
     parent = self()
 

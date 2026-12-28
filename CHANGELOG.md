@@ -6,6 +6,24 @@
 
 - The workflow `image.yml` publishes both images of a stable release to `ghcr.io`. A person starts it by hand. It first
   tests that the images start, it never changes a tag that exists, and GitHub can prove where each image comes from.
+- Tickets shows the open Linear tickets that have no repository, with the reason and the text for `koba.json`. Home has
+  their number. Before, these tickets were on no page.
+- Home, Tickets, and the page of a ticket warn about a closed ticket whose pull request is still open.
+- An open pull request shows "approved" and "checks passed", and not only its problems.
+
+### Changed
+
+- A pull request that is ready for review moves its ticket to step 10, Review. A draft is step 8.
+- "Waiting for you" has your tickets first, in the order of their priority, then the ones without an assignee, and then the
+  ones of other persons. Each line says whose ticket it is. The tracker says who you are, and Koba saves no name.
+  On GitHub, the priority is the field `Priority` of the board.
+
+### Fixed
+
+- A ticket that is "In Progress" is not "unknown" any more when Git or a pull request shows work. Its state then comes
+  from the same evidence as its step, and its page shows the reason.
+- "Waiting for you" has a ticket with work in two repositories one time, with both names.
+- Koba finds a program, such as `claude`, in the same `PATH` that the program gets.
 
 ## [0.28.1] - 2026-12-28
 

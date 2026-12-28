@@ -9,8 +9,7 @@ defmodule Koba.Trackers do
   A ticket number in a branch or a folder also counts, when no project has the issue.
   """
   def linear(config, work) do
-    projects =
-      for entry <- config["repositories"], project <- entry["linear_projects"], do: project["id"]
+    projects = projects(config)
 
     numbers =
       for {_name, tickets} <- work, {"" <> number, _} <- tickets, number =~ "-", do: number
@@ -22,6 +21,23 @@ defmodule Koba.Trackers do
          known = Enum.flat_map(found, &[&1.issue.number | &1.issue.aliases]),
          {:ok, more} <- Linear.Client.numbered(Enum.uniq(numbers) -- known, linear, key),
          do: {:ok, assign(found ++ more, config, work)}
+  end
+
+  @doc """
+  The open Linear issues that have no project of the file. When the file does not use Linear, there
+  is no read.
+  """
+  def unplaced(config, read \\ &Linear.Client.elsewhere/3) do
+    linear = config["linear"]
+    projects = projects(config)
+
+    if projects != [] or linear["teams"] != [] or linear["workspace"],
+      do: read.(Enum.uniq(projects), linear, key(config)),
+      else: {:ok, []}
+  end
+
+  defp projects(config) do
+    for entry <- config["repositories"], project <- entry["linear_projects"], do: project["id"]
   end
 
   @doc "The closed Linear issues with these numbers."

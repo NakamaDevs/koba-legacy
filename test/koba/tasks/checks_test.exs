@@ -61,7 +61,10 @@ defmodule Koba.Tasks.ChecksTest do
 
     File.write!(Path.join(context.source, ".gitignore"), "got.txt\n")
     git!(context.source, ["add", "mix.exs", ".gitignore"])
-    tasks!(context.source, "[tasks.verify]\nrun = \"cat got.txt\"\n")
+
+    # The copy says its tools, as a real repository does. Without this, the result depends on the computer.
+    [tools] = Regex.run(~r/^\[tools\]\n(?:.+\n)+/m, File.read!("mise.toml"))
+    tasks!(context.source, tools <> "\n[tasks.verify]\nrun = \"cat got.txt\"\n")
 
     assert %{"results" => [%{"state" => "passed"}]} =
              Checks.run("Example/app", ["verify"], DateTime.utc_now(), & &1, context.options)
