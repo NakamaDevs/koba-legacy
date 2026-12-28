@@ -39,7 +39,9 @@ defmodule Koba.ConnectorFixture do
 
   def settings!(computer, port, folders \\ [%{name: "work", path: "~/projects"}]) do
     server = if is_integer(port), do: "http://127.0.0.1:#{port}", else: port
-    File.write!(computer.file, Jason.encode!(%{server: server, folders: folders}))
+    # In one step: a read of the connector that works now must not see an empty or a half file.
+    File.write!(computer.file <> ".new", Jason.encode!(%{server: server, folders: folders}))
+    File.rename!(computer.file <> ".new", computer.file)
   end
 
   def options(computer, more \\ []),
