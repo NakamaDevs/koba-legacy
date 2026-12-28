@@ -41,6 +41,17 @@ Each press sent these commands to the false programs, in this order: `client ls`
 - `mise run verify:assets`: the stylesheet and the script were built.
 - `mise run verify` did not run in step 7. Step 9 runs it.
 
+## Corrections after the review
+
+Step 11 corrected the two findings of step 10. Each test is in `test/koba_web/live/rex_tabs_live_test.exs`.
+
+- A terminal that asks, together with an open question, gave two buttons with the ID `open-in-rex`. Now only the callout
+  has it. The new test failed before the correction. No code makes this state for a run with steps today.
+- The read of the open tabs at the end of the run had no test. The new test presses "Stop the agent". Without
+  `run.finished_at` in `tabs_key/2`, it fails.
+
+The pictures and the look in the browser are from step 7. This correction does not change the pages that they show.
+
 ## Not tested
 
 - The real `rex block focus` and its error text for a closed tab. Koba looks for `not found` in this text. With another

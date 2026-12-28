@@ -7,7 +7,7 @@ defmodule KobaWeb.RexTabsLiveTest do
   import Phoenix.LiveViewTest
 
   alias Koba.Work
-  alias Koba.Work.Attempts
+  alias Koba.Work.{Attempts, Questions}
 
   @main "#open-in-rex"
   @state "#run-steps button[data-works-now]"
@@ -134,6 +134,15 @@ defmodule KobaWeb.RexTabsLiveTest do
     refute has_element?(view, "#agent #{@main}")
     assert click(view, context.root, @main) == shows("block:t1")
     assert has_element?(view, "#flash-info", "The Rex app shows 07 Tests and code")
+  end
+
+  test "K38-AC3 with an open question too, the terminal has the only main button", context do
+    run = steps!([{7, "claude", "working", 1}], state: "asks", block: "block:t1")
+    Questions.ask(run, hd(Attempts.list(run)), [question()])
+    view = open(context.conn)
+    html = view |> render() |> LazyHTML.from_fragment()
+    assert html |> LazyHTML.query(@main) |> Enum.count() == 1
+    assert has_element?(view, "#decision #{@main}")
   end
 
   test "K38-AC4 only the state of the step that works is a button", %{conn: conn, root: root} do
@@ -303,6 +312,26 @@ defmodule KobaWeb.RexTabsLiveTest do
     assert reads(root) == 1
     refute has_element?(view, tab(14))
     refute has_element?(view, "#flash-error")
+    assert has_element?(view, @main)
+  end
+
+  test "K38-AC3 K38-AC5 the end of the run reads the open tabs again", context do
+    %{conn: conn, root: root} = context
+    windows!(root, ~w(w1 w2))
+    # The session of the ticket stays, because another tab is open.
+    File.write!(Path.join(root, "other"), "")
+    steps!([{13, "program", "done", 1}, {14, "claude", "working", 2}], block: "block:t2")
+    view = open(conn)
+    button!(view, 14)
+    assert reads(root) == 1
+
+    # The stop closes the tab of the open try.
+    windows!(root, ["w1"])
+    view |> element("button[phx-click=work-stop]", "Stop the agent") |> render_click()
+    wait_until(fn -> not has_element?(view, tab(14)) end)
+    assert "block close -s session:1 block:t2" in lines(root)
+    assert reads(root) == 2
+    assert has_element?(view, tab(13))
     assert has_element?(view, @main)
   end
 

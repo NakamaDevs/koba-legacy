@@ -74,8 +74,8 @@ defmodule KobaWeb.StoryComponents do
         shown: Enum.reject(story.steps, &(&1.state in ~w(before later))),
         before: Enum.filter(story.steps, &(&1.state == "before")),
         later: Enum.filter(story.steps, &(&1.state == "later")),
-        # The question of a terminal has this button in its callout.
-        app?: tab? and not (run.state == "asks" and story.questions == [])
+        # The terminal asks, so its callout has this button, also when a question is open.
+        app?: tab? and run.state != "asks"
       )
 
     ~H"""
