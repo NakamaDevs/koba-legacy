@@ -209,6 +209,47 @@ Remove the function on or after 2027-01-04, with an update to 0.5.3.
 In a clean copy, `checks:setup`, `checks:static`, and `checks:assets` then ended with 0. `mise run verify`: 947 tests,
 0 failures.
 
+## Acceptance of the release
+
+2026-12-28, with the commit `5d0c987` of the tag `v0.26.0`.
+
+**The Koba of the owner on port 4150 does not have this version yet.** Its program started on 2026-12-27, before the
+release, and its checkout is 11 commits behind `origin/main`. The owner said not to touch this port, `koba_dev`, or
+`~/.koba`. So this step sent no request there, and did not update this Koba or start it again.
+
+So a new clone of the tag, from GitHub, ran on port 4591. It started with `scripts/server.sh`, as the Koba of the owner
+does, with all its background programs. It had an own home folder and an own database. One line of `config/dev.exs` was
+different: the name of the database. It had no token, and a false `gh` and `rex`. Two real connector processes used it:
+
+- `real` read **the real clones of the owner on this computer**. Only the numbers are here.
+- `birch` had an invented clone, and a small network that the script can stop.
+
+| Check | Seen |
+|---|---|
+| K34-AC1 | The page showed 104 real clones and 214 worktrees 28 s after the start of the connector. "Read again" needed 33 s, with other work at the same time. `birch` was there after 1.7 s |
+| The values of the 104 clones and 214 worktrees | Compared with Git: 2 are different, and both are correct. Git calls one clone `bare`, so it has no branch and "changes not known". The other one has no commit, so it has "none" |
+| K34-AC9 | Only the fields of decision 26. No absolute path, no address of a remote, and no start of a GitHub token in the state |
+| K34-AC12 | 9,733 files in 111 Git folders, all without `objects`, had the same size and time after the first run. After the last run, one was different: another program keeps its sessions there. The false `rex` got only `server status --autostart=false` |
+| K34-AC2, AC3 | Two computers came with a code. A used code added nothing. The keys have the mode 600, and the database has only hashes |
+| K34-AC4 | "Remove" closed the connection in 0.04 s. The connector ended after 1.3 s and could not connect again. The other computer stayed |
+| K34-AC5 | After a stop of the network, `birch` was "Not connected since" with its last state, and it was back 8.6 s after the network. After a new start of the server, both were connected in 0.9 s |
+| K34-AC8, AC17, AC18 | The files of the computers stayed the same. A foreign `http://` address ended the connector. A second connector with the same key ended the older one |
+| K34-AC10 | No code and no key in the logs of the server and the connectors, or in the database |
+| K34-AC11 | An `Origin`, another `Host`, and a header of a proxy gave 403. No key, a wrong key, and the key of the API gave 401 |
+| K34-AC13 | Each connector had one connection, no listener, and no database. The server listened only on 127.0.0.1 |
+| K34-AC14, AC15 | HTML in a branch was plain text. A new Koba had no computer and no file of a connector |
+| The pages | At 1280 and 375 pixels, no page was wider than the screen. The only errors in the browser came from the new start of the server |
+
+The server, the databases, and the folders are removed.
+
+**Found: without `TERM`, or with `TERM=dumb`, the terminal shows the code during `--add`.** The text of the command says
+that it does not. With `TERM=xterm-256color`, it does not show it. The code works one time and for 10 minutes, and it was
+not in a log. This step changes no code, so the defect is open.
+
+**Not seen:** the new version on port 4150, with its real database. The owner must update and start this Koba first. The
+update adds three tables and changes no other one. Also not seen: a real sleep, a real `rex`, a second real computer, and
+the messages of K34-AC6 and K34-AC7 from a wrong server, which only the tests send.
+
 ## Limits of this proof
 
 - No computer slept. A network that stops without a close takes the place of it.

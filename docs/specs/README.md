@@ -38,7 +38,7 @@ earlier one then names it.
 | [K31](k31-act-from-outside.md) | Start, follow, and answer a ticket from the API and the command | [#62](https://github.com/NakamaDevs/koba/issues/62) | `v0.24.0` |
 | [K32](k32-faster-tests.md) | Run the full tests in less than half of the time | [#61](https://github.com/NakamaDevs/koba/issues/61) | `v0.25.1` |
 | [K33](k33-use-koba-through-mcp.md) | Use Koba from an AI application through MCP | [#63](https://github.com/NakamaDevs/koba/issues/63) | `v0.25.0` |
-| [K34](k34-many-computers.md) | Work with many computers from one Koba | [#56](https://github.com/NakamaDevs/koba/issues/56) | part 1: `v0.26.0`, not released |
+| [K34](k34-many-computers.md) | Work with many computers from one Koba | [#56](https://github.com/NakamaDevs/koba/issues/56) | part 1: `v0.26.0` |
 
 ## Not written yet
 
