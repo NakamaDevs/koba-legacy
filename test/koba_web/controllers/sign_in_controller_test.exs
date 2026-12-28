@@ -237,7 +237,7 @@ defmodule KobaWeb.SignInControllerTest do
     Logger.configure(level: :debug)
     on_exit(fn -> Logger.configure(level: level) end)
 
-    {secrets, log} =
+    {{secrets, tries}, log} =
       with_log([level: :debug], fn ->
         {started, address} = press(conn)
         query = URI.decode_query(URI.parse(address).query)
@@ -248,7 +248,7 @@ defmodule KobaWeb.SignInControllerTest do
         {failed, address} = press(conn)
         change!(provider, :claims, &Map.put(&1, "aud", "wrong"))
         other = approve(provider, address)
-        return(failed, other)
+        failed = return(failed, other)
         good!(provider)
 
         # An error in the process, after the claim.
@@ -263,11 +263,18 @@ defmodule KobaWeb.SignInControllerTest do
         assert length(verifiers) == 3
 
         {["invented-secret", "invented-access-token", "invented-owner", id, query["nonce"]] ++
-           Enum.map([answer, other, last], & &1["code"]) ++ verifiers, good}
-        |> then(fn {secrets, good} -> [good.resp_body | secrets] end)
+           Enum.map([answer, other, last], & &1["code"]) ++ verifiers, [good, failed, broken]}
       end)
 
-    [page | secrets] = secrets
+    # The page after each try, and the list for the owner.
+    show = fn tried, path ->
+      tried |> recycle() |> visitor() |> get(path) |> html_response(200)
+    end
+
+    [good, failed, broken] = for tried <- tries, do: show.(tried, redirected_to(tried))
+    list = show.(hd(tries), "/sign-ins")
+    for wrong <- [failed, broken], do: assert(wrong =~ "The sign-in did not work")
+    page = Enum.join([good, failed, broken, list])
     rows = inspect({Repo.all(SignIn.Session), Repo.all(SignIn.Try)}, limit: :infinity)
     assert log =~ "The sign-in has an error"
 

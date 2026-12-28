@@ -10,6 +10,10 @@ with the settings of this file. `mise run verify`: status 0, 1,024 tests, 0 fail
 `tasks_live_test.exs`, at a load of 25 to 35: a limit of 100 ms was too short. At a load of 7, these steps took 14 to
 44 ms, here and on `main`.
 
+The test of K36-AC18 looked only at the text of the redirect after a sign-in. It now reads the page after a good, a wrong,
+and a broken sign-in, and the page "Sign-ins". None of them has a secret, so the code did not change. After this,
+`mix precommit` ran in 3 parts with own databases: 1,024 tests, 0 failures. No page changed, so the pictures stay.
+
 ## The build for production behind a proxy
 
 A release of the build for production ran with an own home folder, port, workspace, and database. In front of it was
