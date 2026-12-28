@@ -312,6 +312,84 @@ defmodule Koba.Connector.StateTest do
     assert Map.keys(accepted!(context)) == ["work/app"]
   end
 
+  test "K34-AC7 a link in the Git folder does not give the data of another repository", context do
+    outside = repository!(Path.join(context.tmp_dir, "outside"), "git@github.com:Example/no.git")
+    git!(outside, ["branch", "feat/private"])
+    there = Path.join(outside, ".git")
+    File.write!(Path.join(there, "config.worktree"), "")
+    File.mkdir!(Path.join(there, "worktrees"))
+
+    clone! = fn path, options ->
+      File.mkdir_p!(path)
+      git!(path, ["init", "-q" | options])
+      Path.join(path, ".git")
+    end
+
+    tables = clone!.(Path.join(context.tmp_dir, "tables"), ["--ref-format=reftable"])
+    commit!(Path.dirname(tables), "first")
+    [table | _] = Path.wildcard(Path.join(tables, "reftable/*.ref"))
+
+    link! = fn from, to ->
+      File.rm_rf!(to)
+      File.mkdir_p!(Path.dirname(to))
+      File.ln_s!(from, to)
+    end
+
+    for name <- ~w(refs/heads refs/heads/main refs/heads/feat config.worktree worktrees) do
+      folder = "links-" <> String.replace(name, "/", "-")
+      git = clone!.(Path.join(context.folder, folder), [])
+      link!.(Path.join(there, "objects"), Path.join(git, "objects"))
+      link!.(Path.join(there, name), Path.join(git, name))
+    end
+
+    # Git reads the commit outside.
+    assert git!(Path.join(context.folder, "links-refs-heads"), ~w(log -1 --format=%s)) == "first"
+
+    git = clone!.(Path.join(context.folder, "tables"), ["--ref-format=reftable"])
+    link!.(Path.join(tables, "reftable"), Path.join(git, "reftable"))
+    git = clone!.(Path.join(context.folder, "table"), ["--ref-format=reftable"])
+    link!.(table, Path.join(git, "reftable/" <> Path.basename(table)))
+
+    # The link goes to a clone in the folders, and the link there goes out.
+    git = clone!.(Path.join(context.folder, "chain"), [])
+    link!.(Path.join(context.folder, "links-refs-heads/.git/refs"), Path.join(git, "refs"))
+
+    # A link that stays in the folders is good, as before.
+    link!.("main", Path.join(context.app, ".git/refs/heads/other"))
+    clone!.(Path.join(context.folder, "good-tables"), ["--ref-format=reftable"])
+
+    assert Map.keys(accepted!(context)) == ["work/app", "work/good-tables"]
+  end
+
+  test "K34-AC7 a worktree with the tables of another repository is not in the state", context do
+    [app, outside] =
+      for path <- [Path.join(context.folder, "tables"), Path.join(context.tmp_dir, "outside")] do
+        File.mkdir_p!(path)
+        git!(path, ["init", "-q", "--ref-format=reftable"])
+        commit!(path, "first")
+        path
+      end
+
+    for name <- ~w(x y), do: git!(app, ["worktree", "add", "-q", ".worktrees/" <> name])
+    git!(outside, ["worktree", "add", "-q", "-b", "private", ".worktrees/x"])
+    tables = &Path.join(&1, ".git/worktrees/x/reftable")
+    File.rm_rf!(tables.(app))
+    File.ln_s!(tables.(outside), tables.(app))
+
+    assert git!(Path.join(app, ".worktrees/x"), ~w(symbolic-ref HEAD)) =~ "private"
+    assert [%{"branch" => "y"}] = accepted!(context)["work/tables"]["worktrees"]
+  end
+
+  test "K34-AC7 an old entry of a worktree outside whose folder is gone does not count",
+       context do
+    paths = for name <- ~w(a b), do: Path.join(context.tmp_dir, "outside-" <> name)
+    for path <- paths, do: git!(context.app, ["worktree", "add", "-q", path])
+    assert accepted!(context)["work/app"]["worktrees_outside"] == 2
+
+    File.rm_rf!(hd(paths))
+    assert %{"worktrees" => [], "worktrees_outside" => 1} = accepted!(context)["work/app"]
+  end
+
   test "K34-AC7 a worktree of a submodule belongs to it, also with a relative path", context do
     library = repository!(Path.join(context.tmp_dir, "library"), "git@github.com:Example/l.git")
     git!(context.app, ["submodule", "add", "-q", library, "library"])

@@ -133,11 +133,13 @@ from another address is not possible in this release. Part 1 is the base for the
 24. **The server names a clone as `work/app`,** the name of the folder and the path below it. The connector accepts only
     a name that its own search found in the folders of the file. It refuses an absolute path, `..`, and a link that
     goes out of the folder, before it starts a program there. A clone whose Git folder uses the branches of another
-    repository, with `commondir` or with a link that goes out, is also not in the state.
+    repository, with `commondir` or with a link that goes out, is also not in the state. This is also true for a link of
+    one branch, of a folder of branches, or of a table in `reftable`.
 25. **A worktree outside the folders of the file stays private.** The connector does not read it, and sends only the
     number of such worktrees. A clone or a worktree in a folder can also name a work folder outside, with
     `core.worktree`. The connector does not look for changes there, and `changes` is null. Git also keeps old entries of
-    worktrees. The connector reads a worktree only when its Git folder belongs to this clone.
+    worktrees. The connector reads a worktree only when its Git folder belongs to this clone. An entry whose folder is
+    gone, which Git calls `prunable`, does not count.
 
 **The data**
 

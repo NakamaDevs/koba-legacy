@@ -140,8 +140,7 @@ defmodule Koba.Computers do
   def save_folder(id, clone, now) do
     locked(id, now, fn ->
       if state = Repo.get(State, id) do
-        others = Enum.reject(state.clones, &(&1["folder"] == clone["folder"]))
-        clones = Enum.sort_by([read_at(clone, now) | others], & &1["folder"])
+        clones = replace(state.clones, read_at(clone, now))
 
         # The computer does not send `read_at`, so it does not count.
         if clones |> Enum.map(&Map.delete(&1, "read_at")) |> Message.fits?(),
@@ -149,6 +148,14 @@ defmodule Koba.Computers do
           else: :refused
       end
     end)
+  end
+
+  # The clones have the order of the search, so a clone stays at its place. A new one comes last.
+  defp replace(clones, %{"folder" => folder} = clone) do
+    case Enum.find_index(clones, &(&1["folder"] == folder)) do
+      nil -> clones ++ [clone]
+      index -> List.replace_at(clones, index, clone)
+    end
   end
 
   defp read_at(clone, now), do: Map.put(clone, "read_at", DateTime.to_iso8601(now))

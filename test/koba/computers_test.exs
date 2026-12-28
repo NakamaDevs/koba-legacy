@@ -121,6 +121,26 @@ defmodule Koba.ComputersTest do
     assert Computers.get("not-an-id") == nil
   end
 
+  test "K34-AC14 a clone that Koba reads again stays at its place" do
+    {id, _key} = added!("one")
+    # The order of the search is not the order of the full names.
+    names = ~w(work/app work/app/library work/app-web alpha/z)
+    clones = for name <- names, do: %{"folder" => name, "changes" => 0}
+    :ok = Computers.save_state(id, %{@state | clones: clones}, @now)
+    saved = fn -> for c <- Computers.get(id).state.clones, do: {c["folder"], c["changes"]} end
+
+    for name <- names do
+      :ok = Computers.save_folder(id, %{"folder" => name, "changes" => 3}, @now)
+      assert Enum.map(saved.(), &elem(&1, 0)) == names
+    end
+
+    assert Enum.all?(saved.(), &(elem(&1, 1) == 3))
+
+    # A clone that is new comes after the others, until the next complete state.
+    :ok = Computers.save_folder(id, %{"folder" => "work/a", "changes" => 1}, @now)
+    assert List.last(saved.()) == {"work/a", 1}
+  end
+
   test "K34-AC14 single clones cannot make a state larger than one message" do
     {id, _key} = added!("one")
     clones = for number <- 1..2_000, do: %{"folder" => "work/#{number}", "changes" => 0}

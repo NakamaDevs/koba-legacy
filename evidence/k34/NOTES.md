@@ -153,6 +153,25 @@ empty line in the path of a worktree, one with a worktree outside that Git lists
 
 `mise run verify` passes after these corrections: 939 tests, 0 failures. `main` had no new commit.
 
+## The corrections after the fifth review
+
+The review had three findings. All are corrected. The new tests ran first with the code from before the corrections, and
+failed:
+
+| Finding | Correction | With the old code |
+|---|---|---|
+| K34-AC7: links of `refs/heads` or `reftable` gave a clone the data of a repository outside | The connector checks both folders and each link below them, and also `config.worktree` and `worktrees`. Such a clone is not in the state | Eight invented clones with such links were in the state |
+| The same cause: a worktree with a link of its own `reftable` | The connector does not read this worktree | The state had the branch `private` of the clone outside |
+| A worktree outside whose folder is gone counted | The connector does not count an entry that Git calls `prunable` | 2 in place of 1 |
+| "Read again" of one clone moved the clones on the page | The clone stays at its place. A clone that is new comes last, until the next complete state | The order changed |
+
+A worktree whose own `HEAD` is a link needs no check: Git refuses to read it.
+
+No page changed in this round, so nobody looked at one in a browser again. The test of the order reads the saved state,
+and the page shows the clones in that order.
+
+`mise run verify` passes after these corrections: 943 tests, 0 failures. `main` had no new commit.
+
 ## Limits of this proof
 
 - No computer slept. A network that stops without a close takes the place of it.

@@ -484,7 +484,7 @@ defmodule Koba.Workspace.Local do
 
   @doc """
   The same from the text of `git worktree list --porcelain`. With `-z`, `ending` is `"\\0"`, and a path
-  can then have each character.
+  can then have each character. `gone` says that Git no longer finds the folder of the worktree.
   """
   def worktrees_of(text, ending \\ "\n") do
     for block <- String.split(text, ending <> ending, trim: true) do
@@ -497,7 +497,13 @@ defmodule Koba.Workspace.Local do
         end)
 
       branch = fields["branch"] && String.replace_prefix(fields["branch"], "refs/heads/", "")
-      %{folder: fields["worktree"], branch: branch, ref: branch || fields["HEAD"]}
+
+      %{
+        folder: fields["worktree"],
+        branch: branch,
+        ref: branch || fields["HEAD"],
+        gone: is_map_key(fields, "prunable")
+      }
     end
   end
 
