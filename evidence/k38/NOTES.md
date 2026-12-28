@@ -52,6 +52,20 @@ Step 11 corrected the two findings of step 10. Each test is in `test/koba_web/li
 
 The pictures and the look in the browser are from step 7. This correction does not change the pages that they show.
 
+## Correction of the push
+
+In step 12, the `pre-push` hook stopped the push: 2 of 1,054 tests failed, both in `tasks_live_test.exs`. The same
+2 tests failed again on their own, at a load of 120 to 210: `no matching message after 100ms`. They wait for a
+process of `lib/koba/tasks/`, which this ticket did not change. `test/test_helper.exs` now gives `assert_receive`
+5 seconds. After this, the file passed 9 of 9 times at a load of 120 to 210. No test and no check was removed.
+
+The next `mise run verify` had 1 failure of 1,054 tests, at a load of about 350: "K31-AC1 koba start starts the same run
+as the button". It started two runs together in one clone. Then `git worktree add` can fail with
+`failed to read .git/worktrees/.../commondir`: 3 of 965 tries in a loop without Koba. With this error forced in one run,
+the test failed in the same way. This test and the same tests in `api_act_test.exs` and `tools_test.exs` now wait for the
+first run before they start the second one. Koba itself can still get this error when two tickets of one repository start
+at the same moment. Then step 1 fails, and Claude corrects it. This was so before this ticket, and it needs its own ticket.
+
 ## Not tested
 
 - The real `rex block focus` and its error text for a closed tab. Koba looks for `not found` in this text. With another

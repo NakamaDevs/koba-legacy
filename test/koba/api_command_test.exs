@@ -348,6 +348,8 @@ defmodule Koba.ApiCommandTest do
     port = server!()
     {:ok, ticket} = Koba.Board.ticket("example/repo", 1)
     {:ok, button} = Work.start_steps(ticket, Work.form())
+    # Git can fail when two runs make a worktree in one clone at the same time.
+    button = settled(button.id)
 
     text = koba!(context, port, ["start", "example/repo#2"])
     assert text =~ "Koba started a run"
@@ -355,7 +357,7 @@ defmodule Koba.ApiCommandTest do
 
     same = &Map.take(&1, [:mode, :place, :server, :step, :prompt, :may_push, :parts])
     [api] = Work.runs("example/repo", 2)
-    assert same.(settled(button.id)) == same.(settled(api.id))
+    assert same.(button) == same.(settled(api.id))
   end
 
   test "K31-AC1 each value of koba start goes to Koba as it is", context do

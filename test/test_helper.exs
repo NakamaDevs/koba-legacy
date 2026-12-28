@@ -6,5 +6,7 @@ for {"GIT_" <> _ = name, _} <- System.get_env(), do: System.delete_env(name)
 folder = Koba.FolderFixture.start_run!()
 ExUnit.after_suite(fn _ -> File.rm_rf(folder) end)
 
-ExUnit.start()
+# `assert_receive` waits 100 ms by default. That is too short on a computer with much other work. A message
+# that comes ends the wait at once, so only a test that fails takes longer.
+ExUnit.start(assert_receive_timeout: 5_000)
 Ecto.Adapters.SQL.Sandbox.mode(Koba.Repo, :manual)

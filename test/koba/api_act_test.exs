@@ -51,8 +51,10 @@ defmodule Koba.ApiActTest do
       {:ok, fields} = Act.check("start", fields)
       {:ok, ticket} = Board.ticket("example/repo", 1)
       {:ok, button} = Work.start_steps(ticket, form)
+      # Git can fail when two runs make a worktree in one clone at the same time.
+      button = settled(button.id)
       assert {:ok, %{started: true} = answer} = Act.start("example/repo", "2", fields)
-      [button, api] = for id <- [button.id, answer.run.id], do: settled(id)
+      api = settled(answer.run.id)
       assert same(button) == same(api)
       assert Path.dirname(button.branch) == Path.dirname(api.branch)
 

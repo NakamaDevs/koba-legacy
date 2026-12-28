@@ -59,9 +59,11 @@ defmodule Koba.ToolsTest do
           %{"kind" => "fix", "place" => "rex", "step" => 7, "message" => "Be quick"}
         ] do
       assert {:ok, %{started: true} = api} = Act.start("example/repo", "1", fields)
+      # Git can fail when two runs make a worktree in one clone at the same time.
+      first = settled(api.run.id)
       input = Map.merge(fields, %{"repository" => "example/repo", "number" => 2})
       assert {:ok, %{started: true} = tool} = use_tool(:start, input)
-      assert same.(settled(api.run.id)) == same.(settled(tool.run.id))
+      assert same.(first) == same.(settled(tool.run.id))
 
       before = runs()
       assert {:ok, %{started: false, run: %{id: id}}} = use_tool(:start, input)
