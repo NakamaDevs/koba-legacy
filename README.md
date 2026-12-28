@@ -60,17 +60,18 @@ KOBA_NOTIFICATIONS = "off"               # Only if you do not want the notificat
 
 Koba can run on a server, behind a reverse proxy with HTTPS. There, only one owner can sign in, with an OpenID
 provider such as the one of your other private sites. This needs the build for production, and these settings of
-its environment. Without one of them, Koba does not start.
+its environment. Without one of them, Koba does not start. Only `PHX_SERVER` and `GITHUB_TOKEN` are different.
 
 | Setting | What it has |
 |---|---|
 | `KOBA_SERVER` | `true` |
+| `PHX_SERVER` | `true`. A release needs it. Without it, a release starts but opens no port, and shows no error |
 | `PHX_HOST` | The name of the server, for example `koba.example.com`, without `https://`, a port, or a path |
 | `KOBA_OPENID_ISSUER` | The address of the provider, exactly as its `issuer` in `/.well-known/openid-configuration` |
 | `KOBA_OPENID_SUBJECT` | The fixed subject ID (`sub`) of the owner. Not a name or an email address |
 | `KOBA_OPENID_CLIENT_ID` | The client of Koba at the provider |
 | `KOBA_OPENID_CLIENT_SECRET` | The secret of this client |
-| `DATABASE_URL` | The PostgreSQL database |
+| `DATABASE_URL` | The PostgreSQL database, as `ecto://USER:PASSWORD@HOST/DATABASE`. Encode special characters of the password, for example `#` as `%23` |
 | `SECRET_KEY_BASE` | A random text of at least 64 bytes, from `mix phx.gen.secret` |
 | `GITHUB_TOKEN` | Optional. Koba reads GitHub only with it |
 

@@ -24,7 +24,9 @@ the other private sites use. Nobody else gets in. On one computer, nothing chang
 
 2. **Without one of them, Koba does not start.** It opens no port, and the error names each setting that is missing or
    wrong, but no value. An empty text is missing. The issuer must have `https://`. Only for a provider on the same
-   computer, `http://` with `127.0.0.1`, `localhost`, or `::1` is good.
+   computer, `http://` with `127.0.0.1`, `localhost`, or `::1` is good. `DATABASE_URL` must have a host and a database
+   name, and no `#`, because the error of the database library shows the full address with its password. A release also
+   needs `PHX_SERVER=true` to open its port, as each release of Phoenix.
 3. **A forgotten setting cannot open the pages.** The build for production listens on all addresses, so it starts only
    with `KOBA_SERVER=true`. The other builds show their errors in the page, so they refuse `KOBA_SERVER=true`. Each
    value other than `true` is an error in each build. A test sets the mode inside the program.

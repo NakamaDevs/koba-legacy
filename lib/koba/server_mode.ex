@@ -67,7 +67,21 @@ defmodule Koba.ServerMode do
   defp good?(:subject, value), do: text?(value) and byte_size(value) <= 255
   # Phoenix needs this length for its cookies.
   defp good?("SECRET_KEY_BASE", value), do: byte_size(value) >= 64
+  defp good?("DATABASE_URL", value), do: text?(value) and database?(value)
   defp good?(_field, value), do: text?(value)
+
+  # The error of Ecto shows the full address with its password, so Ecto reads the address here first. A `#`, a
+  # `?`, or a `/` of a password must be encoded. If not, a part of the password can look like the host.
+  defp database?(value) do
+    with {:ok, %URI{host: "" <> host, fragment: nil} = uri} when host != "" <- URI.new(value),
+         true <- uri.userinfo != nil or not String.contains?(value, "@") do
+      Ecto.Repo.Supervisor.parse_url(value)[:database] != nil
+    else
+      _ -> false
+    end
+  rescue
+    _ -> false
+  end
 
   defp text?(value),
     do: value != "" and String.printable?(value) and String.trim(value) == value

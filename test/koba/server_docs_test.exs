@@ -8,7 +8,7 @@ defmodule Koba.ServerDocsTest do
     readme = text("README.md")
 
     for name <-
-          ~w(KOBA_SERVER PHX_HOST KOBA_OPENID_ISSUER KOBA_OPENID_SUBJECT KOBA_OPENID_CLIENT_ID
+          ~w(KOBA_SERVER PHX_SERVER PHX_HOST KOBA_OPENID_ISSUER KOBA_OPENID_SUBJECT KOBA_OPENID_CLIENT_ID
                    KOBA_OPENID_CLIENT_SECRET DATABASE_URL SECRET_KEY_BASE GITHUB_TOKEN),
         do: assert(readme =~ "| `#{name}` |", name)
 

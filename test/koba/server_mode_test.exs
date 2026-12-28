@@ -52,7 +52,21 @@ defmodule Koba.ServerModeTest do
       "KOBA_OPENID_SUBJECT" => ["  ", " a", "a\n", String.duplicate("a", 256)],
       "KOBA_OPENID_CLIENT_ID" => [" ", "a\n"],
       "KOBA_OPENID_CLIENT_SECRET" => [" ", "a\n"],
-      "DATABASE_URL" => [],
+      "DATABASE_URL" => [
+        "ecto://invented:password@db.example.test",
+        "ecto://invented:password@db.example.test/",
+        "ecto://invented:password@db.example.test/koba/a",
+        "ecto://invented:password@/koba",
+        "ecto:///koba",
+        "invented:password",
+        "ecto://invented:pass#word@db.example.test/koba",
+        "ecto://invented:12/pass#word@db.example.test/koba",
+        "ecto://invented:pass/word@db.example.test/koba",
+        "ecto://invented:pass?word@db.example.test/koba",
+        "ecto://invented:12/pass?word@db.example.test/koba",
+        "ecto://invented:password@db.example.test:port/koba",
+        "ecto://invented:password@db.example.test/koba?pool_size=password"
+      ],
       "SECRET_KEY_BASE" => ["short-text"]
     }
 
@@ -61,11 +75,24 @@ defmodule Koba.ServerModeTest do
       assert {:error, text} = ServerMode.read(environment, :prod), "#{name}: #{inspect(value)}"
       assert text =~ name
       if String.trim(value || "") not in ["", "a"], do: refute(text =~ value)
+      for part <- ~w(invented password pass# db.example.test), do: refute(text =~ part)
       for {other, _} <- Map.delete(wrong, name), do: refute(text =~ other)
     end
 
     assert {:error, text} = ServerMode.read(%{"KOBA_SERVER" => "true"}, :prod)
     for {name, _} <- wrong, do: assert(text =~ name)
+  end
+
+  test "K36-AC11 a good address of the database is good, also with an encoded password" do
+    for address <- [
+          "ecto://db.example.test/koba",
+          "postgres://invented:pass%23w%2Ford%3F@koba_db:5432/koba?ssl=true&pool_size=5",
+          "ecto://invented:pass%word@db.example.test/koba",
+          "postgresql://invented:password@127.0.0.1/koba",
+          "ecto://invented:password@[::1]:5432/koba"
+        ],
+        do:
+          assert({:ok, _} = ServerMode.read(%{@good | "DATABASE_URL" => address}, :prod), address)
   end
 
   test "K36-AC11 only a build for production is a server, and it is nothing else" do
