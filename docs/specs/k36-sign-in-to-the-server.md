@@ -62,7 +62,8 @@ the other private sites use. Nobody else gets in. On one computer, nothing chang
 
 11. **OpenID Connect with the code flow, PKCE (`S256`), `state`, and `nonce`, through `assent` 0.4.0** with `Req`. This
     version is from 2026-11-07 and has no open advisory. `mix.exs` pins it exactly. PKCE and the `nonce` are off by
-    default there, so Koba turns them on. Koba writes no cryptography.
+    default there, so Koba turns them on. Koba sends the secret with `client_secret_basic`, and in no other way. Koba
+    writes no cryptography.
 12. **`/sign-in` has one button, "Sign in".** It does not start by itself, so "Sign out" does not sign in again. The
     only scope is `openid`, and the address for the provider is `https://PHX_HOST/sign-in/callback`.
 13. **Koba accepts an answer only when all of these are true:** this browser started it at most 10 minutes ago, the
@@ -82,6 +83,7 @@ the other private sites use. Nobody else gets in. On one computer, nothing chang
 17. **A session ends 24 hours after the sign-in.** Use does not make it longer. The cookie is `__Host-koba`, with
     `Secure`, `HttpOnly`, and `SameSite=Lax`. It has a random identifier of 32 bytes, and the database has only its
     SHA-256 hash and its times. Each sign-in makes a new identifier and ends the old session of this browser.
+    The page `/sign-in` alone, and a try that does not work, change nothing in a session that exists.
 18. **"Sign out" ends the session of this browser.** Each open page of it goes to `/sign-in`, and its live connection
     closes in one second. The same occurs at the end of the 24 hours. A browser keeps no copy of an answer with data
     (`no-store`).

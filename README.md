@@ -76,7 +76,9 @@ its environment. Without one of them, Koba does not start. Only `PHX_SERVER` and
 | `GITHUB_TOKEN` | Optional. Koba reads GitHub only with it |
 
 At the provider, make a client with the code flow, a secret, and `RS256`. Its only address for the return is
-`https://PHX_HOST/sign-in/callback`, with your name of the server.
+`https://PHX_HOST/sign-in/callback`, with your name of the server. The client must accept its secret with
+`client_secret_basic`, in the `Authorization` header. With only `client_secret_post`, each sign-in fails, and the page
+says only "The sign-in did not work".
 
 - The proxy must keep the `Host` header, set `x-forwarded-proto`, and pass WebSocket connections. `GET /health` gives
   `ok` without a sign-in, and no data.

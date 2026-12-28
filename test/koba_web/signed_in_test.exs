@@ -21,20 +21,33 @@ defmodule KobaWeb.SignedInTest do
 
   # A page as a browser opens it: the request, the connection, and the join. The test gets its data.
   defp open(port, id) do
-    cookie = "#{SignIn.cookie()}=#{id}"
+    {html, cookie} = request(port, "/tickets", "#{SignIn.cookie()}=#{id}")
+    join(port, html, cookie)
+  end
+
+  # Gives the page, and the cookies of the browser after it.
+  defp request(port, path, cookie) do
     headers = [host: host(), cookie: cookie]
-    page = Req.get!("http://127.0.0.1:#{port}/tickets", headers: headers, redirect: false)
+    page = Req.get!("http://127.0.0.1:#{port}#{path}", headers: headers, redirect: false)
     assert page.status == 200
-    html = LazyHTML.from_document(page.body)
+
+    new = for set <- page.headers["set-cookie"] || [], do: hd(String.split(set, ";"))
+    names = for text <- new, do: hd(String.split(text, "="))
+
+    old =
+      for text <- String.split(cookie, "; "), hd(String.split(text, "=")) not in names, do: text
+
+    {page.body, Enum.join(old ++ new, "; ")}
+  end
+
+  defp join(port, html, cookie) do
+    html = LazyHTML.from_document(html)
 
     value = fn query, name ->
       html |> LazyHTML.query(query) |> LazyHTML.attribute(name) |> hd()
     end
 
     token = value.("meta[name='csrf-token']", "content")
-    [set | _] = page.headers["set-cookie"]
-    cookie = cookie <> "; " <> hd(String.split(set, ";"))
-
     topic = "lv:" <> value.("[data-phx-main]", "id")
     session = value.("[data-phx-main]", "data-phx-session")
     static = value.("[data-phx-main]", "data-phx-static")
@@ -108,6 +121,21 @@ defmodule KobaWeb.SignedInTest do
   test "K36-AC3 a page gets its connection when PHX_HOST has capital letters", context do
     assert context.settings.host == host()
     open(context.port, session!())
+  end
+
+  test "K36-AC7 the page of the sign-in does not end the session of an open page", context do
+    %{port: port, settings: settings} = context
+    id = session!()
+    {html, cookie} = request(port, "/tickets", "#{SignIn.cookie()}=#{id}")
+    :gen_tcp.close(join(port, html, cookie))
+
+    # Another tab of the same browser opens the sign-in. Then the first page connects again.
+    {_html, cookie} = request(port, "/sign-in", cookie)
+    socket = join(port, html, cookie)
+
+    # "Sign out" still finds this connection.
+    SignIn.close(SignIn.find(settings, id, DateTime.utc_now()).id_hash)
+    assert until_closed(socket, 1_000) =~ "/sign-in"
   end
 
   test "K36-AC7 all pages of the session close in one second", %{conn: conn, port: port} do

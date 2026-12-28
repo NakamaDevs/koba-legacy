@@ -33,7 +33,8 @@ defmodule KobaWeb.Guard do
       # `KobaWeb.ComputerAccess` has the rules of the connectors.
       match?(["computer" | _], conn.path_info) -> function.(conn)
       not origin?(conn) -> refuse(conn, 403)
-      open?(conn) -> function.(conn)
+      static?(conn) -> function.(conn)
+      sign_in?(conn) -> conn |> put_private(:koba_session, find(conn, settings)) |> function.()
       session = find(conn, settings) -> own(conn, session, function)
       conn.method == "GET" and page?(conn) -> to_sign_in(conn)
       true -> refuse(conn, 401)
@@ -53,13 +54,15 @@ defmodule KobaWeb.Guard do
     end
   end
 
-  defp open?(%{path_info: ["sign-in"]} = conn), do: conn.method in ~w(GET POST)
-  defp open?(%{path_info: ["sign-in", "callback"]} = conn), do: conn.method == "GET"
+  # These are open also without a session. With one, `KobaWeb.Access` must keep it for the other open pages.
+  defp sign_in?(%{path_info: ["sign-in"]} = conn), do: conn.method in ~w(GET POST)
+  defp sign_in?(%{path_info: ["sign-in", "callback"]} = conn), do: conn.method == "GET"
+  defp sign_in?(_conn), do: false
 
-  defp open?(%{path_info: [first | _]} = conn),
+  defp static?(%{path_info: [first | _]} = conn),
     do: conn.method in ~w(GET HEAD) and first in KobaWeb.static_paths()
 
-  defp open?(_conn), do: false
+  defp static?(_conn), do: false
 
   # A form of another site has its `Origin`. A form of Koba without one still has the CSRF token.
   defp origin?(conn) do

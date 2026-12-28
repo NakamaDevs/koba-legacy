@@ -13,6 +13,8 @@ defmodule Koba.ServerDocsTest do
         do: assert(readme =~ "| `#{name}` |", name)
 
     assert readme =~ "https://PHX_HOST/sign-in/callback"
+    # The provider of the tests accepts only this way, so it is the one of Koba.
+    assert readme =~ "`client_secret_basic`"
     assert readme =~ "The server starts no agent and no program."
     assert text("CHANGELOG.md") =~ "`KOBA_SERVER=true`"
   end

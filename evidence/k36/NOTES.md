@@ -14,6 +14,12 @@ The test of K36-AC18 looked only at the text of the redirect after a sign-in. It
 and a broken sign-in, and the page "Sign-ins". None of them has a secret, so the code did not change. After this,
 `mix precommit` ran in 3 parts with own databases: 1,024 tests, 0 failures. No page changed, so the pictures stay.
 
+The review of step 10 found that `/sign-in` with a good session took this session out of the cookie of the pages. Another
+open page then went to the sign-in at its next connection. `lib/koba_web/guard.ex` now keeps the session there. A new
+test does this with real connections. It failed before the change, and it passes now. `README.md` now says that the
+client needs `client_secret_basic`. After this, `mise run verify`: status 0, 1,025 tests, 0 failures. The build for
+production and a browser did not run again, and no page changed.
+
 ## The build for production behind a proxy
 
 A release of the build for production ran with an own home folder, port, workspace, and database. In front of it was
