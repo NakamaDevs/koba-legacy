@@ -5,6 +5,8 @@ an action of the owner. Only something that the spec does not answer may stop th
 Correction: #60, release v0.23.2, decisions 115 to 118. State: released, and seen
 on the real Koba.
 
+[K40](k40-steps-of-a-repository.md) (not built) lets a repository define its steps, their evidence, and their context.
+
 ## Goal
 
 A ticket has one Rex session, with one tab for each step that starts. A step is a program or a new, small Claude session. Koba takes the ticket from start to release without a question when the evidence is complete. Headless works the same way, without tabs.

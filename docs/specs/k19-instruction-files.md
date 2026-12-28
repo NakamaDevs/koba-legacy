@@ -3,6 +3,9 @@
 Issue: #29. Release: `v0.15.1`. State: built. The owner decided on 2026-12-26 that a file adds
 to the text of Koba, and wins in a conflict.
 
+[K40](k40-steps-of-a-repository.md) (not built) adds `.koba/steps.json`, names for the step files, and a common folder for a
+workspace.
+
 ## Goal
 
 A repository keeps its instructions in `.koba/`, and a part of a monorepo can add its own. An
