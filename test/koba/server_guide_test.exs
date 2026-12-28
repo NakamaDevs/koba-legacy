@@ -43,15 +43,23 @@ defmodule Koba.ServerGuideTest do
     assert use =~ "export COMPOSE_PROJECT_NAME="
   end
 
+  test "K37-AC22 the guide has the command that publishes the images, and the one that checks their origin" do
+    guide = text(@guide)
+    assert guide =~ "gh workflow run image.yml -f tag=v0.28.0"
+    assert guide =~ "gh attestation verify oci://ghcr.io/nakamadevs/koba@sha256:"
+    assert guide =~ "--signer-workflow NakamaDevs/koba/.github/workflows/image.yml"
+    assert guide =~ "ghcr.io/nakamadevs/koba-db@sha256:"
+  end
+
   # The other names would be the ones of a real server. These hosts are public sources.
-  @public ~w(github.com osv.dev docs.docker.com hub.docker.com caddyserver.com)
+  @public ~w(github.com ghcr.io osv.dev docs.docker.com hub.docker.com caddyserver.com)
   test "K37-AC19 the files of this ticket have only invented names" do
     files =
-      ~w(Dockerfile .dockerignore docs/server.md docs/specs/k37-run-on-a-server.md) ++
+      ~w(Dockerfile .dockerignore docs/server.md docs/specs/k37-run-on-a-server.md .github/workflows/image.yml) ++
         Path.wildcard("deploy/*") ++
         Path.wildcard("scripts/server/*") ++
         Path.wildcard("evidence/k37/*.md") ++
-        Path.wildcard("test/koba/{server_files,server_guide,release}_test.exs")
+        Path.wildcard("test/koba/{server_files,server_guide,image_workflow,release}_test.exs")
 
     assert length(files) > 15
 

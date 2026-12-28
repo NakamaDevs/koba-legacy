@@ -109,9 +109,28 @@ nothing. The settings page, the move of the history, and the schedule are part 2
     backup changes nothing.
 22. **The way back uses no `down` migration,** because some migrations of Koba cannot give deleted data back.
 
+**The workflow that publishes the images**
+
+The owner added this on 2026-12-28, in "Two parts" of the issue.
+
+23. **`.github/workflows/image.yml` publishes the images of one release,** and only a person starts it:
+    `gh workflow run image.yml -f tag=v0.28.0`. It works on `ubuntu-24.04-arm` of GitHub, and never on a runner of the owner.
+24. **It accepts only a stable release** with a tag such as `v0.28.0`, whose commit is on `main`. The run itself must also
+    be on `main`. The workflow and its script come from `main`, and the files of the images come from the commit of the tag.
+25. **It builds `app` and `db` for `linux/arm64`, starts both with `deploy/compose.yaml`, and asks `GET /health`** on the
+    network of the proxy. Only then a second job publishes the same two images.
+26. **It publishes `ghcr.io/nakamadevs/koba` and `ghcr.io/nakamadevs/koba-db` with the tag of the release, and never
+    changes a tag that exists.** It asks the registry for both tags before the first push. Only the answer 404 means that
+    a tag is new. Each other answer stops the run. Only one run works at a time.
+27. **Each digest in the registry gets an attestation of its origin.** The run checks both with `gh attestation verify`
+    and `--signer-workflow`, and then writes both digests in its summary.
+28. **No job has more rights than it needs.** The top level has none, and only the job that publishes can write. It builds
+    nothing and runs no code of the images. It uses the token that GitHub gives to each run. Each action has a full commit
+    and is at least 7 days old. The tag goes to the script only through the environment.
+
 **The guide**
 
-23. **`docs/server.md` has each step for a person,** with invented names: the settings and how to make each secret, the
+29. **`docs/server.md` has each step for a person,** with invented names: the settings and how to make each secret, the
     token that can only read, the client of the OpenID provider, the proxy, the first deploy, a new version, the backup,
     the way back, and how to add a computer. It has a part for Dokploy. There, each deploy removes `back.sh`, so the owner
     copies it again. The owner also changes `KOBA_IMAGE` in the settings, or the next deploy brings the newer version
@@ -135,9 +154,12 @@ nothing. The settings page, the move of the history, and the schedule are part 2
 - A new main version of PostgreSQL needs a new spec.
 - The first deploy, its DNS record, and the first sign-in with the real provider are after the release, with the yes of
   the owner. The release itself puts no image in a registry.
-- **No workflow of GitHub publishes the images.** The issue asks for one, `image.yml`, but on 2026-12-28 the owner did not
-  permit this file in this change. So a person builds and pushes both images with the commands of the guide, and they
-  have no attestation of their origin. The workflow needs the yes of the owner and its own change.
+- The workflow can work only when it is on `main`, and it needs a release. So its first run is after the release of 0.28.0.
+- If the workflow stops between its first push and its end, a tag exists without an attestation or without its pair. A
+  new run then stops. An owner of the package removes this tag by hand first, or the next release has new images.
+- An attestation names the workflow and the commit of `main` that ran it, and not the commit of the tag. The summary and
+  the label `org.opencontainers.image.revision` of the image have the commit of the tag.
+- The workflow that deploys is in another repository, and is not a part of this spec.
 - `mise.toml` keeps its Erlang version. A new ticket changes it.
 
 ## Criteria
@@ -256,6 +278,22 @@ Scenario: K37-AC19 Nothing stays, and nothing is private
   When the proof ends, also after a failure
   Then its containers, networks, volumes, and images are gone, and those of other projects did not change
   And no file of this repository has a name, an address, or a realm of a private server
+
+Scenario: K37-AC20 The rules of the workflow
+  When a test reads .github/workflows/image.yml
+  Then only a person can start it, and it uses only a runner of GitHub
+  And the top level has no rights, and each job has only the ones of decision 28
+  And each action has a full commit, and no input is in a line of the shell
+
+Scenario: K37-AC21 Only a stable release
+  When the tag is not the one of a stable release, or its commit is not on main
+  Then the workflow says why, and builds and publishes nothing
+
+Scenario: K37-AC22 Publish the images
+  Given a stable release, and two images that start and answer GET /health
+  When the workflow publishes them
+  Then the summary has both digests of the registry, and the origin of both is checked
+  And a tag that exists, or an unclear answer of the registry, stops the run before the first push
 ```
 
 ## Proof
@@ -267,6 +305,8 @@ its identifier in its name.
 - Version 2 of the proof is the same image with one invented migration more.
 - No image goes to a registry, also not to a local one. So the proof names an image with its local `sha256:...`.
 - The proxy and the programs of the proof are not a part of a deploy. The evidence names their versions separately.
+- The tests of the workflow use false programs and no network, and they publish nothing. Its build and its start run one
+  time on this computer. The first real run comes after the release, so before it, K37-AC22 is not proven with GitHub.
 - `linux/arm64` gets the full proof. `linux/amd64` runs on an emulator, and gets only K37-AC1.
 - `evidence/k37/NOTES.md` gets the results, the versions with their dates and advisories, the size of the image, and
   the measured memory. The sign-in and the page Computers through the proxy are checked in a real browser, at 1280 and

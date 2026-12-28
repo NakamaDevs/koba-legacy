@@ -1,0 +1,116 @@
+# Builds the two images of a release for a server, tests that they start, and publishes them to ghcr.io.
+# A person starts it by hand. See docs/specs/k37-run-on-a-server.md.
+#
+#   gh workflow run image.yml -f tag=v0.28.0
+#
+# The commands are in scripts/server/image.sh. An input goes there only through the environment.
+name: Image
+run-name: Image ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag of a stable release, such as v0.28.0
+        required: true
+        type: string
+
+permissions: {}
+
+# Two runs at the same time could both see that a tag does not exist.
+concurrency:
+  group: image
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  check:
+    name: Check the release
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.release.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: release
+        run: sh scripts/server/image.sh check
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  build:
+    name: Build and start the images
+    needs: check
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      COMMIT: ${{ needs.check.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          path: source
+          persist-credentials: false
+      - run: sh ../scripts/server/image.sh build
+        working-directory: source
+      - run: sh ../scripts/server/image.sh start
+        working-directory: source
+      - run: docker save --output images.tar koba-image:one koba-image:db
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images
+          path: images.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  # Only this job can write, and it runs no code of the build.
+  publish:
+    name: Publish the images
+    needs: [check, build]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      COMMIT: ${{ needs.check.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: images
+      - run: docker load --input images.tar
+      - id: images
+        run: sh scripts/server/image.sh publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/nakamadevs/koba
+          subject-digest: ${{ steps.images.outputs.koba }}
+          show-summary: false
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/nakamadevs/koba-db
+          subject-digest: ${{ steps.images.outputs.koba-db }}
+          show-summary: false
+      - run: sh scripts/server/image.sh verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KOBA: ${{ steps.images.outputs.koba }}
+          KOBA_DB: ${{ steps.images.outputs.koba-db }}

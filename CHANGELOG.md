@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- The workflow `image.yml` publishes both images of a stable release to `ghcr.io`. A person starts it by hand. It first
+  tests that the images start, it never changes a tag that exists, and GitHub can prove where each image comes from.
+
 ## [0.28.1] - 2026-12-28
 
 ### Fixed

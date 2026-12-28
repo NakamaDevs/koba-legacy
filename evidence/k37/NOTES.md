@@ -102,14 +102,32 @@ authorizer, and only the 4 routes. "K29-AC2 a filter, a sort, or a selection cha
 `scripts/server/versions.sh` permits exactly these 8, for these three versions. With invented answers of `mix hex.audit`,
 these gave a failure: another version, one more advisory, another form of a line, a retired package, and no network.
 
-## The images for a server
+## The workflow that publishes the images (K37-AC20 to K37-AC22)
 
-**The owner did not permit a workflow of GitHub in this change (2026-12-28).** So the workflow `image.yml`, its script, its
-test, and its criteria K37-AC20 to K37-AC22 are not in it. A person builds and pushes both images with the commands of the
-guide. **Not proven: the push to a registry.** The proof uses only local images, and they have no attestation.
+**Not proven yet: a real run on GitHub.** The workflow can start only when it is on `main`, and it needs the release. So
+its first run is after the release of 0.28.0. Until then, nobody has tested the token for `ghcr.io`, the answers of this
+registry, the push, the attestation, and `gh attestation verify` for these images.
 
-The script of this workflow started both images one time with Compose 2.38.2, and `GET /health` gave `ok`. So the guide needs
-2.38 or later. The complete proof ran with Compose 5.5.0.
+This is proven here, on 2026-12-28:
+
+- `actionlint` 1.7.12 finds nothing in `image.yml`, and `shellcheck` 0.11.0 finds no error in `image.sh`.
+- `image.sh build` made both images for `linux/arm64`. `image.sh start` started them, `GET /health` gave `ok` on the network
+  of the proxy, and nothing stayed after it. This passed with Compose 5.5.0 and with 2.38.2, the version of the runner. So
+  the guide now needs 2.38 and not 2.40.
+- `test/koba/image_workflow_test.exs` runs `check`, `publish`, and `verify` with false programs. Nothing was published.
+
+| Action | Version | Date |
+|---|---|---|
+| `actions/checkout` | 7.0.1 | 2026-07-20 |
+| `actions/upload-artifact` | 7.0.2 | 2026-10-07 |
+| `actions/download-artifact` | 8.0.2 | 2026-10-07 |
+| `actions/attest` | 4.2.2 | 2026-08-04 |
+
+After the first run, look at these points:
+
+1. The summary has both digests, and `gh attestation verify` of the guide is good on another computer.
+2. A second run with the same tag stops, and says that the tag exists.
+3. GitHub makes a new package private. The owner decides if both become public. This cannot be undone.
 
 ## The versions
 
@@ -167,6 +185,9 @@ on to its container. So a lost connection ended `migrate` and `restore`, and the
 
 ## The tests
 
+- **The workflow is back** (2026-12-28). The owner first answered "Take it out" to the question of Koba, because the question did
+  not say that the deploy needs this file (#95). On the same day, the owner approved the workflow again, for its own change
+  after 0.28.0. The files are the reviewed ones of the commit `1319006`.
 - **Three tests no longer depend on the speed of the computer** (commit `2dc507b`, 2026-12-28). They failed at a load of more
   than 100, and this stopped the push. No code of Koba changed:
   - `test/koba/connector_test.exs` waited 5 seconds for the state of the connector. It now waits up to 30 seconds.
@@ -202,14 +223,41 @@ on to its container. So a lost connection ended `migrate` and `restore`, and the
 - After the corrections of the review, `mise run verify` passes: 1,089 tests, 0 failures. Two tests of K33 had often failed at
   a high load, also on `main`, after 5 seconds in `wait_for`. The limit is 30 seconds since 0.27.1. The cause is not proven.
 
-- After the rebase and with the workflow, which is now out, `mise run verify` passes: 1,087 tests, 0 failures. `mix precommit` before it had one
+- After the rebase and with the workflow, `mise run verify` passes: 1,087 tests, 0 failures. `mix precommit` before it had one
   failure at a load of about 400, in `test/koba/sign_in/provider_test.exs` of K36: a local answer took too long. This file
   passes alone and in the complete run.
+- 7 wrong changes of the workflow and its script, one by one, each made a test fail.
 - `mise run verify` passed with 1,045 tests before the rebase. An earlier run at the same time as the proof with containers had one
   failure: a test of the connector gives Git a short limit, and the computer was too slow. It passes alone and in the
   next complete run.
 - All tests also pass with Erlang 28.5.0.10, the version in the image. They ran on macOS and not in the image, because the
   image has no test program.
+
+## Acceptance of the release 0.28.0
+
+2026-12-28, after the release. The checks of GitHub only read. **No Koba runs on the home server yet,** so these checks do not
+show the real server.
+
+- **The release:** the tag `v0.28.0` and `main` are the commit `af7be44`. The archive that GitHub gives for the tag has the
+  same files as this commit. Without an account, the pages of `docs/server.md`, `README.md`, and `deploy/compose.yaml`
+  answer with 200.
+- **The containers:** `mise run verify:server` ran with all parts on this commit: 144 good checks, 0 failures, and 1 line that
+  this computer cannot check. So it now also covers the new limit in `lib/koba/tickets/store.ex`. The line is the one of
+  K37-AC8 about the address of the database. Nothing of the proof stayed.
+- **The advisories:** `trivy` found nothing in both images on both platforms. `mix hex.audit` found only the 8 that the owner
+  permitted. #80 is open for their update.
+- **No image was found in a registry.** The container packages of the organization that this account can see have none for
+  Koba.
+
+Open until the first deploy, which needs the yes of the owner:
+
+- The images in a registry, the DNS record, and the start on the home server.
+- The line of K37-AC8, with the two commands in "The proof with containers".
+- The sign-in with the real provider, a real connector through the real proxy, and no answer from outside the private
+  network.
+- A backup and the way back on the real server.
+
+Part 2 of #58 is also open, so #58 stays open.
 
 ## Size and memory
 
@@ -260,3 +308,6 @@ Chromium opened Koba through the proxy with HTTPS. The browser log had no error,
 | K37-AC17 | `test/koba/config_test.exs`, `test/koba/workspace_test.exs`, `test/koba_web/live/repositories_live_test.exs` |
 | K37-AC18 | `test/koba/server_guide_test.exs` |
 | K37-AC19 | `test/koba/server_guide_test.exs`, `scripts/server/proof.sh` |
+| K37-AC20 | `test/koba/image_workflow_test.exs` |
+| K37-AC21 | `test/koba/image_workflow_test.exs` |
+| K37-AC22 | `test/koba/image_workflow_test.exs`, `test/koba/server_guide_test.exs`. Not yet with GitHub |
