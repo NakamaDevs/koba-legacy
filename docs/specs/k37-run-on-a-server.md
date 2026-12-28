@@ -113,8 +113,9 @@ nothing. The settings page, the move of the history, and the schedule are part 2
 
 23. **`docs/server.md` has each step for a person,** with invented names: the settings and how to make each secret, the
     token that can only read, the client of the OpenID provider, the proxy, the first deploy, a new version, the backup,
-    the way back, and how to add a computer. It has a part for Dokploy. There, the owner also changes `KOBA_IMAGE` in
-    the settings, or the next deploy brings the newer version again.
+    the way back, and how to add a computer. It has a part for Dokploy. There, each deploy removes `back.sh`, so the owner
+    copies it again. The owner also changes `KOBA_IMAGE` in the settings, or the next deploy brings the newer version
+    again.
 
 ## Limits
 

@@ -200,9 +200,14 @@ To restore only the data, use the present image and a backup.
 Make a service of the type Compose with the text of `compose.yaml`, and write the settings in Environment.
 
 - `KOBA_PROXY_NETWORK` is `dokploy-network`. Write the labels of Traefik in the text of the service.
+- Dokploy writes the text and the settings to its own folder on the server, as `docker-compose.yml` and `.env`.
+  `docker compose ls` shows the name of the project and this file.
+- **Copy [`back.sh`](../deploy/back.sh) into this folder.** It works only next to these two files. Do not copy
+  `compose.yaml` there, because Compose then uses it and not the file of Dokploy.
+- **Each deploy of Dokploy removes `back.sh`,** because it makes the folder new. So copy it again after each deploy, and
+  go to the folder again.
 - Dokploy gives its own name to the project. Before you use `back.sh` or a command of this guide on the server, go to
-  the folder of the service, and write this name in the environment: `export COMPOSE_PROJECT_NAME=example-koba-a1b2c3`.
-  `docker compose ls` shows it.
+  the folder, and write this name in the environment: `export COMPOSE_PROJECT_NAME=example-koba-a1b2c3`.
 - **After the way back, also change `KOBA_IMAGE` in the Environment of Dokploy.** The next deploy of Dokploy writes its
   own settings, and starts the newer version again.
 

@@ -162,6 +162,10 @@ on to its container. So a lost connection ended `migrate` and `restore`, and the
 
 ## The tests
 
+- **After the correction of the guide for Dokploy,** `mise run verify` passes on 2026-12-28: 1,080 tests, 0 failures. The new test for
+  K37-AC18 failed before the correction. The source of Dokploy, read on this day, deletes the folder of the service at each
+  deploy and writes `docker-compose.yml` again. No test ran on a real Dokploy. The images, the Compose file, `back.sh`, and the
+  proof scripts did not change, so the containers did not run again.
 - **Without the workflow of GitHub,** `mise run verify` passes on 2026-12-28: 1,079 tests, 0 failures. The 12 tests of the workflow are
   gone. The images, the Compose file, `back.sh`, and the proof scripts did not change, so the containers did not run again.
 - **On the commit `416640c`,** with the longer limit of the store, `mise run verify` passes on 2026-12-28: 1,091 tests, 0 failures.

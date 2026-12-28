@@ -176,6 +176,8 @@ The part `proxy`:
   Tests: `server_files_test.exs` and the part `data` send `HUP` and `INT` to all programs of the script, before the
   restore, during it, and during the migration, for AC13.
 - `docs/server.md` and the limits of the spec: a value of `.env` between two `'`, and the second name `app`.
+- `docs/server.md`, Dokploy: copy `back.sh` into the folder of the service, and again after each deploy. Test:
+  `server_guide_test.exs` for AC18.
 - `scripts/server/data.sh`: the check of the order of AC11 needs a start of `backup` in the events.
 - `scripts/server/data.sh`: `app` must be healthy before the checks of AC13. Before, the part for AC12 left a deleted row,
   so `app` did not run, and "app did not stop" proved nothing.

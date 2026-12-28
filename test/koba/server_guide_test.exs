@@ -33,6 +33,16 @@ defmodule Koba.ServerGuideTest do
     assert proof =~ ~s|back() { sh "$WORK/deploy/back.sh" "$@"; }|
   end
 
+  test "K37-AC18 the part for Dokploy says to copy back.sh, before its first use there" do
+    [_, dokploy] = String.split(text(@guide), "## Dokploy ")
+    [dokploy, _] = String.split(dokploy, " ## More ")
+
+    [_, use] = String.split(dokploy, "**Copy [`back.sh`](../deploy/back.sh) into this folder.**")
+    assert use =~ "Each deploy of Dokploy removes `back.sh`,"
+    assert use =~ "copy it again after each deploy"
+    assert use =~ "export COMPOSE_PROJECT_NAME="
+  end
+
   # The other names would be the ones of a real server. These hosts are public sources.
   @public ~w(github.com osv.dev docs.docker.com hub.docker.com caddyserver.com)
   test "K37-AC19 the files of this ticket have only invented names" do
