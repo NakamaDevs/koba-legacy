@@ -12,7 +12,7 @@ projects are invented. No test used the port 4150, `koba_dev`, `~/.koba`, or a r
 | Part | Criteria | Result |
 |---|---|---|
 | `images` | K37-AC1, K37-AC2 | Pass, on `linux/arm64` and `linux/amd64` |
-| `versions` | K37-AC3 | Pass, with the 7 advisories that the owner permitted. See "Open advisories" |
+| `versions` | K37-AC3 | **Fails now.** It passed with the 7 advisories that the owner permitted, but `mint` has a new one. See "A new advisory of `mint`" |
 | `safe` | K37-AC4 to K37-AC8 | Pass, without one line of K37-AC8. See below |
 | `data` | K37-AC9 to K37-AC13 | Pass |
 | `proxy` | K37-AC14 to K37-AC16 | Pass |
@@ -32,7 +32,7 @@ The second command must not give `0`. Here, this is proven: the database is only
 
 ## Open advisories (K37-AC3)
 
-`trivy` finds nothing in both images on both platforms, and nothing in `mix.lock`. `mix hex.audit` finds 7 advisories
+`trivy` found nothing in both images on both platforms, and nothing in `mix.lock`. `mix hex.audit` found 7 advisories
 from 2026-12-26 in two packages that Koba has since K29:
 
 | Package | Advisories | Corrected in | 7 days old on |
@@ -43,7 +43,30 @@ from 2026-12-26 in two packages that Koba has since K29:
 So the two rules of the ticket, 7 days and no advisory, are not possible together before 2027-01-02. The owner decided on
 2026-12-28 that 0.28.0 comes before the update. [#80](https://github.com/NakamaDevs/koba/issues/80) makes the update.
 
-### Can Koba reach a defect?
+### A new advisory of `mint`
+
+**The owner did not permit this one yet, so K37-AC3 is not true now.** Step 11 found it on 2026-12-28 with `mix hex.audit`.
+The check of `scripts/server/versions.sh` fails with exactly this line: `mint 1.12.1 EEF-CVE-2026-155482`.
+
+| Package | Advisory | Corrected in | 7 days old on |
+|---|---|---|---|
+| `mint` 1.12.1 | CVE-2026-155482 (medium), from 2026-12-28 | 1.12.2, from 2026-12-28 | 2027-01-04 |
+
+- **The defect:** `content-length` of an answer can have about 262,000 digits. `String.to_integer` in
+  `deps/mint/lib/mint/http1/parse.ex:106` and the subtraction in `deps/mint/lib/mint/http1.ex:997` then use much CPU. A bad
+  server can keep up to one core busy for each connection. It gets no data, and the memory stays small.
+- **Koba reaches this code.** `Req` uses `mint` for each request. But only the server that Koba asks can use the defect. No
+  visitor of Koba, no connector, and no request to `/api` or `/mcp` can.
+- **These are the servers:** `api.github.com` (`lib/koba/github/client.ex:290`, `lib/koba/planner/tracker.ex:210`),
+  `api.linear.app` (`lib/koba/linear/client.ex:237`), the OpenID provider (`lib/koba/sign_in/http.ex`), and the
+  `discord.url` of `koba.json` for a report. All addresses are `https://`, or `http://` on the same computer for the provider.
+- **The limits:** a request to the provider ends after 5 seconds. The other ones have only a limit for each part of an
+  answer. `app` has a limit of CPU in the Compose file.
+- Version 0.27.1 on `main` has the same `mint`. This ticket did not change it.
+
+The two rules, 7 days and no advisory, are again not possible together before 2027-01-04. The owner decides.
+
+### Can Koba reach a defect of the 7?
 
 No. The text of each advisory is from `api.osv.dev`, and the lines are the ones of the locked versions in `deps/`.
 
@@ -157,10 +180,14 @@ on to its container. So a lost connection ended `migrate` and `restore`, and the
 
 ## The tests
 
+- **After the rebase on `18fd8be` (0.27.1),** `mise run verify` passes on 2026-12-28: 1,090 tests, 0 failures. `main` changed only
+  tests, the version, and documents, so the images and the containers did not run again. This branch does not change
+  `test/support/agent_fixture.ex` any more: the limit of 30 seconds is the one of `main`.
+
 - After the corrections of the second review, `mise run verify` passes: 1,090 tests, 0 failures.
 
 - After the corrections of the review, `mise run verify` passes: 1,089 tests, 0 failures. Two tests of K33 had often failed at
-  a high load, also on `main`, after 5 seconds in `wait_for`. The limit is now 30 seconds. The cause is not proven.
+  a high load, also on `main`, after 5 seconds in `wait_for`. The limit is 30 seconds since 0.27.1. The cause is not proven.
 
 - After the rebase and with the workflow, `mise run verify` passes: 1,087 tests, 0 failures. `mix precommit` before it had one
   failure at a load of about 400, in `test/koba/sign_in/provider_test.exs` of K36: a local answer took too long. This file

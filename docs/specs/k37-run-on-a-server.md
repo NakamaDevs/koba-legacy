@@ -32,7 +32,8 @@ nothing. The settings page, the move of the history, and the schedule are part 2
    versions are 7 days old only on 2027-01-02. Koba cannot reach a function with one of these defects, and
    [the notes](../../evidence/k37/NOTES.md) have the reason for each one. The owner decided on 2026-12-28 that 0.28.0 comes
    before the update, which is [#80](https://github.com/NakamaDevs/koba/issues/80). The proof permits exactly these 7, only
-   for these two versions. Each other one is a failure.
+   for these two versions. Each other one is a failure. **One more is open:** `mint` 1.12.1 got CVE-2026-155482 on
+   2026-12-28, and the corrected 1.12.2 is 7 days old only on 2027-01-04. The owner did not permit it yet, so the proof fails.
 5. **The program is not root, and it can write only to `/tmp`,** which is in memory. It has no Linux capability and
    cannot get more rights. It opens only the port of the pages. The distribution of Erlang is off, so the cookie in a
    release gives no access. Koba writes no crash dump, because a dump has the secrets.
