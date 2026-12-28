@@ -62,6 +62,9 @@ defmodule Koba.Tickets.Store do
       "board_status" => issue.board_status,
       "assigned" => issue.assigned && Atom.to_string(issue.assigned),
       "priority" => issue.priority,
+      "cycle" => issue.cycle,
+      "due" => issue.due,
+      "updated_at" => issue.updated_at && DateTime.to_iso8601(issue.updated_at),
       "state" => Atom.to_string(finding.state),
       "rule" => finding.rule,
       "quote" => finding.quote,
@@ -93,6 +96,9 @@ defmodule Koba.Tickets.Store do
       board_status: map["board_status"],
       assigned: map["assigned"] && known(map["assigned"], [:me, :other, :nobody]),
       priority: map["priority"],
+      cycle: map["cycle"],
+      due: map["due"] && Date.from_iso8601!(map["due"]),
+      updated_at: parse_time(map["updated_at"]),
       finding: load_finding(map)
     }
   end

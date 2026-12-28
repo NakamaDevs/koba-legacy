@@ -15,6 +15,18 @@ defmodule Koba.GitHub.Client do
     nodes {
       fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name updatedAt } }
       priority: fieldValueByName(name: "Priority") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+      fieldValues(first: 30) {
+        nodes {
+          ... on ProjectV2ItemFieldIterationValue { title startDate duration }
+          ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2Field { name } } }
+        }
+      }
+      project {
+        status: field(name: "Status") { ... on ProjectV2SingleSelectField { options { name } } }
+        fields(first: 50) {
+          nodes { ... on ProjectV2IterationField { configuration { iterations { title startDate duration } } } }
+        }
+      }
     }
   }
   """
@@ -28,7 +40,8 @@ defmodule Koba.GitHub.Client do
       issues(first: 50, after: $after, states: OPEN, orderBy: {field: CREATED_AT, direction: ASC}) {
         pageInfo { hasNextPage endCursor }
         nodes {
-          number title url createdAt body
+          number title url createdAt updatedAt body
+          milestone { dueOn }
           issueType { name }
           labels(first: 20) { nodes { name } }
           assignees(first: 10) { nodes { isViewer } }
@@ -349,6 +362,9 @@ defmodule Koba.GitHub.Client do
       board_status_at: board_status_at,
       assigned: assigned(node["assignees"]["nodes"] || []),
       priority: priority(node["projectItems"]["nodes"]),
+      cycle: cycle(node["projectItems"]),
+      due: due(node),
+      updated_at: node["updatedAt"] && time(node["updatedAt"]),
       comments:
         for comment <- node["comments"]["nodes"] do
           %{body: comment["body"], url: comment["url"], created_at: time(comment["createdAt"])}
@@ -373,6 +389,74 @@ defmodule Koba.GitHub.Client do
 
   defp priority([%{"priority" => %{"name" => name}} | _]), do: @priorities[String.downcase(name)]
   defp priority(_), do: nil
+
+  # The statuses of a board that are not work of now. See `Koba.Cycle` and K47.
+  @not_planned ["backlog", "needs spec", "done"]
+
+  defp cycle(nil), do: %{"source" => nil, "why" => "no_access"}
+
+  defp cycle(%{"nodes" => [%{} = item | _]}) do
+    iterations =
+      for %{"configuration" => %{"iterations" => all}} <- item["project"]["fields"]["nodes"] || [],
+          iteration <- all,
+          do: iteration
+
+    own = Enum.find(item["fieldValues"]["nodes"] || [], & &1["startDate"])
+
+    case Enum.find(iterations, &today?/1) do
+      nil ->
+        planned = %{"source" => "status", "current" => planned?(item)}
+        if iterations == [], do: planned, else: Map.put(planned, "why", "iteration_gap")
+
+      now ->
+        %{
+          "source" => "iteration",
+          "name" => now["title"],
+          "start" => now["startDate"],
+          "end" => Date.to_iso8601(last_day(now)),
+          "current" => own != nil and today?(own),
+          "own" => own["title"]
+        }
+    end
+  end
+
+  defp cycle(_no_item), do: %{"source" => nil, "why" => "no_board"}
+
+  defp today?(iteration) do
+    today = NaiveDateTime.local_now() |> NaiveDateTime.to_date()
+
+    Date.compare(Date.from_iso8601!(iteration["startDate"]), today) != :gt and
+      Date.compare(last_day(iteration), today) != :lt
+  end
+
+  defp last_day(iteration),
+    do: iteration["startDate"] |> Date.from_iso8601!() |> Date.add(iteration["duration"] - 1)
+
+  # A column before "Todo" is also not planned.
+  defp planned?(%{"fieldValueByName" => %{"name" => name}} = item) do
+    columns = for option <- item["project"]["status"]["options"] || [], do: small(option["name"])
+    before = if "todo" in columns, do: Enum.take_while(columns, &(&1 != "todo")), else: []
+    small(name) not in (@not_planned ++ before)
+  end
+
+  defp planned?(_no_status), do: false
+
+  @date_fields ["target date", "due date", "due", "deadline", "end date"]
+
+  # The date of the board, and then the one of the milestone.
+  defp due(node) do
+    item = List.first(node["projectItems"]["nodes"] || [])
+
+    dates =
+      for %{"date" => date, "field" => %{"name" => name}} <- item["fieldValues"]["nodes"] || [],
+          into: %{},
+          do: {small(name), date}
+
+    milestone = node["milestone"]["dueOn"]
+    Enum.find_value(@date_fields, &dates[&1]) || (milestone && String.slice(milestone, 0, 10))
+  end
+
+  defp small(name), do: String.downcase(name)
 
   defp board_status(%{
          "nodes" => [%{"fieldValueByName" => %{"name" => name, "updatedAt" => at}} | _]

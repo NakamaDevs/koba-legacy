@@ -9,6 +9,9 @@ defmodule Koba.Tickets.Ticket do
     :board_status,
     :assigned,
     :priority,
+    :cycle,
+    :due,
+    :updated_at,
     aliases: [],
     links: [],
     parts: []

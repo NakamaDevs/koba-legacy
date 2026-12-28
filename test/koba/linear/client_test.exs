@@ -103,6 +103,51 @@ defmodule Koba.Linear.ClientTest do
     assert query =~ "assignee { isMe }"
   end
 
+  test "K47-AC1 says which cycle is the current one, and if the ticket is in it" do
+    cycle = %{
+      number: 12,
+      name: nil,
+      startsAt: "2026-12-22T08:00:00.000Z",
+      endsAt: "2027-01-05T08:00:00.000Z",
+      isActive: true
+    }
+
+    next = %{cycle | number: 13, name: "Next one", isActive: false}
+    team = %{cyclesEnabled: true, activeCycle: cycle}
+
+    nodes = [
+      issue_node(1, %{
+        team: team,
+        cycle: cycle,
+        dueDate: "2026-12-30",
+        updatedAt: "2026-12-28T08:00:00.000Z"
+      }),
+      issue_node(2, %{team: team, cycle: next}),
+      issue_node(3, %{team: team, cycle: nil}),
+      issue_node(4, %{team: %{cyclesEnabled: true, activeCycle: nil}, cycle: nil}),
+      issue_node(5, %{team: %{cyclesEnabled: false, activeCycle: nil}, cycle: nil})
+    ]
+
+    stub(fn _ -> page(nodes) end)
+    {:ok, found} = Client.open(["p1"], %{}, @options)
+    [one, two, three, four, five] = Enum.map(found, & &1.issue)
+
+    assert one.cycle == %{
+             "source" => "cycle",
+             "name" => "Cycle 12",
+             "start" => "2026-12-22",
+             "end" => "2027-01-05",
+             "current" => true,
+             "own" => "Cycle 12"
+           }
+
+    assert {one.due, one.updated_at} == {"2026-12-30", ~U[2026-12-28 08:00:00Z]}
+    assert %{"name" => "Cycle 12", "current" => false, "own" => "Next one"} = two.cycle
+    assert %{"current" => false, "own" => nil} = three.cycle
+    assert four.cycle == %{"source" => nil, "why" => "no_current_cycle"}
+    assert five.cycle == %{"source" => nil, "why" => "no_cycles"}
+  end
+
   test "a status gets its meaning from the file, a known name, or its type" do
     states = [
       {"Ready for QA", "started"},

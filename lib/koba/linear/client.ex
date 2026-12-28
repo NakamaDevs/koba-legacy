@@ -8,7 +8,9 @@ defmodule Koba.Linear.Client do
   alias Koba.Tickets.{Issue, Progress}
 
   @fields """
-  identifier previousIdentifiers title url createdAt startedAt completedAt canceledAt description
+  identifier previousIdentifiers title url createdAt updatedAt startedAt completedAt canceledAt description dueDate
+  cycle { name number isActive }
+  team { cyclesEnabled activeCycle { name number startsAt endsAt } }
   state { name type }
   project { id }
   assignee { isMe }
@@ -308,6 +310,9 @@ defmodule Koba.Linear.Client do
       board_status_at: time(node["startedAt"]) || created_at,
       assigned: assigned(node["assignee"]),
       priority: priority(node["priority"]),
+      cycle: cycle(node["team"], node["cycle"]),
+      due: node["dueDate"],
+      updated_at: time(node["updatedAt"]),
       comments:
         for comment <- node["comments"]["nodes"] do
           %{body: comment["body"], url: comment["url"], created_at: time(comment["createdAt"])}
@@ -321,6 +326,24 @@ defmodule Koba.Linear.Client do
   # Linear has 0 for no priority, and the type is a float.
   defp priority(number) when number in 1..4 or number in [1.0, 2.0, 3.0, 4.0], do: trunc(number)
   defp priority(_), do: nil
+
+  # See `Koba.Cycle`.
+  defp cycle(%{"activeCycle" => %{} = active}, own) do
+    %{
+      "source" => "cycle",
+      "name" => cycle_name(active),
+      "start" => String.slice(active["startsAt"], 0, 10),
+      "end" => String.slice(active["endsAt"], 0, 10),
+      "current" => own["isActive"] == true,
+      "own" => own && cycle_name(own)
+    }
+  end
+
+  defp cycle(%{"cyclesEnabled" => false}, _own), do: %{"source" => nil, "why" => "no_cycles"}
+  defp cycle(_team, _own), do: %{"source" => nil, "why" => "no_current_cycle"}
+
+  # A cycle without a name has only its number, and the type of this number is a float.
+  defp cycle_name(cycle), do: cycle["name"] || "Cycle #{trunc(cycle["number"])}"
 
   @doc "The status of Koba for a state of Linear: from the file, the same name, or the type."
   def meaning(%{"name" => name, "type" => type}, statuses) do

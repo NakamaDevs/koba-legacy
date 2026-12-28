@@ -119,6 +119,100 @@ defmodule Koba.GitHub.ClientTest do
     assert query =~ ~r/assignees\(first: \d+\) \{ nodes \{ isViewer \} \}/
   end
 
+  describe "K47-AC2" do
+    defp board_node(number, status, more) do
+      item = %{
+        fieldValueByName: status && %{name: status, updatedAt: "2026-12-16T08:00:00Z"},
+        fieldValues: %{nodes: [%{} | more[:values] || []]},
+        project: %{
+          status: %{options: Enum.map(~w(Icebox Todo Backlog) ++ ["In review"], &%{name: &1})},
+          fields: %{
+            nodes: [
+              %{}
+              | if(more[:iterations],
+                  do: [%{configuration: %{iterations: more[:iterations]}}],
+                  else: []
+                )
+            ]
+          }
+        }
+      }
+
+      number
+      |> issue_node()
+      |> Map.merge(%{projectItems: %{nodes: [item]}, milestone: more[:milestone]})
+    end
+
+    defp cycles(nodes) do
+      Req.Test.stub(__MODULE__, &respond(&1, nodes, %{hasNextPage: false, endCursor: nil}))
+      options = [token: "synthetic", plug: {Req.Test, __MODULE__}]
+      {:ok, %{issues: issues}} = Client.read("example/repo", options)
+      issues
+    end
+
+    test "an iteration for today is the cycle" do
+      today = NaiveDateTime.local_now() |> NaiveDateTime.to_date()
+      now = %{title: "Sprint 3", startDate: Date.add(today, -7), duration: 8}
+      next = %{title: "Sprint 4", startDate: Date.add(today, 1), duration: 8}
+      board = &board_node(&1, "Todo", iterations: [now, next], values: &2)
+      [one, two, three] = cycles([board.(1, [now]), board.(2, [next]), board.(3, [])])
+
+      assert one.cycle == %{
+               "source" => "iteration",
+               "name" => "Sprint 3",
+               "start" => Date.to_iso8601(Date.add(today, -7)),
+               "end" => Date.to_iso8601(today),
+               "current" => true,
+               "own" => "Sprint 3"
+             }
+
+      assert %{"name" => "Sprint 3", "current" => false, "own" => "Sprint 4"} = two.cycle
+      assert %{"current" => false, "own" => nil} = three.cycle
+
+      [gap] = cycles([board_node(1, "Todo", iterations: [next])])
+      assert gap.cycle == %{"source" => "status", "current" => true, "why" => "iteration_gap"}
+    end
+
+    test "without one, the column Status decides" do
+      statuses = ["Icebox", "Todo", "Backlog", "In review", "Needs spec", "Done", nil]
+
+      issues =
+        cycles(for {status, n} <- Enum.with_index(statuses, 1), do: board_node(n, status, []))
+
+      assert Enum.map(issues, & &1.cycle["source"]) |> Enum.uniq() == ["status"]
+
+      assert Enum.map(issues, & &1.cycle["current"]) == [
+               false,
+               true,
+               false,
+               true,
+               false,
+               false,
+               false
+             ]
+
+      [none] = cycles([Map.put(issue_node(1), :projectItems, %{nodes: []})])
+      assert none.cycle == %{"source" => nil, "why" => "no_board"}
+      [hidden] = cycles([Map.delete(issue_node(1), :projectItems)])
+      assert hidden.cycle == %{"source" => nil, "why" => "no_access"}
+    end
+
+    test "the date is from the board, and then from the milestone" do
+      date = &%{date: &2, field: %{name: &1}}
+      milestone = %{dueOn: "2027-02-01T00:00:00Z"}
+      dates = [date.("Start Date", "2026-12-01"), date.("Target Date", "2026-12-31")]
+
+      [one, two, three] =
+        cycles([
+          board_node(1, "Todo", values: dates, milestone: milestone),
+          board_node(2, "Todo", milestone: milestone),
+          board_node(3, "Todo", [])
+        ])
+
+      assert {one.due, two.due, three.due} == {"2026-12-31", "2027-02-01", nil}
+    end
+  end
+
   test "K1-AC3 sends only the read query" do
     parent = self()
 
