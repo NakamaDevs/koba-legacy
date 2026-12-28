@@ -1,6 +1,6 @@
 # K35: A migration that only makes new tables loses no data
 
-Issue: #67. Release: `v0.26.1`. State: in work. This spec makes decision 20 of
+Issue: #67. Release: `v0.26.1`. State: released. This spec makes decision 20 of
 [K23](k23-steps-to-the-end.md) more exact.
 
 ## Goal

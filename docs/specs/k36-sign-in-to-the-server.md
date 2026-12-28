@@ -1,6 +1,6 @@
 # K36: Sign in to the server with the OpenID provider of the owner
 
-Issue: [#74](https://github.com/NakamaDevs/koba/issues/74). Release: `v0.27.0`. State: in work.
+Issue: [#74](https://github.com/NakamaDevs/koba/issues/74). Release: `v0.27.0`. State: released.
 
 ## Goal
 

@@ -56,3 +56,45 @@ computer.
 - `mix precommit`: 956 tests, 1 failure, K2-AC5. The new worktree had no built stylesheet yet, and this task does not
   build it. With the stylesheet, this test passes. The full `mix precommit` did not run a second time.
 - `mise run verify`, which builds the stylesheet first: status 0, 956 tests, 0 failures, and no secret found.
+
+## Acceptance of the release
+
+2026-12-28, with the commit `3c0d6b7` of the tag `v0.26.1`. GitHub shows this release as published, and `main` and the
+tag have this commit.
+
+The gate came from a new clone of the tag, from GitHub, in a temporary folder. The old gate is the one of `v0.26.0`. Both
+ran on the real history of Koba. The action was `touch` of a temporary file, so nothing was pushed.
+
+**The 23 real commits that changed a migration**, each one against its parent. The first commit of the repository has no
+parent, so it is not in the numbers.
+
+| Condition `data` | Commits |
+|---|---|
+| Asked with the old gate, passes now | 5: `create_tasks`, `create_plans`, `create_work_questions`, `create_sessions`, `create_computers` |
+| Asks with both | 5: `clear_cached_reads`, `add_linear_tickets`, `read_pulls_again`, `create_task_telemetry`, `create_work_attempts` |
+| Passes with both | 13 |
+
+**The case of the issue, with all other conditions true.** The change was the real `create_computers` of #56, on the
+parent of its commit. The other input was invented. The old gate gave status 3, named only `data`, and did not start the
+action. The new gate gave status 0, and the action ran.
+
+**The real `create_computers` with one invented change:**
+
+| Change | New gate |
+|---|---|
+| None, or a comment with `alter table, execute` | Passes |
+| `alter table`, with the option or without it | Asks |
+| `drop`, `execute` with `DELETE`, `TRUNCATE`, or `UPDATE`, or `Repo.delete_all` | Asks |
+| `remove` in a comment, or `drop` on the line of the option | Asks |
+| `destroys: true` in the review | Asks |
+
+`mix test test/koba/gate_test.exs` on the same commit: 34 tests, 0 failures.
+
+**The Koba of the owner on port 4150 does not have this version yet.** Its checkout is at `a54e247`, 2 commits behind
+`main`, and has the old gate. So it still asks the false question until the owner updates it. This step sent no request
+to it and did not change it.
+
+After this step, on 2026-12-28 at 09:07 UTC, the owner's Koba started again with 0.26.1, and its gate is the one of the tag.
+
+**Not seen:** a real run of a ticket in which Koba itself starts the new gate. A test with a push to a local server was
+refused by the rule that only Koba pushes, so this step did not do it. K35-AC1 has such a push in its test.
