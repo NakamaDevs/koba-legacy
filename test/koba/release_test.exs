@@ -5,6 +5,11 @@ defmodule Koba.ReleaseTest do
   """
   use ExUnit.Case, async: true
 
+  # A new Erlang has 15 seconds for its start by default, and a call has 5. That is too short on a computer
+  # with much other work. Each test starts at most two, so it also gets more than the normal 60 seconds.
+  @moduletag timeout: 600_000
+  @limit 120_000
+
   @unknown 99_991_231_235_959
 
   setup do
@@ -27,26 +32,30 @@ defmodule Koba.ReleaseTest do
   # The calls run in a new Erlang that only knows the settings of this database.
   defp migrate(repo) do
     paths = Enum.flat_map(:code.get_path(), &[~c"-pa", &1])
-    {:ok, peer, _node} = :peer.start(%{connection: :standard_io, args: paths})
+
+    {:ok, peer, _node} =
+      :peer.start(%{connection: :standard_io, args: paths, wait_boot: @limit})
+
+    call = &:peer.call(peer, &1, &2, &3, @limit)
 
     try do
-      {:ok, _} = :peer.call(peer, Application, :ensure_all_started, [:logger])
-      :ok = :peer.call(peer, Logger, :configure, [[level: :error]])
-      :ok = :peer.call(peer, Application, :load, [:koba])
-      :ok = :peer.call(peer, Application, :put_env, [:koba, :ecto_repos, [Koba.Repo]])
-      :ok = :peer.call(peer, Application, :put_env, [:koba, Koba.Repo, repo])
+      {:ok, _} = call.(Application, :ensure_all_started, [:logger])
+      :ok = call.(Logger, :configure, [[level: :error]])
+      :ok = call.(Application, :load, [:koba])
+      :ok = call.(Application, :put_env, [:koba, :ecto_repos, [Koba.Repo]])
+      :ok = call.(Application, :put_env, [:koba, Koba.Repo, repo])
 
       result =
         try do
-          :peer.call(peer, Koba.Release, :migrate, [], 60_000)
+          call.(Koba.Release, :migrate, [])
         catch
           _kind, reason -> {:error, inspect(reason)}
         end
 
       started =
-        for {name, _, _} <- :peer.call(peer, :application, :which_applications, []), do: name
+        for {name, _, _} <- call.(:application, :which_applications, []), do: name
 
-      names = :peer.call(peer, :erlang, :registered, [])
+      names = call.(:erlang, :registered, [])
       {result, started, names}
     after
       :peer.stop(peer)

@@ -83,7 +83,7 @@ before it ends. So this trial does not show that such a change is safe.
 Scenario: K32-AC1 The end of a program
   Given a program that ends at once
   When Koba.Command runs it 20 times
-  Then the fastest run takes less than 100 ms, the time of one look
+  Then the fastest run ends before the next look, also on a busy computer
   And the output and the exit status are the ones of the program
 
 Scenario: K32-AC2 The other ends of a program

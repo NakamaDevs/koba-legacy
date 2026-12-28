@@ -26,7 +26,11 @@ defmodule Koba.ConnectorTest do
   end
 
   defp clone(id, index \\ 0), do: Enum.at(Computers.get(id).state.clones, index)
-  defp client(connector), do: :sys.get_state(connector).client
+
+  # The connector waits up to 5 seconds for the answer of a server, and it answers nothing in this time. That
+  # is also the normal limit of `:sys.get_state`, so a stalled network needs a longer one.
+  defp state(connector), do: :sys.get_state(connector, 30_000)
+  defp client(connector), do: state(connector).client
 
   # Waits until no read works or waits, and the server has the last one. A request can still be on its
   # way to the connector. The connector answers this message after it got all requests before it.
@@ -35,8 +39,8 @@ defmodule Koba.ConnectorTest do
     assert_receive {:computer_refused, ^id, "unknown_message"}, 5_000
 
     wait(fn ->
-      state = :sys.get_state(connector)
-      state.reading == nil and state.waiting == %{} and :state not in Map.values(state.sent)
+      now = state(connector)
+      now.reading == nil and now.waiting == %{} and :state not in Map.values(now.sent)
     end)
   end
 
@@ -316,8 +320,8 @@ defmodule Koba.ConnectorTest do
         settle(connector, id)
 
         :ok = Connections.ask(id, "read", %{id: "c"})
-        wait(fn -> :sys.get_state(connector).reading end)
-        {task, _id} = :sys.get_state(connector).reading
+        wait(fn -> state(connector).reading end)
+        {task, _id} = state(connector).reading
         Process.exit(task.pid, :kill)
         assert_receive {:computer_refused, ^id, "read_failed"}, 10_000
       end)
@@ -478,8 +482,8 @@ defmodule Koba.ConnectorTest do
 
     client = client(newer)
     # Some signs of life later, nothing changed.
-    ref = :sys.get_state(newer).ref
-    wait(fn -> :sys.get_state(newer).ref > ref + 2 end)
+    ref = state(newer).ref
+    wait(fn -> state(newer).ref > ref + 2 end)
     assert client(newer) == client and Connections.list() == [id]
   end
 end

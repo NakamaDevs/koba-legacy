@@ -29,15 +29,31 @@ defmodule Koba.CommandTest do
   end
 
   test "K32-AC1 the end of a program ends the wait at once" do
+    # Here one look of `priv/run.pl` takes 5 s in place of 0.1 s. A busy computer needs more than 0.1 s only
+    # to start the programs, so with the normal look the times do not show what ended the wait.
+    folder = Path.join(System.tmp_dir!(), "koba-look-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(folder)
+    on_exit(fn -> File.rm_rf(folder) end)
+
+    File.write!(Path.join(folder, "LongLook.pm"), """
+    package LongLook;
+    BEGIN { *CORE::GLOBAL::select = sub { CORE::select($_[0], $_[1], $_[2], 5) } }
+    1;
+    """)
+
+    options = [env: [{"PERL5LIB", folder}, {"PERL5OPT", "-MLongLook"}]]
+
     times =
       for _ <- 1..20 do
-        {time, result} = :timer.tc(fn -> Command.run(["sh", "-c", "echo out; exit 3"]) end)
+        {time, result} =
+          :timer.tc(fn -> Command.run(["sh", "-c", "echo out; exit 3"], options) end)
+
         assert result == {"out\n", 3}
         div(time, 1000)
       end
 
-    # A look each 0.1 s is only for a signal that comes too early.
-    assert Enum.min(times) < 100, "The times in ms: #{inspect(times)}"
+    # The next look is only for a signal that comes too early.
+    assert Enum.min(times) < 5_000, "The times in ms: #{inspect(times)}"
   end
 
   test "K32-AC1 the output directly before the end is complete" do

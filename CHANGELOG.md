@@ -21,6 +21,7 @@
 - A `koba.json` whose `linear` is not an object now shows its error. Before, Koba stopped.
 - On a busy computer, a ticket that needs more than 5 seconds to save no longer stops the read of the repositories. Koba
   now waits up to 40 seconds.
+- Three tests failed on a computer with much other work, and that stopped a push. They no longer depend on its speed.
 
 ## [0.27.1] - 2026-12-28
 
