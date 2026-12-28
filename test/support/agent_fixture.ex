@@ -286,6 +286,11 @@ defmodule Koba.AgentFixture do
     }
   end
 
+  # The longest wait without a change. The first step runs many commands of Git, and it says nothing in this
+  # time, so 5 seconds are too short on a computer with much other work. A wait ends at once when its
+  # condition is true, so only a test that fails takes longer.
+  @longest :timer.seconds(30)
+
   @doc "Waits for a run with this condition."
   def wait_for(id, condition) do
     run = Koba.Work.get(id)
@@ -296,13 +301,13 @@ defmodule Koba.AgentFixture do
       receive do
         :work_changed -> wait_for(id, condition)
       after
-        5_000 -> raise "The run stays: #{inspect(Koba.Work.get(id))}"
+        @longest -> raise "The run stays: #{inspect(Koba.Work.get(id))}"
       end
     end
   end
 
   @doc "Lets Koba look at the agents again and again, because it asks Rex only in some looks."
-  def look_for(id, condition, left \\ 100) do
+  def look_for(id, condition, left \\ div(@longest, 50)) do
     run = Koba.Work.get(id)
 
     cond do
@@ -320,7 +325,7 @@ defmodule Koba.AgentFixture do
   end
 
   @doc "Waits for something that sends no message, such as a file or a program."
-  def wait_until(check, left \\ 250) do
+  def wait_until(check, left \\ div(@longest, 20)) do
     cond do
       check.() -> :ok
       left == 0 -> raise "It did not occur"

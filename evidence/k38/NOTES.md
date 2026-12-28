@@ -75,6 +75,12 @@ before each command, the test failed in the same way. The limit in the test is n
 same slow `git`. The test of the named pipe had a limit of 1 second for Git, and it now has 10 seconds. The limits of
 Koba itself and the assertions did not change.
 
+The next `mise run verify` had 11 failures of 1,054 tests in four files, all with `The run stays` at step 1. This step
+runs many commands of Git and changes nothing in the database in this time. `wait_for` in
+`test/support/agent_fixture.ex` stopped after 5 seconds without a change. With a false `git` that waits 0.6 seconds
+before each command, two of these tests failed with the same error. The limit of the three wait functions in this file
+is now 30 seconds, and the two tests pass with the same slow `git`. The assertions and the limits of Koba did not change.
+
 ## Not tested
 
 - The real `rex block focus` and its error text for a closed tab. Koba looks for `not found` in this text. With another
