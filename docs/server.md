@@ -13,40 +13,15 @@ this work, use the Koba on your computer.
 - A reverse proxy with a public certificate for the name of Koba, such as `koba.example.com`. The proxy is in a Docker
   network.
 - An OpenID provider with the code flow and `RS256`.
-- Two images from a registry, one of Koba and one of its database. See below.
+- Two images from a registry, one of Koba and one of its database. The [`Dockerfile`](../Dockerfile) has both:
 
-**The images.** A person who can write to this repository publishes the images of a release with one command. It works
-only for a stable release, on a computer of GitHub, and never changes a tag that exists:
+  ```sh
+  docker buildx build --platform linux/arm64,linux/amd64 --target app --tag registry.example.com/koba:0.28.0 --push .
+  docker buildx build --platform linux/arm64,linux/amd64 --target db --tag registry.example.com/koba-db:0.28.0 --push .
+  ```
 
-```sh
-gh workflow run image.yml -f tag=v0.28.0
-```
-
-It publishes `ghcr.io/nakamadevs/koba` and `ghcr.io/nakamadevs/koba-db` for `linux/arm64`. The summary of the run shows
-the digest of each one. A deploy uses the digest and not the tag. Before the deploy, check that this workflow made both
-images. Sign in to `ghcr.io` first, also for a public image:
-
-```sh
-gh attestation verify oci://ghcr.io/nakamadevs/koba@sha256:... --repo NakamaDevs/koba \
-  --signer-workflow NakamaDevs/koba/.github/workflows/image.yml \
-  --source-ref refs/heads/main --deny-self-hosted-runners
-gh attestation verify oci://ghcr.io/nakamadevs/koba-db@sha256:... --repo NakamaDevs/koba \
-  --signer-workflow NakamaDevs/koba/.github/workflows/image.yml \
-  --source-ref refs/heads/main --deny-self-hosted-runners
-```
-
-GitHub makes a new package private. Then the server needs `docker login ghcr.io` with a token that can only read
-packages, or an owner of the organization makes both packages public. A public package cannot become private again.
-
-For your own registry, or for `linux/amd64`, build both from the [`Dockerfile`](../Dockerfile). The other examples of this
-guide use such a registry:
-
-```sh
-docker buildx build --platform linux/arm64,linux/amd64 --target app --tag registry.example.com/koba:0.28.0 --push .
-docker buildx build --platform linux/arm64,linux/amd64 --target db --tag registry.example.com/koba-db:0.28.0 --push .
-```
-
-Each command shows the digest of its image, `sha256:...`.
+  Run them in a clone of this repository, on the commit of the release. Each command shows the digest of its image,
+  `sha256:...`. A deploy uses the digest and not the tag.
 
 ## 1. The files
 
@@ -68,8 +43,8 @@ Each setting is necessary, except `LINEAR_API_KEY`. If one is missing or empty, 
 
 | Setting | What it has |
 |---|---|
-| `KOBA_IMAGE` | The image of Koba with its digest: `ghcr.io/nakamadevs/koba@sha256:...` |
-| `KOBA_DB_IMAGE` | The image of the database with its digest: `ghcr.io/nakamadevs/koba-db@sha256:...` |
+| `KOBA_IMAGE` | The image of Koba with its digest: `registry.example.com/koba@sha256:...` |
+| `KOBA_DB_IMAGE` | The image of the database with its digest: `registry.example.com/koba-db@sha256:...` |
 | `KOBA_PROXY_NETWORK` | The Docker network of your proxy. It must exist. `docker network ls` shows it |
 | `KOBA_DB_PASSWORD` | The password of the database, only with letters and digits: `openssl rand -hex 32` |
 | `SECRET_KEY_BASE` | A random text of at least 64 bytes: `openssl rand -hex 64` |

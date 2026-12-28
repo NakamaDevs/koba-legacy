@@ -146,7 +146,7 @@ The part `proxy`:
 
 ### 7. The guide
 
-- `docs/server.md` in the order of decision 29. All names are below `example.com`. `README.md` links to it, and its part
+- `docs/server.md` in the order of decision 23. All names are below `example.com`. `README.md` links to it, and its part
   "On a server" keeps only what the guide does not have. The tests of K36 read `README.md`, so do not
   remove their texts.
 - Test: `test/koba/server_guide_test.exs` for AC18 and AC19. It compares the settings of the Compose file with the
@@ -164,14 +164,10 @@ The part `proxy`:
   `docs/project-board.md`, and `scripts/test_times.txt`.
 - `mix precommit`, then `mise run verify`, then `mise run verify:server`.
 
-### 9. The advisories and the workflow (added on 2026-12-28)
+### 9. The advisories (added on 2026-12-28)
 
 - `evidence/k37/NOTES.md` says for each of the 8 advisories which function has the defect, and if Koba can reach it.
   `scripts/server/versions.sh` permits exactly these 8. Test: `server_files_test.exs` for AC3.
-- `.github/workflows/image.yml` has three jobs: `check`, `build`, and `publish`. Its commands are in
-  `scripts/server/image.sh`, so a test can run them with false programs. It uses the settings of `scripts/server/lib.sh`.
-- Test: `test/koba/image_workflow_test.exs` for AC20 to AC22. Also `actionlint`, and one real build and start here.
-- The first real run is after the release. The notes say that it is not proven yet.
 
 ### 10. The corrections of the review (added on 2026-12-28)
 
@@ -189,6 +185,8 @@ The part `proxy`:
 - `mint` has a new advisory from 2026-12-28. The owner answered on the same day: "Release before the
   update". So `versions.sh` permits it, only for 1.12.1. #80 makes the update from 2027-01-04. The spec, the notes, and the test
   say that only a server that Koba asks can use the defect.
+- The owner did not permit a workflow of GitHub in this change. So the workflow, its script, its test, and its three
+  criteria are out, and the guide has the commands to build and push both images by hand.
 
 ## All files of the ticket
 
@@ -196,10 +194,9 @@ The part `proxy`:
 |---|---|
 | The images | `Dockerfile`, `.dockerignore` |
 | The deploy | `deploy/compose.yaml`, `deploy/back.sh` |
-| The workflow | `.github/workflows/image.yml`, `scripts/server/image.sh` |
 | The code | `lib/koba/release.ex`, `lib/koba/config.ex`, `lib/koba/workspace.ex`, `lib/koba/workspace/poller.ex`, `lib/koba/tickets/store.ex`, `lib/mix/tasks/koba.setup.ex`, `lib/koba_web/components/core_components.ex`, `lib/koba_web/live/repositories_live.ex`, `config/runtime.exs` |
 | The proof | `mise.toml`, `scripts/server/proof.sh`, `scripts/server/lib.sh`, `scripts/server/images.sh`, `scripts/server/versions.sh`, `scripts/server/safe.sh`, `scripts/server/data.sh`, `scripts/server/proxy.sh`, `scripts/server/provider.exs`, `scripts/server/client.exs`, `scripts/server/connector.exs`, `scripts/server/Caddyfile` |
-| The tests | `test/koba/server_files_test.exs`, `test/koba/server_guide_test.exs`, `test/koba/image_workflow_test.exs`, `test/koba/release_test.exs`, `test/koba/config_test.exs`, `test/koba/workspace_test.exs`, `test/koba/git_fixture_test.exs`, `test/koba/observer_test.exs`, `test/mix/tasks/koba_setup_test.exs`, `test/koba_web/live/repositories_live_test.exs`, `scripts/test_times.txt` |
+| The tests | `test/koba/server_files_test.exs`, `test/koba/server_guide_test.exs`, `test/koba/release_test.exs`, `test/koba/config_test.exs`, `test/koba/workspace_test.exs`, `test/koba/git_fixture_test.exs`, `test/koba/observer_test.exs`, `test/mix/tasks/koba_setup_test.exs`, `test/koba_web/live/repositories_live_test.exs`, `scripts/test_times.txt` |
 | The documents | `docs/server.md`, `docs/specs/k37-run-on-a-server.md`, `docs/specs/README.md`, `README.md`, `AGENTS.md`, `CHANGELOG.md` |
 | The evidence | `evidence/k37/PLAN.md`, `evidence/k37/NOTES.md`, `evidence/k37/sign-in-1280.png`, `evidence/k37/sign-in-375.png`, `evidence/k37/computers-1280.png`, `evidence/k37/computers-375.png`, `evidence/k37/repositories-1280.png`, `evidence/k37/repositories-375.png` |
 | Only for the release | `mix.exs` |
@@ -220,5 +217,5 @@ The evidence of each criterion is in the last table of [the notes](NOTES.md).
 
 ## For the coordinator, after the release
 
-With the yes of the owner, start the workflow: `gh workflow run image.yml -f tag=v0.28.0`. Its summary has the values of
-`KOBA_IMAGE` and `KOBA_DB_IMAGE` with their digests. Then do the checks of the notes, and correct what the first run shows.
+With the yes of the owner, build and push both images with the commands of the guide, on the commit of the release. The
+output has the digests for `KOBA_IMAGE` and `KOBA_DB_IMAGE`.
