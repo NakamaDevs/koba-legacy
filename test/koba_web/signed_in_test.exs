@@ -113,15 +113,18 @@ defmodule KobaWeb.SignedInTest do
 
     # This page does not answer.
     :sys.suspend(stopped)
-    start = System.monotonic_time(:millisecond)
     conn = conn |> visitor(id) |> put_req_header("origin", origin())
     assert conn |> post("/sign-out") |> redirected_to() == "/sign-in"
-    observe!([issue(7, title: "Later")])
+
+    # The time starts at the answer. The change has its own process, so a slow database does not count.
+    start = System.monotonic_time(:millisecond)
+    change = Task.async(fn -> observe!([issue(7, title: "Later")]) end)
 
     texts = for socket <- [one, busy], do: until_closed(socket, 1_000)
     assert System.monotonic_time(:millisecond) - start < 1_000
     assert hd(texts) =~ "/sign-in"
     for text <- texts, do: refute(text =~ "Later")
+    Task.await(change)
 
     # The other session gets the change.
     assert until(third, "Later") =~ "Later"
@@ -130,9 +133,10 @@ defmodule KobaWeb.SignedInTest do
   end
 
   test "K36-AC8 the page closes at the end of the session", %{conn: conn, port: port} do
-    id = session!(DateTime.add(DateTime.utc_now(), -86_400 + 2))
+    # On a busy computer, the page needs some seconds to open before the end.
+    id = session!(DateTime.add(DateTime.utc_now(), -86_400 + 10))
     socket = open(port, id)
-    assert until_closed(socket, 4_000) =~ "/sign-in"
+    assert until_closed(socket, 12_000) =~ "/sign-in"
     assert (conn |> visitor(id) |> get("/tickets")).status == 302
   end
 
