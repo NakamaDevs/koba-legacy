@@ -37,6 +37,11 @@ defmodule KobaWeb.TicketLive do
         # Not a new `ticket`: LiveView would compare it with the saved one, and not with the last
         # one on the page.
         finding: finding,
+        open_pulls:
+          if(finding.rule == "issue_closed",
+            do: Enum.filter(assigns.ticket.pulls, &(&1.state in [:open, :stuck, :draft])),
+            else: []
+          ),
         step: Work.step(assigns.work.active, assigns.ticket),
         asking: asking,
         # The page shows a question also when Koba still works on the steps before it.
@@ -87,6 +92,10 @@ defmodule KobaWeb.TicketLive do
           </a>
         </div>
       </div>
+
+      <.closed_with_pulls tickets={
+        if @open_pulls == [], do: [], else: [%{@ticket | pulls: @open_pulls}]
+      } />
 
       <.no_work_here :if={@work.server?} />
 

@@ -83,6 +83,7 @@ defmodule KobaWeb.TicketsLive do
       unknown: if(only == [], do: [], else: Enum.map(unknown, &{&1, linear(report, &1)})),
       many?: length(board.repositories) > 1,
       done: Cleanup.report(only),
+      closed: Cleanup.open_pulls(only, board.tickets),
       # They belong to no repository, so a selection never has them.
       unplaced: if(only == [], do: Unplaced.report(board.tickets)),
       count: length(board.tickets),
@@ -219,6 +220,8 @@ defmodule KobaWeb.TicketsLive do
           </p>
         </.alert_description>
       </.alert>
+
+      <.closed_with_pulls tickets={@closed} />
 
       <.waiting_card tickets={@board.waiting} repository?={@many?} work={@work} />
 

@@ -125,6 +125,46 @@ defmodule KobaWeb.TicketStateLiveTest do
     assert has_element?(view, "#steps li[aria-current=step]", "Published and reported")
   end
 
+  test "K39-AC7 a closed ticket with an open pull request gives a warning", %{conn: conn} do
+    pull = %{
+      "number" => 5,
+      "title" => "Synthetic change",
+      "url" => "https://example.test/pull/5",
+      "draft" => false,
+      "branch" => "fix/GH-1",
+      "base" => "main",
+      "updated_at" => DateTime.to_iso8601(DateTime.utc_now()),
+      "merged_at" => nil,
+      "conflict" => false,
+      "review" => nil,
+      "checks" => nil,
+      "closes" => []
+    }
+
+    {:ok, list, _} = live(conn, ~p"/tickets")
+    {:ok, home, _} = live(conn, ~p"/")
+    Koba.Pulls.observe(["example/repo"], fn _, _ -> {:ok, [pull]} end)
+    refute has_element?(list, "#closed-with-pulls")
+    {:ok, ticket, _} = live(conn, @page)
+    refute has_element?(ticket, "#closed-with-pulls")
+
+    observe([issue(2)])
+    close([1])
+
+    for view <- [list, home] do
+      assert has_element?(view, "#closed-with-pulls", "#1 Synthetic")
+      assert has_element?(view, ~s(#closed-with-pulls a[href="https://example.test/pull/5"]))
+    end
+
+    {:ok, ticket, _} = live(conn, @page)
+    assert has_element?(ticket, "#closed-with-pulls", "open")
+    assert has_element?(ticket, ~s(#closed-with-pulls a[href="https://example.test/pull/5"]))
+
+    observe([issue(1), issue(2)])
+    refute has_element?(list, "#closed-with-pulls")
+    refute has_element?(home, "#closed-with-pulls")
+  end
+
   test "K1-AC10 an issue that is Done on the board is done", %{conn: conn} do
     agent(state: "waits", step: 11)
     observe([issue(1, board_status: "Done"), issue(2)])

@@ -2,7 +2,7 @@ defmodule KobaWeb.HomeLive do
   @moduledoc "What is pressing in all repositories."
   use KobaWeb, :live_view
 
-  alias Koba.{Board, Observer, Pulls, Unplaced, Workspace}
+  alias Koba.{Board, Cleanup, Observer, Pulls, Unplaced, Workspace}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -10,14 +10,16 @@ defmodule KobaWeb.HomeLive do
       Observer.subscribe()
       Workspace.subscribe()
       Pulls.subscribe()
+      Cleanup.subscribe()
     end
 
     {:ok, socket |> assign(page_title: "Home") |> load()}
   end
 
   @impl true
-  def handle_info(event, socket) when event in [:observed, :workspace_observed, :pulls_observed],
-    do: {:noreply, load(socket)}
+  def handle_info(event, socket)
+      when event in [:observed, :workspace_observed, :pulls_observed, :cleanup_observed],
+      do: {:noreply, load(socket)}
 
   defp load(socket) do
     board = Board.report()
@@ -25,6 +27,7 @@ defmodule KobaWeb.HomeLive do
     assign(socket,
       report: board,
       unplaced: Unplaced.report(board.tickets).count,
+      closed: Cleanup.open_pulls([], board.tickets),
       config_error: Workspace.report().config_error
     )
   end
@@ -123,6 +126,8 @@ defmodule KobaWeb.HomeLive do
           See all repositories
         </.link>
       </p>
+
+      <.closed_with_pulls tickets={@closed} />
 
       <p :if={@unplaced > 0} id="unplaced-count" class="text-sm text-muted-foreground">
         {plural(@unplaced, "open ticket has", "open tickets have")} no repository, and no list shows this.

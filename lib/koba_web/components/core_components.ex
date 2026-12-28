@@ -291,6 +291,43 @@ defmodule KobaWeb.CoreComponents do
     """
   end
 
+  @doc "Warns about closed tickets whose pull request is still open. `tickets` is from `Koba.Cleanup.open_pulls/2`."
+  attr :tickets, :list, required: true
+
+  def closed_with_pulls(assigns) do
+    ~H"""
+    <.alert :if={@tickets != []} id="closed-with-pulls">
+      <.lucide
+        name="lucide-triangle-exclamation-point"
+        class="text-amber-700 dark:text-amber-400"
+      />
+      <.alert_title>
+        {plural(length(@tickets), "closed ticket has", "closed tickets have")} an open pull request
+      </.alert_title>
+      <.alert_description>
+        <p>
+          No list of open tickets has them. Merge or close each pull request, or open the ticket again.
+        </p>
+        <ul class="mt-2 space-y-2">
+          <li :for={ticket <- @tickets}>
+            <a href={ticket.url} class="font-medium underline-offset-4 hover:underline">
+              {number(ticket.number)} {ticket.title}
+            </a>
+            <p :for={pull <- ticket.pulls} class="flex flex-wrap items-center gap-x-2 text-xs">
+              <a href={pull.url} class="underline underline-offset-4">
+                {pull.repository} #{pull.number}
+              </a>
+              <.pull_state state={pull.state} />
+              <span :if={pull.reasons != []}>{Enum.join(pull.reasons, ", ")}</span>
+              <.pull_signs signs={pull.signs} />
+            </p>
+          </li>
+        </ul>
+      </.alert_description>
+    </.alert>
+    """
+  end
+
   @doc "The tickets that wait for the owner, the oldest first."
   attr :tickets, :list, required: true
   attr :repository?, :boolean, default: true
