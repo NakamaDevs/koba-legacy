@@ -90,12 +90,14 @@ defmodule Koba.ServerFilesTest do
 
     notes = File.read!("evidence/k37/NOTES.md")
     lock = File.read!("mix.lock")
-    assert length(String.split(list, "\n")) == 7
+    assert length(String.split(list, "\n")) == 8
 
     for line <- String.split(list, "\n") do
       [package, version, "EEF-" <> advisory] = String.split(line)
       assert lock =~ ~s("#{package}": {:hex, :#{package}, "#{version}"), line
-      assert notes =~ ~r/^\| `#{package}` #{advisory} \| \S.+ \| No\. \S.+ \|$/m, line
+      # Koba uses mint for each request, so "No." is not true for it.
+      answer = if package == "mint", do: "Only from a server that Koba asks", else: "No"
+      assert notes =~ ~r/^\| `#{package}` #{advisory} \| \S.+ \| #{answer}\. \S.+ \|$/m, line
     end
   end
 

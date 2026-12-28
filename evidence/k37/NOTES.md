@@ -12,7 +12,7 @@ projects are invented. No test used the port 4150, `koba_dev`, `~/.koba`, or a r
 | Part | Criteria | Result |
 |---|---|---|
 | `images` | K37-AC1, K37-AC2 | Pass, on `linux/arm64` and `linux/amd64` |
-| `versions` | K37-AC3 | **Fails now.** It passed with the 7 advisories that the owner permitted, but `mint` has a new one. See "A new advisory of `mint`" |
+| `versions` | K37-AC3 | Pass, with the 8 advisories that the owner permitted. See "Open advisories" |
 | `safe` | K37-AC4 to K37-AC8 | Pass, without one line of K37-AC8. See below |
 | `data` | K37-AC9 to K37-AC13 | Pass |
 | `proxy` | K37-AC14 to K37-AC16 | Pass |
@@ -32,8 +32,8 @@ The second command must not give `0`. Here, this is proven: the database is only
 
 ## Open advisories (K37-AC3)
 
-`trivy` found nothing in both images on both platforms, and nothing in `mix.lock`. `mix hex.audit` found 7 advisories
-from 2026-12-26 in two packages that Koba has since K29:
+`trivy` found nothing in both images on both platforms, and nothing in `mix.lock`. `mix hex.audit` found 8 advisories.
+7 are from 2026-12-26, in two packages that Koba has since K29:
 
 | Package | Advisories | Corrected in | 7 days old on |
 |---|---|---|---|
@@ -43,10 +43,10 @@ from 2026-12-26 in two packages that Koba has since K29:
 So the two rules of the ticket, 7 days and no advisory, are not possible together before 2027-01-02. The owner decided on
 2026-12-28 that 0.28.0 comes before the update. [#80](https://github.com/NakamaDevs/koba/issues/80) makes the update.
 
-### A new advisory of `mint`
+### The advisory of `mint`
 
-**The owner did not permit this one yet, so K37-AC3 is not true now.** Step 11 found it on 2026-12-28 with `mix hex.audit`.
-The check of `scripts/server/versions.sh` fails with exactly this line: `mint 1.12.1 EEF-CVE-2026-155482`.
+Step 11 found it on 2026-12-28 with `mix hex.audit`. **The owner permitted it on the same day.** The question was if 0.28.0 can be
+released with this open advisory, and the answer was: "Release before the update". #80 also makes this update.
 
 | Package | Advisory | Corrected in | 7 days old on |
 |---|---|---|---|
@@ -64,11 +64,10 @@ The check of `scripts/server/versions.sh` fails with exactly this line: `mint 1.
   answer. `app` has a limit of CPU in the Compose file.
 - Version 0.27.1 on `main` has the same `mint`. This ticket did not change it.
 
-The two rules, 7 days and no advisory, are again not possible together before 2027-01-04. The owner decides.
+### Can Koba reach a defect of the 8?
 
-### Can Koba reach a defect of the 7?
-
-No. The text of each advisory is from `api.osv.dev`, and the lines are the ones of the locked versions in `deps/`.
+Not the 7 of `ash` and `ash_json_api`. It reaches the one of `mint`, but only a server that Koba asks can use it. The text
+of each advisory is from `api.osv.dev`, and the lines are the ones of the locked versions in `deps/`.
 
 | Advisory | The function with the defect | Can Koba reach it? |
 |---|---|---|
@@ -79,6 +78,7 @@ No. The text of each advisory is from `api.osv.dev`, and the lines are the ones 
 | `ash` CVE-2026-154312 | `load` of `Ash.Type.Struct`, `ash/lib/ash/type/struct.ex:278`. It returns private fields of a record | No. It needs an action that returns `:struct` with `instance_of`. All actions of Koba return `:map` |
 | `ash` CVE-2026-155842 | `run` of `Ash.Actions.Update.UpdateMany`, `ash/lib/ash/actions/update/update_many.ex:33` | No. Only `Ash.update_many` calls it. No code in `lib/`, `ash_ai`, or `ash_json_api` does |
 | `ash_json_api` CVE-2026-154051 | `fetch_related` of the helpers, `ash_json_api/lib/ash_json_api/controllers/helpers.ex:901`, with the filter in line 915 | No. Only a `related` or `relationship` route calls it. Koba has 4 routes, all `route :get` for a generic action (`lib/koba/api.ex:25-28`) |
+| `mint` CVE-2026-155482 | `content_length_header` of `Mint.HTTP1.Parse`, `mint/lib/mint/http1/parse.ex:104`, and `decode_body` of `Mint.HTTP1`, `mint/lib/mint/http1.ex:994`. A long number uses much CPU | Only from a server that Koba asks. The servers and the limits are in "The advisory of `mint`" |
 
 **The parameters of `/api`.** `KobaWeb.Api` makes a new query before Ash gets the request (`lib/koba_web/api.ex:184`). Only
 `repository` of `/api/tickets` stays, as a text. All headers are removed. So `filter`, `sort`, `fields`, `include`, and
@@ -94,7 +94,7 @@ These tests keep it so: "K31-AC18 K33-AC2 the domain has the actions of the API 
 authorizer, and only the 4 routes. "K29-AC2 a filter, a sort, or a selection changes nothing" is in
 `test/koba_web/api_test.exs`. So the code did not need a correction.
 
-`scripts/server/versions.sh` permits exactly these 7, for these two versions. With invented answers of `mix hex.audit`,
+`scripts/server/versions.sh` permits exactly these 8, for these three versions. With invented answers of `mix hex.audit`,
 these gave a failure: another version, one more advisory, another form of a line, a retired package, and no network.
 
 ## The workflow that publishes the images (K37-AC20 to K37-AC22)
@@ -180,6 +180,11 @@ on to its container. So a lost connection ended `migrate` and `restore`, and the
 
 ## The tests
 
+- **On the commit `416640c`,** with the longer limit of the store, `mise run verify` passes on 2026-12-28: 1,091 tests, 0 failures.
+- **After the answer of the owner for `mint`,** the part `versions` ran again on 2026-12-28, with new builds for both platforms. All its
+  6 checks pass, and the two for K37-AC19. With invented answers of `mix hex.audit`, another version of `mint`, another
+  advisory of it, and another form of its line each gave a failure. The images, the Compose file, and `back.sh` did not
+  change, so the other parts did not run again. `mise run verify` with this change passes: 1,091 tests, 0 failures.
 - **The local checks failed one time on 2026-12-28,** at a load of about 60: `test/koba_web/api_test.exs:495` stopped in its setup,
   after 5 seconds in `Koba.Tickets.Store.save`. A save makes about 18 small writes, and Jido waits only 5 seconds for all of
   them. The real Koba has the same limit, and there the read of the repositories stops. The limit in `lib/koba/tickets/store.ex` is

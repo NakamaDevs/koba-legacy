@@ -166,8 +166,8 @@ The part `proxy`:
 
 ### 9. The advisories and the workflow (added on 2026-12-28)
 
-- `evidence/k37/NOTES.md` says for each of the 7 advisories which function has the defect, and why Koba cannot reach it.
-  `scripts/server/versions.sh` permits exactly these 7. Test: `server_files_test.exs` for AC3.
+- `evidence/k37/NOTES.md` says for each of the 8 advisories which function has the defect, and if Koba can reach it.
+  `scripts/server/versions.sh` permits exactly these 8. Test: `server_files_test.exs` for AC3.
 - `.github/workflows/image.yml` has three jobs: `check`, `build`, and `publish`. Its commands are in
   `scripts/server/image.sh`, so a test can run them with false programs. It uses the settings of `scripts/server/lib.sh`.
 - Test: `test/koba/image_workflow_test.exs` for AC20 to AC22. Also `actionlint`, and one real build and start here.
@@ -186,7 +186,9 @@ The part `proxy`:
 - `scripts/server/proof.sh`: the end also removes a container that Compose was replacing. Its name starts with a number.
 - `test/support/agent_fixture.ex` is the one of `main`. Version 0.27.1 has the longer limit there, so this ticket does not
   change it.
-- `mint` has a new advisory from 2026-12-28. The notes have the facts. `versions.sh` permits it only after a yes of the owner.
+- `mint` has a new advisory from 2026-12-28. The owner answered on the same day: "Release before the
+  update". So `versions.sh` permits it, only for 1.12.1. #80 makes the update from 2027-01-04. The spec, the notes, and the test
+  say that only a server that Koba asks can use the defect.
 
 ## All files of the ticket
 

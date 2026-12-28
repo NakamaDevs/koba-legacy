@@ -23,17 +23,20 @@ nothing. The settings page, the move of the history, and the schedule are part 2
    So a new private file cannot get into the image.
 3. **Erlang in the image is 28.5.0.10 or later,** because 28.4.1 of `mise.toml` has open critical advisories. All tests
    run one time with the Erlang and the Elixir of the image.
-4. **Each image and each new package is at least 7 days old and has no open advisory, with one exception.** If one has no
+4. **Each image and each new package is at least 7 days old and has no open advisory, with two exceptions.** If one has no
    correction yet, take the package out or take another base. If that is not possible, the owner decides before the
    release. On 2026-12-28, the official image of PostgreSQL 18.7 has an old `gosu` with open critical advisories, and
    old packages. So the same `Dockerfile` also builds the image of `db`: the official image with the corrected
    packages and without `gosu`. `db` starts as the user `postgres`, so it does not need `gosu`.
-   **The exception:** `ash` 3.42.1 and `ash_json_api` 1.8.0 have 7 open advisories from 2026-12-26, and their corrected
+   **The first exception:** `ash` 3.42.1 and `ash_json_api` 1.8.0 have 7 open advisories from 2026-12-26, and their corrected
    versions are 7 days old only on 2027-01-02. Koba cannot reach a function with one of these defects, and
    [the notes](../../evidence/k37/NOTES.md) have the reason for each one. The owner decided on 2026-12-28 that 0.28.0 comes
-   before the update, which is [#80](https://github.com/NakamaDevs/koba/issues/80). The proof permits exactly these 7, only
-   for these two versions. Each other one is a failure. **One more is open:** `mint` 1.12.1 got CVE-2026-155482 on
-   2026-12-28, and the corrected 1.12.2 is 7 days old only on 2027-01-04. The owner did not permit it yet, so the proof fails.
+   before the update.
+   **The second exception:** `mint` 1.12.1 has CVE-2026-155482 from 2026-12-28, and the corrected 1.12.2 is 7 days old only
+   on 2027-01-04. Koba reaches this code with each request that it sends. But only a server that Koba asks can use the
+   defect, and it can only use CPU. The owner answered on 2026-12-28: "Release before the update".
+   [#80](https://github.com/NakamaDevs/koba/issues/80) updates the three packages. The proof permits exactly these 8
+   advisories, only for these three versions. Each other one is a failure.
 5. **The program is not root, and it can write only to `/tmp`,** which is in memory. It has no Linux capability and
    cannot get more rights. It opens only the port of the pages. The distribution of Erlang is off, so the cookie in a
    release gives no access. Koba writes no crash dump, because a dump has the secrets.
@@ -179,8 +182,9 @@ Scenario: K37-AC2 Only the necessary things are in the image
 Scenario: K37-AC3 The versions
   Then the evidence has the date and the advisories of each image and each new package
   And each one is at least 7 days old, and both images have no open advisory
-  And the packages of Koba have no open advisory, except the 7 of decision 4 that the owner permitted
-  And the evidence says for each of these 7 which function has the defect, and why Koba cannot reach it
+  And the packages of Koba have no open advisory, except the 8 of decision 4 that the owner permitted
+  And the evidence says for each of these 8 which function has the defect, and if Koba can reach it
+  And Koba cannot reach the 7 of ash and ash_json_api, and only a server that Koba asks can use the one of mint
   And all tests pass with the Erlang and the Elixir of the image
 
 Scenario: K37-AC4 The rights of the program
