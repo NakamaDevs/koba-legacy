@@ -12,7 +12,7 @@ projects are invented. No test used the port 4150, `koba_dev`, `~/.koba`, or a r
 | Part | Criteria | Result |
 |---|---|---|
 | `images` | K37-AC1, K37-AC2 | Pass, on `linux/arm64` and `linux/amd64` |
-| `versions` | K37-AC3 | **One check fails.** See "Open advisories" |
+| `versions` | K37-AC3 | Pass, with the 7 advisories that the owner permitted. See "Open advisories" |
 | `safe` | K37-AC4 to K37-AC8 | Pass, without one line of K37-AC8. See below |
 | `data` | K37-AC9 to K37-AC13 | Pass |
 | `proxy` | K37-AC14 to K37-AC16 | Pass |
@@ -40,9 +40,66 @@ from 2026-12-26 in two packages that Koba has since K29:
 | `ash` 3.42.1 | CVE-2026-133554 (high), CVE-2026-140865, CVE-2026-147603, CVE-2026-147785, CVE-2026-155842 (medium), CVE-2026-154312 (low) | 3.43.0, from 2026-12-26 | 2027-01-02 |
 | `ash_json_api` 1.8.0 | CVE-2026-154051 (medium) | 1.9.0, from 2026-12-26 | 2027-01-02 |
 
-So the two rules of the ticket, 7 days and no advisory, are not possible together before 2027-01-02. Each advisory
-needs a policy, a field policy, a bulk action, a relationship route, or a filter of a request. `Koba.Api` has none of
-them, and `/api` needs the session of the owner. The owner decides before the release.
+So the two rules of the ticket, 7 days and no advisory, are not possible together before 2027-01-02. The owner decided on
+2026-12-28 that 0.28.0 comes before the update. [#80](https://github.com/NakamaDevs/koba/issues/80) makes the update.
+
+### Can Koba reach a defect?
+
+No. The text of each advisory is from `api.osv.dev`, and the lines are the ones of the locked versions in `deps/`.
+
+| Advisory | The function with the defect | Can Koba reach it? |
+|---|---|---|
+| `ash` CVE-2026-133554 | `strict_check(nil, ...)` of `Ash.Policy.FilterCheck`, `ash/lib/ash/policy/filter_check.ex:67`. Without an actor, `forbid_if` does not forbid | No. Only a policy calls it. `Koba.Api.State` and `Koba.Api.Tools` have no authorizer and no policy (`state.ex:3`, `tools.ex:6`) |
+| `ash` CVE-2026-140865 | `run` of the bulk create, update, and destroy: `ash/lib/ash/actions/{create,update,destroy}/bulk.ex`. They return private fields | No. All 12 actions are generic, `action NAME, :map` (`state.ex:19-66`, `tools.ex:22-59`). So `ash_ai` goes to `run_generic` (`execution.ex:103`), and not to its bulk update and destroy (`:570`, `:599`) |
+| `ash` CVE-2026-147603 | `add_keysets` of `Ash.Actions.Read`, `ash/lib/ash/actions/read/read.ex:3462`. The cursor of a page has a hidden value | No. It needs a read action with pages and a field policy. Koba has no read action, no field, and no data layer |
+| `ash` CVE-2026-147785 | `parse_predicates` of `Ash.Filter`, `ash/lib/ash/filter/filter.ex:5563`. `at_path` in a filter reads a private field | No. It needs `filter_input` with the text of a request. No code of Koba calls it, the packages call it only for a read or a relationship, and a filter of a request never gets to Ash (see below) |
+| `ash` CVE-2026-154312 | `load` of `Ash.Type.Struct`, `ash/lib/ash/type/struct.ex:278`. It returns private fields of a record | No. It needs an action that returns `:struct` with `instance_of`. All actions of Koba return `:map` |
+| `ash` CVE-2026-155842 | `run` of `Ash.Actions.Update.UpdateMany`, `ash/lib/ash/actions/update/update_many.ex:33` | No. Only `Ash.update_many` calls it. No code in `lib/`, `ash_ai`, or `ash_json_api` does |
+| `ash_json_api` CVE-2026-154051 | `fetch_related` of the helpers, `ash_json_api/lib/ash_json_api/controllers/helpers.ex:901`, with the filter in line 915 | No. Only a `related` or `relationship` route calls it. Koba has 4 routes, all `route :get` for a generic action (`lib/koba/api.ex:25-28`) |
+
+**The parameters of `/api`.** `KobaWeb.Api` makes a new query before Ash gets the request (`lib/koba_web/api.ex:184`). Only
+`repository` of `/api/tickets` stays, as a text. All headers are removed. So `filter`, `sort`, `fields`, `include`, and
+`page` never arrive. For the addresses that act, `Koba.Api.Act.check/2` accepts only the fields that Koba knows.
+
+**AshAi and MCP.** `KobaWeb.Mcp` removes the query and all headers except `accept` and `mcp-*`, and gives the package 5 tools
+and no resource (`lib/koba_web/mcp.ex:28-55`). All 5 are generic actions. `Koba.Api.ToolInput` accepts only the field `input`
+with the arguments of the tool (`lib/koba/api/tool_input.ex:22-37`), so `filter`, `sort`, and `load` are errors. `ash_ai` 1.5.6
+has no open advisory.
+
+These tests keep it so: "K31-AC18 K33-AC2 the domain has the actions of the API and of the tools" in
+`test/koba/api_test.exs` permits only generic actions that return a map, no field, no relationship, no data layer, no
+authorizer, and only the 4 routes. "K29-AC2 a filter, a sort, or a selection changes nothing" is in
+`test/koba_web/api_test.exs`. So the code did not need a correction.
+
+`scripts/server/versions.sh` permits exactly these 7, for these two versions. With invented answers of `mix hex.audit`,
+these gave a failure: another version, one more advisory, another form of a line, a retired package, and no network.
+
+## The workflow that publishes the images (K37-AC20 to K37-AC22)
+
+**Not proven yet: a real run on GitHub.** The workflow can start only when it is on `main`, and it needs the release. So
+its first run is after the release of 0.28.0. Until then, nobody has tested the token for `ghcr.io`, the answers of this
+registry, the push, the attestation, and `gh attestation verify` for these images.
+
+This is proven here, on 2026-12-28:
+
+- `actionlint` 1.7.12 finds nothing in `image.yml`, and `shellcheck` 0.11.0 finds no error in `image.sh`.
+- `image.sh build` made both images for `linux/arm64`. `image.sh start` started them, `GET /health` gave `ok` on the network
+  of the proxy, and nothing stayed after it. This passed with Compose 5.5.0 and with 2.38.2, the version of the runner. So
+  the guide now needs 2.38 and not 2.40.
+- `test/koba/image_workflow_test.exs` runs `check`, `publish`, and `verify` with false programs. Nothing was published.
+
+| Action | Version | Date |
+|---|---|---|
+| `actions/checkout` | 7.0.1 | 2026-07-20 |
+| `actions/upload-artifact` | 7.0.2 | 2026-10-07 |
+| `actions/download-artifact` | 8.0.2 | 2026-10-07 |
+| `actions/attest` | 4.2.2 | 2026-08-04 |
+
+After the first run, look at these points:
+
+1. The summary has both digests, and `gh attestation verify` of the guide is good on another computer.
+2. A second run with the same tag stops, and says that the tag exists.
+3. GitHub makes a new package private. The owner decides if both become public. This cannot be undone.
 
 ## The versions
 
@@ -61,9 +118,18 @@ The complete proof ran on the code of #74 (`c68ec3d`) with this change. It had 1
 (`mix hex.audit`), and 1 line that this computer cannot check. After it, `images` got the check that Markdown works on
 both platforms, and this part passed again. Version 0.27.0 changed only the version and `CHANGELOG.md`.
 
+**After the rebase on `5bbcc2b` (K38),** the images, the Compose file, `back.sh`, and `Koba.Release` did not change. So the parts
+`images`, `safe`, `data`, and `proxy` did not run again. The part `versions` ran again, with new builds for both platforms,
+and all its checks pass. A first run of it had the failure "these are gone": the author had removed two tags of the test
+of the workflow during it.
+
 ## The tests
 
-- `mise run verify` passes with 1,045 tests. An earlier run at the same time as the proof with containers had one
+- After the rebase and with the workflow, `mise run verify` passes: 1,087 tests, 0 failures. `mix precommit` before it had one
+  failure at a load of about 400, in `test/koba/sign_in/provider_test.exs` of K36: a local answer took too long. This file
+  passes alone and in the complete run.
+- 7 wrong changes of the workflow and its script, one by one, each made a test fail.
+- `mise run verify` passed with 1,045 tests before the rebase. An earlier run at the same time as the proof with containers had one
   failure: a test of the connector gives Git a short limit, and the computer was too slow. It passes alone and in the
   next complete run.
 - All tests also pass with Erlang 28.5.0.10, the version in the image. They ran on macOS and not in the image, because the
@@ -94,3 +160,30 @@ Chromium opened Koba through the proxy with HTTPS. The browser log had no error,
   test ran on a real computer with `linux/amd64`.
 - In the proof, the network of the proxy has no way out. So Koba sent nothing to GitHub, and the tickets are invented
   rows of the database.
+
+## The evidence of each criterion
+
+| Criterion | Evidence |
+|---|---|
+| K37-AC1 | `test/koba/server_files_test.exs`, `scripts/server/images.sh` |
+| K37-AC2 | `test/koba/server_files_test.exs`, `scripts/server/images.sh` |
+| K37-AC3 | `test/koba/server_files_test.exs`, `scripts/server/versions.sh`, "The versions", "Open advisories", and "The tests" |
+| K37-AC4 | `scripts/server/safe.sh` |
+| K37-AC5 | `scripts/server/safe.sh` |
+| K37-AC6 | `test/koba/server_files_test.exs` |
+| K37-AC7 | `test/koba/server_files_test.exs`, `scripts/server/safe.sh` |
+| K37-AC8 | `scripts/server/safe.sh`, without the line above that only the real server can show |
+| K37-AC9 | `test/koba/release_test.exs`, `scripts/server/data.sh` |
+| K37-AC10 | `test/koba/release_test.exs`, `scripts/server/data.sh` |
+| K37-AC11 | `scripts/server/data.sh` |
+| K37-AC12 | `scripts/server/data.sh` |
+| K37-AC13 | `test/koba/server_files_test.exs`, `scripts/server/data.sh` |
+| K37-AC14 | `scripts/server/proxy.sh`, and the pictures |
+| K37-AC15 | `scripts/server/proxy.sh` |
+| K37-AC16 | `scripts/server/proxy.sh` |
+| K37-AC17 | `test/koba/config_test.exs`, `test/koba/workspace_test.exs`, `test/koba_web/live/repositories_live_test.exs` |
+| K37-AC18 | `test/koba/server_guide_test.exs` |
+| K37-AC19 | `test/koba/server_guide_test.exs`, `scripts/server/proof.sh` |
+| K37-AC20 | `test/koba/image_workflow_test.exs` |
+| K37-AC21 | `test/koba/image_workflow_test.exs` |
+| K37-AC22 | `test/koba/image_workflow_test.exs`, `test/koba/server_guide_test.exs`. Not yet with GitHub |

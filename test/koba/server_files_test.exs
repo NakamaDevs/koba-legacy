@@ -84,6 +84,21 @@ defmodule Koba.ServerFilesTest do
              Enum.find_index(lines, &(&1 == "!assets"))
   end
 
+  test "K37-AC3 each permitted advisory is for the version of today, and the notes have its reason" do
+    [_, list] =
+      Regex.run(~r/^permitted='([^']+)'/m, File.read!("scripts/server/versions.sh"))
+
+    notes = File.read!("evidence/k37/NOTES.md")
+    lock = File.read!("mix.lock")
+    assert length(String.split(list, "\n")) == 7
+
+    for line <- String.split(list, "\n") do
+      [package, version, "EEF-" <> advisory] = String.split(line)
+      assert lock =~ ~s("#{package}": {:hex, :#{package}, "#{version}"), line
+      assert notes =~ ~r/^\| `#{package}` #{advisory} \| \S.+ \| No\. \S.+ \|$/m, line
+    end
+  end
+
   test "K37-AC6 no service has a port, a folder of the server, or more rights, and each has limits" do
     {all, services} = services()
     assert Enum.sort(Map.keys(services)) == ~w(app backup db migrate restore)

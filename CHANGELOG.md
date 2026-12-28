@@ -11,6 +11,8 @@
 - `KOBA_CONFIG_JSON` gives Koba the text of `koba.json` from the environment. On a server, Koba reads only the GitHub
   accounts of this text. Without one, the page Repositories says which setting is missing.
 - `Koba.Release.migrate` runs the new migrations of a release. It refuses a database that is newer than the release.
+- The workflow `image.yml` publishes both images of a stable release to `ghcr.io`. A person starts it by hand. It first
+  tests that the images start, it never changes a tag that exists, and GitHub can prove where each image comes from.
 - `mise run verify:server` proves the images, the backup, the way back, the sign-in, and a connector with real
   containers.
 
