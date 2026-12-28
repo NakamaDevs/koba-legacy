@@ -23,7 +23,7 @@ Koba made the question from an invented refusal of the gate. Nobody pressed an a
 
 `mise run verify` on a computer with a load of more than 100: 1,095 tests, 3 failures. All three were time-outs, in
 `release_test` and `connector_test`, and this change does not touch them. These two files alone: 20 tests, 0 failures.
-A full run without a failure is necessary before the push.
+The hook of the push runs `mise run verify` again on 0.28.1, and a failure there stops the push.
 
 ## Not tested
 
