@@ -20,6 +20,8 @@ defmodule Koba.ServerModeTest do
     assert settings.host == "koba.example.test"
     assert settings.issuer == "https://id.example.test/realms/one"
 
+    assert {:ok, ^settings} = ServerMode.read(%{@good | "PHX_HOST" => "Koba.Example.TEST"}, :prod)
+
     # No error and no log can show these values.
     for {name, value} <- @good,
         name != "PHX_HOST",

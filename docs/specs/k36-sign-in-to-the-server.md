@@ -16,7 +16,7 @@ the other private sites use. Nobody else gets in. On one computer, nothing chang
 
    | Setting | What it has |
    |---|---|
-   | `PHX_HOST` | The `Host` name of the server, without `https://`, a port, or a path |
+   | `PHX_HOST` | The `Host` name of the server, without `https://`, a port, or a path. Capital letters become small |
    | `KOBA_OPENID_ISSUER` | The address of the provider, exactly as the provider writes its `issuer` |
    | `KOBA_OPENID_SUBJECT` | The fixed subject ID (`sub`) of the owner. Not a name or an email address |
    | `KOBA_OPENID_CLIENT_ID` | The client of Koba at the provider |

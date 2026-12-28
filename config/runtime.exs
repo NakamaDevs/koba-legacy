@@ -100,8 +100,8 @@ if config_env() == :prod do
       """
 
   # Koba.ServerMode checks this name before the server starts. A command such as `mix ecto.migrate` works
-  # without it.
-  host = System.get_env("PHX_HOST")
+  # without it. A browser writes its `Origin` with small letters, and Phoenix compares each letter.
+  host = String.downcase(System.get_env("PHX_HOST") || "")
 
   config :koba, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 

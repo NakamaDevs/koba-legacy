@@ -1,8 +1,14 @@
 # K36: evidence
 
 2026-12-28. All names, accounts, keys, and codes are invented. No test used the port 4150, `koba_dev`, `~/.koba`, or a
-real session of Rex. The branch had not the commit of version 0.26.1 yet, so step 7 is not the last proof. Do it again
-after the rebase.
+real session of Rex. The proof with the build for production is from before the rebase on version 0.26.1. This version
+changed only `CHANGELOG.md` and `mix.exs` after the old base.
+
+After the rebase, all tests ran again. A review found that a `PHX_HOST` with capital letters gave no page a live
+connection: Phoenix answered 403. `config/runtime.exs` now makes the letters small, and a test opens a real connection
+with the settings of this file. `mise run verify`: status 0, 1,024 tests, 0 failures. The run before it had 2 failures in
+`tasks_live_test.exs`, at a load of 25 to 35: a limit of 100 ms was too short. At a load of 7, these steps took 14 to
+44 ms, here and on `main`.
 
 ## The build for production behind a proxy
 

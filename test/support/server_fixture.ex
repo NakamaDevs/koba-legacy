@@ -25,14 +25,18 @@ defmodule Koba.ServerFixture do
     )
   end
 
-  @doc "Turns the server mode on until the end of the test."
+  @doc """
+  Turns the server mode on until the end of the test. The program reads this environment as a build for
+  production does, so a `host` can have capital letters.
+  """
   def server!(fields \\ []) do
-    settings = settings(fields)
+    environment = environment(settings(fields))
+    {:ok, settings} = ServerMode.read(environment, :prod)
     before = Application.fetch_env!(:koba, KobaWeb.Endpoint)
     Application.put_env(:koba, :server_mode, settings)
 
-    # As `config/runtime.exs` does it. Phoenix also checks the `Origin` of a connection.
-    change(Keyword.merge(before, check_origin: ["https://" <> settings.host]))
+    # Phoenix also checks the `Origin` of a connection.
+    change(Keyword.merge(before, Keyword.take(runtime(environment), [:check_origin])))
     start_supervised!({Task.Supervisor, name: Koba.Work.Programs})
 
     on_exit(fn ->
@@ -41,6 +45,32 @@ defmodule Koba.ServerFixture do
     end)
 
     settings
+  end
+
+  defp environment(settings) do
+    %{
+      "KOBA_SERVER" => "true",
+      "PHX_HOST" => settings.host,
+      "KOBA_OPENID_ISSUER" => settings.issuer,
+      "KOBA_OPENID_SUBJECT" => settings.subject,
+      "KOBA_OPENID_CLIENT_ID" => settings.client_id,
+      "KOBA_OPENID_CLIENT_SECRET" => settings.client_secret,
+      "DATABASE_URL" => "ecto://invented:password@db.example.test/koba",
+      "SECRET_KEY_BASE" => String.duplicate("invented", 8)
+    }
+  end
+
+  # The settings of the endpoint in the real `config/runtime.exs`. It reads the environment of the program, so
+  # the old values come back at once.
+  defp runtime(environment) do
+    before = Map.new(environment, fn {name, _value} -> {name, System.get_env(name)} end)
+    System.put_env(environment)
+
+    try do
+      "config/runtime.exs" |> Config.Reader.read!(env: :prod) |> get_in([:koba, KobaWeb.Endpoint])
+    after
+      System.put_env(before)
+    end
   end
 
   defp change(config), do: KobaWeb.Endpoint.config_change([{KobaWeb.Endpoint, config}], [])

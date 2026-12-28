@@ -11,10 +11,10 @@ defmodule KobaWeb.SignedInTest do
 
   alias Koba.{Repo, ServerFixture, SignIn}
 
-  setup do
+  setup context do
     home!()
     start_supervised!(Koba.Jido)
-    settings = ServerFixture.server!()
+    settings = ServerFixture.server!(host: context[:host] || host())
     observe!([issue(7, title: "Before")])
     %{port: server!(), settings: settings}
   end
@@ -102,6 +102,13 @@ defmodule KobaWeb.SignedInTest do
   end
 
   defp pages, do: for(%{pid: pid} <- Phoenix.LiveView.Debug.list_liveviews(), do: pid)
+
+  # A browser always writes the name with small letters.
+  @tag host: "Koba.Example.TEST"
+  test "K36-AC3 a page gets its connection when PHX_HOST has capital letters", context do
+    assert context.settings.host == host()
+    open(context.port, session!())
+  end
 
   test "K36-AC7 all pages of the session close in one second", %{conn: conn, port: port} do
     [id, other] = [session!(), session!()]
