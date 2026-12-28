@@ -647,6 +647,7 @@ defmodule Koba.Connector.StateTest do
     assert log =~ "Koba skips #{Path.dirname(git)}"
   end
 
+  @tag timeout: 120_000
   test "a named pipe in the place of a file of Git does not stop the read", context do
     pipe! = fn path ->
       File.mkdir_p!(Path.dirname(path))
@@ -668,10 +669,10 @@ defmodule Koba.Connector.StateTest do
     pipes = [Path.join(context.folder, "pipe/.git"), file, Path.join(common, ".git/commondir")]
     pipe!.(List.last(pipes))
 
-    # Git also reads `commondir`, and it has a limit.
-    limits = %{git: 1_000, clone: 10_000}
+    # Git also reads `commondir`, and it has a limit. A good Git needs seconds on a computer with much other work.
+    limits = %{git: 10_000, clone: 60_000}
     read = Task.async(fn -> with_log(fn -> State.all(context.settings, "false", limits) end) end)
-    result = Task.yield(read, 20_000)
+    result = Task.yield(read, 50_000)
 
     # Nothing can stop a read of a pipe, and then no other test can use a file. This gives it an end.
     if result == nil do
@@ -714,6 +715,7 @@ defmodule Koba.Connector.StateTest do
     assert %{"branch" => nil, "repository" => nil, "last_commit_at" => nil} = empty
   end
 
+  @tag timeout: 120_000
   test "a Git that hangs has a limit, and the other clones are complete", context do
     slow = repository!(Path.join(context.folder, "slow"), "git@github.com:Example/slow.git")
     pipe = Path.join(context.tmp_dir, "pipe")
@@ -721,9 +723,10 @@ defmodule Koba.Connector.StateTest do
     # Each Git waits for the text of this file, and nobody writes it.
     File.write!(Path.join(slow, ".git/config"), "[include]\n\tpath = #{pipe}\n", [:append])
 
-    [%{git: 3_000, clone: 60_000}, %{git: 60_000, clone: 3_000}]
+    # The good clone must end in the same limit, also on a computer with much other work.
+    [%{git: 20_000, clone: 80_000}, %{git: 80_000, clone: 20_000}]
     |> Enum.map(&Task.async(fn -> State.all(context.settings, "false", &1) end))
-    |> Task.await_many(30_000)
+    |> Task.await_many(100_000)
     |> Enum.each(fn state ->
       assert [%{"changes" => 0}, %{"folder" => "work/slow", "changes" => nil} = clone] =
                state["clones"]

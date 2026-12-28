@@ -66,6 +66,15 @@ the test failed in the same way. This test and the same tests in `api_act_test.e
 first run before they start the second one. Koba itself can still get this error when two tickets of one repository start
 at the same moment. Then step 1 fails, and Claude corrects it. This was so before this ticket, and it needs its own ticket.
 
+## Correction of the local checks
+
+In step 9, `mise run verify` had 1 failure: "a Git that hangs has a limit, and the other clones are complete" in
+`test/koba/connector/state_test.exs`. This ticket did not change the code that it tests. The test gave all commands of
+Git for the good clone 3 seconds, and the average load of the computer was about 109 in those 15 minutes. With a false `git` that waits 0.5 seconds
+before each command, the test failed in the same way. The limit in the test is now 20 seconds, and it passes with the
+same slow `git`. The test of the named pipe had a limit of 1 second for Git, and it now has 10 seconds. The limits of
+Koba itself and the assertions did not change.
+
 ## Not tested
 
 - The real `rex block focus` and its error text for a closed tab. Koba looks for `not found` in this text. With another
