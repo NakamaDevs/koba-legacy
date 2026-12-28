@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-28
+
 ### Fixed
 
 - "Open in the Rex app" shows the tab of the step that works now, and not only the session. It is also there between two
