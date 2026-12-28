@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-28
+
 ### Added
 
 - Koba can run on a server with Docker Compose, behind a reverse proxy with HTTPS. The new guide `docs/server.md` has
