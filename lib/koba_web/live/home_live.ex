@@ -130,7 +130,7 @@ defmodule KobaWeb.HomeLive do
       <.closed_with_pulls tickets={@closed} />
 
       <p :if={@unplaced > 0} id="unplaced-count" class="text-sm text-muted-foreground">
-        {plural(@unplaced, "open ticket has", "open tickets have")} no repository, and no list shows this.
+        {plural(@unplaced, "open ticket has", "open tickets have")} no repository, so the lists do not show this work.
         <.link navigate="/tickets#unplaced" class="underline underline-offset-4">
           See why
         </.link>

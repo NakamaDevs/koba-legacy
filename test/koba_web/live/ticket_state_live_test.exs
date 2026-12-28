@@ -146,7 +146,12 @@ defmodule KobaWeb.TicketStateLiveTest do
     assert has_element?(view, line, "Urgent")
     assert has_element?(view, "#waiting-for-you [data-waiting='2']", "High")
     assert has_element?(view, "#waiting-for-you [data-waiting='3']", "No assignee")
-    assert has_element?(view, "#waiting-for-you [data-waiting='1']", "Assigned to another person")
+
+    assert has_element?(
+             view,
+             "#waiting-for-you [data-waiting='1']",
+             "Assigned to another account"
+           )
   end
 
   test "K1-AC10 a closed issue is done, also when its agent stopped at step 11", %{conn: conn} do

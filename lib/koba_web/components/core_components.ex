@@ -306,7 +306,7 @@ defmodule KobaWeb.CoreComponents do
       </.alert_title>
       <.alert_description>
         <p>
-          No list of open tickets has them. Merge or close each pull request, or open the ticket again.
+          A closed ticket is not in the list of open tickets. Merge or close its pull request, or open the ticket again.
         </p>
         <ul class="mt-2 space-y-2">
           <li :for={ticket <- @tickets}>
@@ -332,7 +332,7 @@ defmodule KobaWeb.CoreComponents do
     me: {"lucide-user", "Assigned to you"},
     agent: {"lucide-bot", "Your agent waits"},
     nobody: {"lucide-user", "No assignee"},
-    other: {"lucide-users", "Assigned to another person"}
+    other: {"lucide-users", "Assigned to another account"}
   }
   @priorities %{1 => "Urgent", 2 => "High", 3 => "Medium", 4 => "Low"}
 
