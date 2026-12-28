@@ -330,15 +330,17 @@ Rule 5 of #55 stays, and decisions 15 to 17 make it exact.
   workspace folder that is not a Git repository has no common list.
 - A server (K36) starts no program, so it cannot read the files with Git. Its page of the steps says so.
 
-## Open decisions of the owner
+## Decided by the owner
 
-| # | Question | Recommendation |
+On 2026-12-28 the owner accepted the recommendation for each of the five open questions:
+
+| # | Question | Decision |
 |---|---|---|
-| 1 | Where is the common list? | `.koba/workspace/` in the root repository (22) |
-| 2 | Does it apply to all repositories by itself? | Yes, because only the owner can add the file. The other way is a field in `koba.json` for each repository |
+| 1 | Where is the common list? | `.koba/workspace/steps.json` in the root repository (22) |
+| 2 | Does it apply to all repositories by itself? | Yes, to each one in `koba.json` (23) |
 | 3 | Can a repository leave the common list? | Yes, with its own `pattern`, and the page says so (23) |
-| 4 | Are the 20 names right? They cannot change later without a cost | The names of decision 2 |
-| 5 | Can a file start a command for the context? | Yes, only a `mise` task, with the rules of today |
+| 4 | What are the names of the 20 steps? | The names of decision 2 |
+| 5 | Can a file start a command for the context? | Yes, only a `mise` task, with the rules of today (18) |
 
 ## Criteria
 
