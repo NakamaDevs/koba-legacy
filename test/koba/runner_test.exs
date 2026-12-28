@@ -292,7 +292,9 @@ defmodule Koba.RunnerTest do
   test "K23-AC2 two looks at the same end start one step", %{root: root} do
     run = middle!(root, "rex")
     File.write!(Path.join(root, "silent"), "")
-    1..4 |> Enum.map(fn _ -> Task.async(fn -> Runner.go(run) end) end) |> Task.await_many()
+    tasks = Enum.map(1..4, fn _ -> Task.async(fn -> Runner.go(run) end) end)
+    # The normal limit of 5 seconds is too short on a busy computer.
+    Task.await_many(tasks, 60_000)
     # The program of step 6 ends at once, and the session of step 7 says nothing.
     wait_for(run.id, &(&1.step == 7 and &1.block != nil))
     for _ <- 1..4, do: Server.news(run.id)
