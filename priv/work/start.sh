@@ -30,6 +30,15 @@ KOBA_CLAUDE
   # With --print, a command in the background has the same time as another command.
   export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=3600000
 fi
+# Each shell command of the agent runs this first. Nobody can answer a question of a command, so its input is
+# closed. The number of its process is for claude.pl.
+mkdir -p "$run/shells"
+{
+  if [ -n "${CLAUDE_ENV_FILE:-}" ] && [ -r "$CLAUDE_ENV_FILE" ]; then cat "$CLAUDE_ENV_FILE"; echo; fi
+  echo 'for koba_name in cp mv ln; do unalias "$koba_name" 2> /dev/null || :; done; unset koba_name'
+  printf '{ : >| "%s/shells/$$"; } 2> /dev/null || :\nexec < /dev/null\n' "$run"
+} > "$run/shell.sh"
+export CLAUDE_ENV_FILE="$run/shell.sh"
 for word in $words; do
   printf '#!/bin/sh\nexec perl "%s/event.pl" %s "$@"\n' "$run" "$word" > "$run/$word"
   chmod 700 "$run/$word"

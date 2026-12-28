@@ -964,9 +964,10 @@ defmodule Koba.Work.Runner do
   # second one waits, and then finds nothing new.
   defp read(run, attempt) do
     with {:ok, text} <- Work.file(run, path(run, attempt)),
-         {:ok, {%Attempt{} = attempt, now}} <-
+         {:ok, {%Attempt{} = attempt, now, slow}} <-
            Repo.transaction(fn -> save(run.id, attempt.id, text) end) do
       Work.broadcast()
+      for text <- slow, do: Notice.show(run, "Step #{attempt.step}: #{text}")
       # After the transaction, because this can start a program.
       if attempt.state == "stopped", do: Notice.stopped(Work.get(run.id), :failed)
       {attempt, now}
@@ -983,6 +984,7 @@ defmodule Koba.Work.Runner do
          true <- Attempts.open?(attempt),
          {changes, now} <- Outcome.read(text, attempt) do
       cost = (changes[:cost] || attempt.cost) - attempt.cost
+      slow = Events.slow(text, attempt.seen)
       attempt = Attempts.update(attempt, changes)
       if attempt.finished_at && attempt.handoff, do: keep(run, attempt)
 
@@ -1004,7 +1006,7 @@ defmodule Koba.Work.Runner do
         message: if(attempt.state in ~w(waits stopped), do: waits(attempt))
       )
 
-      {attempt, now}
+      {attempt, now, slow}
     end
   end
 

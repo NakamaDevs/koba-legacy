@@ -738,6 +738,8 @@ defmodule Koba.Work do
     - Give each command a short description in plain words. The owner sees it on the page.
     - Use simple commands, one action in each call. Put a longer script in a file of your scratch
       folder.
+    - A command has no keyboard, so use options that do not ask. Koba ends a command that does nothing
+      for 10 minutes.
     - Do not write a secret to a file, a log, a commit, or an answer.
 
     #{@writing}\

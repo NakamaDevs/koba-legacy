@@ -7,6 +7,13 @@
 - The workflow `image.yml` publishes both images of a stable release to `ghcr.io`. A person starts it by hand. It first
   tests that the images start, it never changes a tag that exists, and GitHub can prove where each image comes from.
 
+### Fixed
+
+- A command of an agent no longer waits for an answer that nobody can give. Its input is closed, and `cp`, `mv`, and
+  `ln` do not ask, also when the shell of the owner has an alias for it. Koba tells the owner when a command does
+  nothing for 5 minutes or works for 30 minutes. After 10 minutes without work, Koba ends only this command, and the
+  step goes on. A server that listens on a port stays.
+
 ## [0.28.1] - 2026-12-28
 
 ### Fixed
