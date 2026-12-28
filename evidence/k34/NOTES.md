@@ -196,6 +196,19 @@ old row in [1280 pixels](old-row-1280.png) and [375 pixels](old-row-375.png).
 
 `mise run verify` passes after these corrections: 947 tests, 0 failures. `main` had no new commit.
 
+## The correction of step 14: Tailwind in a clean copy
+
+`checks:setup` failed in a clean copy with `bad_cert,max_path_length_reached`. This ticket did not cause it. GitHub now
+sends 3 certificates between its own and the root, and the package `tailwind` 0.5.2 accepts 2. Three connections with
+`depth: 2` failed, and connections with 3 and with 10 were good. `registry.npmjs.org`, for esbuild, was good with 2.
+
+Version 0.5.3 corrects it, but it came on 2026-12-28 (UTC), and a package must be 7 days old. So `mix.exs` gets the
+file with Req, which checks the certificates and accepts 4, and compares it with `sha256sums.txt` of the release.
+Remove the function on or after 2027-01-04, with an update to 0.5.3.
+
+In a clean copy, `checks:setup`, `checks:static`, and `checks:assets` then ended with 0. `mise run verify`: 947 tests,
+0 failures.
+
 ## Limits of this proof
 
 - No computer slept. A network that stops without a close takes the place of it.

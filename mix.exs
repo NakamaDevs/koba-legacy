@@ -96,7 +96,11 @@ defmodule Koba.MixProject do
       "ecto.setup": ["ecto.create", "ecto.migrate", "run priv/repo/seeds.exs"],
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
-      "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
+      "assets.setup": [
+        &get_tailwind/1,
+        "tailwind.install --if-missing",
+        "esbuild.install --if-missing"
+      ],
       "assets.build": ["compile", "tailwind koba", "esbuild koba"],
       "assets.deploy": [
         "tailwind koba --minify",
@@ -105,5 +109,34 @@ defmodule Koba.MixProject do
       ],
       precommit: ["compile --warnings-as-errors", "deps.unlock --unused", "format", "test"]
     ]
+  end
+
+  # Tailwind 0.5.2 accepts 2 certificates between the one of the host and the root, and github.com sends 3. Req
+  # accepts them, with the same checks. Version 0.5.3 corrects it. Remove this function when that version is 7 days
+  # old, on 2027-01-04. The task tailwind.install does nothing when the file is here.
+  defp get_tailwind(_args) do
+    Mix.Task.run("loadpaths")
+    version = Tailwind.configured_version()
+
+    if Tailwind.bin_version() != {:ok, version} do
+      {:ok, _} = Application.ensure_all_started(:req)
+      release = "https://github.com/tailwindlabs/tailwindcss/releases/download/v#{version}/"
+      name = "tailwindcss-#{Tailwind.configured_target()}"
+      sums = Req.get!(release <> "sha256sums.txt", decode_body: false, redirect_log_level: false)
+      file = Req.get!(release <> name, decode_body: false, redirect_log_level: false)
+      sum = Base.encode16(:crypto.hash(:sha256, file.body), case: :lower)
+
+      if {sums.status, file.status} != {200, 200} or
+           "#{sum}  ./#{name}" not in String.split(sums.body, "\n") do
+        Mix.raise("The download of #{name} #{version} failed, or its checksum is wrong.")
+      end
+
+      path = Tailwind.bin_path()
+      File.mkdir_p!(Path.dirname(path))
+      # macOS needs a new file for a new program.
+      File.rm(path)
+      File.write!(path, file.body)
+      File.chmod!(path, 0o755)
+    end
   end
 end

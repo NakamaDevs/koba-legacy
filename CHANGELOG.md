@@ -15,6 +15,8 @@
 ### Fixed
 
 - A named pipe with the name `.git` in the workspace does not stop Koba any more. Koba skips its folder.
+- `mix setup` and `mise run checks:setup` get Tailwind again in a new clone. The Tailwind package refused the new
+  certificates of GitHub. Koba now also compares the file with the checksum of its release.
 
 ## [0.25.1] - 2026-12-27
 
