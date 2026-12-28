@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-27
+
 ### Added
 
 - The page Computers shows the clones, the worktrees, and the Rex server of each computer that you add. A code adds a
