@@ -374,6 +374,7 @@ mise run git-hooks:install   # run it before each push
 - [K34: work with many computers from one Koba](docs/specs/k34-many-computers.md)
 - [K35: a migration that only makes new tables loses no data](docs/specs/k35-new-tables-lose-no-data.md)
 - [K36: sign in to the server with the OpenID provider of the owner](docs/specs/k36-sign-in-to-the-server.md)
+- [K38: open the right tab of a step in the Rex app](docs/specs/k38-open-the-tab-of-a-step.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)
 - `lib/koba/tickets/rules.ex` holds the state rules. They do not use Jido.

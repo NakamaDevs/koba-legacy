@@ -32,6 +32,7 @@ forward, also when I am at another computer.
 6. **The owner helps.** The page shows the last answer and the question of the agent. The owner
    writes a message, or sends the agent to a step. A headless agent continues the same
    conversation. For a Rex agent, the page also shows its terminal and sends a key.
+   For a run with steps, the page opens the tab of a step: see [K38](k38-open-the-tab-of-a-step.md).
    A decision has its own callout with answers: see [K21](k21-questions.md).
    A conversation is for one ticket only (0.18.2). For other work, the agent says that the owner
    starts a new agent, because a long conversation costs more in each turn.

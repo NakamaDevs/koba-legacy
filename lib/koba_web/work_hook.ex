@@ -24,7 +24,9 @@ defmodule KobaWeb.WorkHook do
       asking: Work.asking(),
       start: nil,
       servers: nil,
-      screens: %{}
+      screens: %{},
+      # The tabs of the steps that Rex still has. See `load_tabs/2`.
+      tabs: nil
     }
 
     {:cont,
@@ -55,6 +57,19 @@ defmodule KobaWeb.WorkHook do
 
   defp info({:work_screen, id, screen}, socket),
     do: {:halt, put(socket, screens: Map.put(socket.assigns.work.screens, id, screen))}
+
+  # An answer for an older question does not count.
+  defp info({:work_tabs, ref, result}, socket) do
+    case socket.assigns.work.tabs do
+      %{ref: ^ref} = tabs ->
+        # `:unknown` removes the buttons of the steps.
+        open = with {:ok, windows} <- result, do: windows, else: (:unknown -> [])
+        {:halt, put(socket, tabs: %{tabs | open: open})}
+
+      _ ->
+        {:halt, socket}
+    end
+  end
 
   defp info(_message, socket), do: {:cont, socket}
 
@@ -175,8 +190,12 @@ defmodule KobaWeb.WorkHook do
   defp event("work-hide", %{"id" => id}, socket),
     do: {:halt, put(socket, screens: Map.delete(socket.assigns.work.screens, id))}
 
-  defp event("work-show", %{"id" => id}, socket),
-    do: done(socket, Work.Rex.show(Work.get(id)), "The Rex app shows the session")
+  defp event("work-show", %{"id" => id} = params, socket) do
+    case Work.get(id) do
+      %{mode: "steps"} = run -> show_tab(socket, run, params["step"])
+      run -> done(socket, Work.Rex.show(run), "The Rex app shows the session")
+    end
+  end
 
   defp event("work-stop", %{"id" => id}, socket),
     do: done(socket, Work.stop(Work.get(id)), "The agent stopped. Its worktree is still there.")
@@ -191,8 +210,96 @@ defmodule KobaWeb.WorkHook do
   @doc "The agents of the ticket on the page, and the steps of the newest one."
   def load_runs(socket, ticket) do
     runs = Work.runs(ticket.repository, ticket.number)
-    assign(socket, runs: runs, story: Work.Story.read(List.first(runs)))
+
+    socket
+    |> assign(runs: runs, story: Work.Story.read(List.first(runs)))
+    |> load_tabs(false)
   end
+
+  # Koba finds the try at the click, because the page can be old. Without a step, it is the newest
+  # try of the run.
+  defp show_tab(socket, run, step) do
+    attempts = Work.Attempts.list(run)
+    socket = socket |> clear_flash(:info) |> clear_flash(:error)
+
+    with {:ok, number} <- number(step),
+         %{} = attempt <- Work.Attempts.tab(attempts, number) do
+      result = Work.Rex.show(run, attempt.block)
+      socket = load_tabs(socket, true)
+      name = Work.Attempts.label(attempts, attempt)
+
+      case result do
+        :ok ->
+          {:halt, put_flash(socket, :info, "The Rex app shows #{name}")}
+
+        :closed ->
+          text = "The tab #{name} is closed. The Rex app shows the session of the ticket."
+          socket = socket |> close_tab(attempt.block) |> put_flash(:info, text)
+          # The button of the step goes away, and it had the focus.
+          {:halt, if(number, do: focus(socket, "open-in-rex"), else: socket)}
+
+        error ->
+          {:halt, error(socket, error)}
+      end
+    else
+      _ -> {:halt, put_flash(socket, :error, "This step has no tab in Rex.")}
+    end
+  end
+
+  defp number(nil), do: {:ok, nil}
+
+  defp number(step) do
+    if is_binary(step) and step =~ ~r/\A\d{1,2}\z/,
+      do: {:ok, String.to_integer(step)},
+      else: :error
+  end
+
+  # Rex can still have the tab, when only the other half of a split tab is open.
+  defp close_tab(%{assigns: %{work: %{tabs: %{} = tabs}}} = socket, block),
+    do: put(socket, tabs: %{tabs | closed: [block | tabs.closed]})
+
+  defp close_tab(socket, _block), do: socket
+
+  # Asks Rex which tabs are open, without a wait of the page. The same tabs cause no second question,
+  # also after an error, because each event of an agent comes here.
+  defp load_tabs(socket, again?) do
+    %{work: work, runs: runs, story: story} = Map.merge(%{runs: [], story: nil}, socket.assigns)
+    run = List.first(runs)
+    key = if connected?(socket) and work.allowed?, do: tabs_key(run, story)
+
+    cond do
+      key == nil ->
+        put(socket, tabs: nil)
+
+      match?(%{key: ^key}, work.tabs) and not again? ->
+        socket
+
+      true ->
+        {page, ref} = {self(), make_ref()}
+
+        Task.Supervisor.start_child(Koba.Work.Programs, fn ->
+          send(page, {:work_tabs, ref, Work.Rex.open_tabs(run)})
+        end)
+
+        # The last answer stays until the new one comes, but only for the same session.
+        {id, session, _, _} = key
+
+        old =
+          case work.tabs do
+            %{key: {^id, ^session, _, _}} = tabs -> tabs
+            _ -> %{open: [], closed: []}
+          end
+
+        put(socket, tabs: %{key: key, ref: ref, open: old.open, closed: old.closed})
+    end
+  end
+
+  defp tabs_key(%{place: "rex", session: "" <> session} = run, %{tab: {_, _}} = story) do
+    windows = for %{tab: {_, attempt}} <- story.steps, do: attempt.window
+    {run.id, session, windows, run.finished_at != nil}
+  end
+
+  defp tabs_key(_run, _story), do: nil
 
   # In a run with steps, each answer counts at once, and another question can stay.
   defp focus_next(socket) do

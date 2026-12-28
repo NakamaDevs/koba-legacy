@@ -192,6 +192,27 @@ defmodule KobaWeb.NoWorkTest do
     assert Repo.aggregate(Koba.Work.Run, :count) == 2
   end
 
+  test "K38-AC13 a run on Rex has no button for its tabs, and Koba asks Rex nothing", context do
+    tab = [window: "w1", block: "block:t1"]
+    fields = [mode: "steps", place: "rex", session: "session:1", block: "block:t1"]
+    Repo.delete!(context.data.run)
+    run = run!(7, fields, [{7, "claude", "working", tab}])
+    {:ok, view, _html} = live(context.conn, "/tickets/example/repo/7")
+    assert has_element?(view, "#run-step-7 span", "works now")
+    refute has_element?(view, "button[phx-click=work-show]")
+
+    for more <- [%{}, %{"step" => "7"}] do
+      render_hook(view, "lv:clear-flash", %{})
+      render_hook(view, "work-show", Map.put(more, "id", run.id))
+      assert text(view) =~ ServerMode.text()
+    end
+
+    Koba.Work.broadcast()
+    # `Koba.Command` starts no program here, and the page does not even ask for one.
+    assert :sys.get_state(view.pid).socket.assigns.work.tabs == nil
+    refute File.exists?(context.starts)
+  end
+
   test "K36-AC17 the pages have the text, and no button that they refuse", context do
     notice =
       ~w(/plan /agents /tasks /tasks/read-tickets /steps /computers /tickets/example/repo/7)

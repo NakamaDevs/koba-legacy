@@ -108,6 +108,7 @@ defmodule Koba.AgentFixture do
     #!/bin/sh
     printf '%s\\n' "$*" >> "#{root}/rex.log"
     [ "$1" = -S ] && shift 2
+    [ "$1" = -C ] && [ -e "#{root}/select.error" ] && { cat "#{root}/select.error"; exit 1; }
     case "$1 $2" in
       "window new")
         [ -e "#{root}/nosession" ] && { rm "#{root}/nosession"; echo 'Error: session target "session:1" not found'; exit 1; }
@@ -117,7 +118,10 @@ defmodule Koba.AgentFixture do
         rm -f "#{root}/stopped"
         KOBA_FALSE_REX=1 HOME="#{home}" PATH="#{bin}:$PATH" "$@" > "#{root}/tab.$n" 2>&1
         echo "{\\"window_id\\":\\"w$n\\",\\"block_ids\\":[\\"block:t$n\\"]}" ;;
-      "window ls") cat "#{root}/windows.json" ;;
+      "window ls")
+        while [ -e "#{root}/slow" ]; do sleep 0.05; done
+        cat "#{root}/windows.json" ;;
+      "block focus") [ -e "#{root}/focus.error" ] && { cat "#{root}/focus.error"; exit 1; }; exit 0 ;;
       "server status") echo "  https: https://here.example.ts.net" ;;
       "hosts check") echo '{"hosts":[{"label":"mini","status":"reachable","endpoint":"https://mini.example.ts.net"},{"label":"old","status":"unreachable","endpoint":"ssh://old"}]}' ;;
       "send "*) [ -e "#{root}/deaf" ] && { echo "Error: the server does not answer"; exit 1; }; exit 0 ;;
@@ -168,6 +172,8 @@ defmodule Koba.AgentFixture do
     program!(bin, "open", """
     #!/bin/sh
     printf '%s\\n' "$*" >> "#{root}/open.log"
+    # One file with the order of all commands.
+    printf 'open %s\\n' "$*" >> "#{root}/rex.log"
     """)
 
     saved =
@@ -320,6 +326,25 @@ defmodule Koba.AgentFixture do
       left == 0 -> raise "It did not occur"
       true -> receive(do: (:never -> :ok), after: (20 -> wait_until(check, left - 1)))
     end
+  end
+
+  @doc "One Rex app is connected, on this computer (`unix`) or on another one."
+  def app!(root, transport \\ "unix") do
+    app = %{
+      client_id: "here",
+      connection_state: "connected",
+      connected_at: "2026-12-26T01:00:00Z",
+      info: %{kind: "app", label: "here"},
+      principal: %{transport: transport}
+    }
+
+    File.write!(Path.join(root, "clients.json"), Jason.encode!(%{clients: [app]}))
+  end
+
+  @doc "Rex still has these tabs."
+  def windows!(root, windows) do
+    windows = for window <- windows, do: %{window_id: window, label: window}
+    File.write!(Path.join(root, "windows.json"), Jason.encode!(%{windows: windows}))
   end
 
   def look, do: send(Koba.Work.Server, :look)

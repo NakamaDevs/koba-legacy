@@ -50,4 +50,30 @@ defmodule Koba.AttemptsTest do
     assert Map.keys(valid) == [6, 7]
     assert valid[7].id == again.id and again.attempt == 2
   end
+
+  test "K38-AC2 K38-AC3 the newest try with a saved tab, for the run or for a step", %{run: run} do
+    assert Attempts.tab([]) == nil
+
+    for {step, kind, tab} <- [
+          {9, "program", 1},
+          {9, "fix", 2},
+          {10, "claude", 3},
+          {10, "claude", 4},
+          {12, "program", nil}
+        ] do
+      fields = if tab, do: [window: "w#{tab}", block: "block:t#{tab}"], else: []
+      {:ok, _} = Attempts.start(run, Attempts.list(run), step, kind, fields)
+    end
+
+    tries = run |> Attempts.list() |> Enum.reverse()
+    assert Attempts.tab(tries).window == "w4"
+    assert Attempts.tab(tries, 9).window == "w2"
+    assert Attempts.tab(tries, 10).window == "w4"
+    assert Attempts.tab(tries, 12) == nil
+    assert Attempts.tab(tries, 7) == nil
+
+    # The tab of an old try is still the newest tab of its step.
+    :ok = Attempts.go_back(run, 10)
+    assert run |> Attempts.list() |> Attempts.tab(10) |> Map.get(:window) == "w4"
+  end
 end

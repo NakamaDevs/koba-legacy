@@ -271,6 +271,24 @@ defmodule Koba.RunnerTest do
     refute read(root, "rex.log") =~ "block close"
   end
 
+  test "K38-AC10 a new step and a second try do not move the view", %{root: root} do
+    app!(root)
+    run = middle!(root, "rex")
+    Work.update(run, session: "session:1")
+    File.write!(Path.join(root, "silent"), "")
+    launch!(run)
+    wait_for(run.id, &(&1.step == 7 and &1.block != nil))
+    File.write!(Path.join(root, "ended"), "")
+    look_for(run.id, &(&1.state == "waits"))
+
+    lines = root |> read("rex.log") |> String.split("\n", trim: true)
+    tabs = Enum.filter(lines, &(&1 =~ ~r/^window new /))
+    assert Enum.any?(tabs, &(&1 =~ "07 Tests and code --focus=false"))
+    assert Enum.any?(tabs, &(&1 =~ "07 Tests and code (2) --focus=false"))
+    assert Enum.all?(tabs, &(&1 =~ " --focus=false "))
+    refute Enum.any?(lines, &(&1 =~ ~r/^(new|open) |block focus|session\.select/))
+  end
+
   test "K23-AC2 two looks at the same end start one step", %{root: root} do
     run = middle!(root, "rex")
     File.write!(Path.join(root, "silent"), "")

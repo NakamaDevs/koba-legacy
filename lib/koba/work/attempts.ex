@@ -19,6 +19,16 @@ defmodule Koba.Work.Attempts do
     do: Repo.all(from(a in Attempt, where: a.run_id == ^run.id, order_by: a.position))
 
   @doc """
+  The newest attempt with a tab in Rex, of the run or of one step, or nil. An attempt from before
+  "Start this step again" also counts, because its tab can still be the newest one.
+  """
+  def tab(attempts, step \\ nil) do
+    attempts
+    |> Enum.filter(&(&1.window && &1.block && step in [nil, &1.step]))
+    |> Enum.max_by(& &1.position, fn -> nil end)
+  end
+
+  @doc """
   Starts the next attempt of a step, after the attempts that the caller knows. When another process
   started one first, this gives `{:error, :exists}`.
   """

@@ -436,14 +436,19 @@ defmodule KobaWeb.WorkComponents do
   @doc "The terminal of an agent on Rex, with the keys that a question needs."
   attr :run, :map, required: true
   attr :work, :map, required: true
+  attr :terminal?, :boolean, default: true, doc: "if there is a terminal to show"
+  attr :app?, :boolean, default: nil, doc: "the button for the Rex app, also after the end"
 
   def terminal(assigns) do
     run = assigns.run
+    active? = run.place == "rex" and run.session != nil and run.finished_at == nil
+    terminal? = active? and assigns.terminal?
 
     assigns =
       assign(assigns,
-        screen: run.finished_at == nil && assigns.work.screens[run.id],
-        terminal?: run.place == "rex" and run.session != nil and run.finished_at == nil
+        screen: terminal? && assigns.work.screens[run.id],
+        terminal?: terminal?,
+        app?: if(assigns.app? == nil, do: active?, else: assigns.app?)
       )
 
     ~H"""
@@ -453,15 +458,31 @@ defmodule KobaWeb.WorkComponents do
       class="max-h-96 overflow-auto rounded-xl border bg-muted p-4 text-xs"
     ><code>{@screen}</code></pre>
 
-    <div :if={@terminal? and @work.allowed?} class="flex flex-wrap items-center gap-2">
-      <.button variant="outline" size="sm" phx-click="work-screen" phx-value-id={@run.id}>
+    <div
+      :if={(@terminal? or @app?) and @work.allowed?}
+      class="flex flex-wrap items-center gap-2"
+    >
+      <.button
+        :if={@terminal?}
+        variant="outline"
+        size="sm"
+        phx-click="work-screen"
+        phx-value-id={@run.id}
+      >
         <.lucide name="lucide-terminal" class="mr-2" />
         {if @screen, do: "Read the terminal again", else: "Show the terminal"}
       </.button>
       <.button :if={@screen} variant="ghost" size="sm" phx-click="work-hide" phx-value-id={@run.id}>
         Hide
       </.button>
-      <.button variant="outline" size="sm" phx-click="work-show" phx-value-id={@run.id}>
+      <.button
+        :if={@app?}
+        id="open-in-rex"
+        variant="outline"
+        size="sm"
+        phx-click="work-show"
+        phx-value-id={@run.id}
+      >
         <.lucide name="lucide-app-window" class="mr-2" /> Open in the Rex app
       </.button>
       <%!-- The session of a step takes no keys. --%>

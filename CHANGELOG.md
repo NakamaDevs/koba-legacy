@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- "Open in the Rex app" shows the tab of the step that works now, and not only the session. It is also there between two
+  steps and after the end of a run, for the newest tab. The state "works now" does the same, and each step with an open
+  tab has a small button for it. The message names the tab, and says when it is closed.
+
 ## [0.27.0] - 2026-12-28
 
 ### Added

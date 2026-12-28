@@ -65,6 +65,7 @@ defmodule KobaWeb.StoryComponents do
   def story_run(assigns) do
     %{run: run, story: story} = assigns
     questions = if run.state in ~w(starting working), do: [], else: story.questions
+    tab? = run.place == "rex" and run.session != nil and story.tab != nil
 
     assigns =
       assign(assigns,
@@ -72,7 +73,9 @@ defmodule KobaWeb.StoryComponents do
         until: run.state in ~w(starting working) && story.questions != [] && story.needed_step,
         shown: Enum.reject(story.steps, &(&1.state in ~w(before later))),
         before: Enum.filter(story.steps, &(&1.state == "before")),
-        later: Enum.filter(story.steps, &(&1.state == "later"))
+        later: Enum.filter(story.steps, &(&1.state == "later")),
+        # The question of a terminal has this button in its callout.
+        app?: tab? and not (run.state == "asks" and story.questions == [])
       )
 
     ~H"""
@@ -143,7 +146,15 @@ defmodule KobaWeb.StoryComponents do
       <section :if={@shown != []} aria-labelledby="run-steps-title" class="space-y-3">
         <h3 id="run-steps-title" class="text-sm font-semibold">What each step did and decided</h3>
         <ol id="run-steps" class="space-y-4">
-          <.step :for={step <- @shown} :key={step.number} step={step} current={@run.step} />
+          <.step
+            :for={step <- @shown}
+            :key={step.number}
+            step={step}
+            current={@run.step}
+            run={@run}
+            works={works(step, @story, @work)}
+            tab={open_tab(step, @work)}
+          />
         </ol>
         <p :if={@later != []} id="later-steps" class="text-sm text-muted-foreground">
           <span class="font-medium">Later:</span> {names(@later)}
@@ -153,7 +164,12 @@ defmodule KobaWeb.StoryComponents do
         </p>
       </section>
 
-      <.terminal :if={@run.state != "asks" and @run.block != nil} run={@run} work={@work} />
+      <.terminal
+        run={@run}
+        work={@work}
+        terminal?={@run.state != "asks" and @run.block != nil}
+        app?={@app?}
+      />
 
       <details
         :if={@work.allowed?}
@@ -265,8 +281,26 @@ defmodule KobaWeb.StoryComponents do
   defp from(%{closed_by: "api"}), do: "From the API"
   defp from(_question), do: "You"
 
+  # The name of the tab of the step that works now. Then its state is a button.
+  defp works(%{number: number}, %{current: %{step: number, id: id, state: state}} = story, work)
+       when state in ~w(starting working) do
+    with {label, %{id: ^id}} when work.allowed? <- story.tab, do: label, else: (_ -> nil)
+  end
+
+  defp works(_step, _story, _work), do: nil
+
+  # The name of the newest tab of a step, when Rex still has it.
+  defp open_tab(%{tab: {label, attempt}}, %{allowed?: true, tabs: %{} = tabs}) do
+    if attempt.window in tabs.open and attempt.block not in tabs.closed, do: label
+  end
+
+  defp open_tab(_step, _work), do: nil
+
   attr :step, :map, required: true
   attr :current, :integer, required: true
+  attr :run, :map, required: true
+  attr :works, :string, required: true
+  attr :tab, :string, required: true
 
   defp step(assigns) do
     step = assigns.step
@@ -298,7 +332,32 @@ defmodule KobaWeb.StoryComponents do
           <span class={["font-medium", @step.state == "not_needed" && "text-muted-foreground"]}>
             {@step.number}. {@step.name}
           </span>
-          <span class={["text-xs font-medium", @color]}>{@name}</span>
+          <.button
+            :if={@works}
+            variant="link"
+            data-works-now
+            class={"h-auto p-0 text-xs underline #{@color}"}
+            aria-label={"#{@name}, open #{@works} in the Rex app"}
+            phx-click="work-show"
+            phx-value-id={@run.id}
+          >
+            {@name}
+          </.button>
+          <span :if={!@works} class={["text-xs font-medium", @color]}>{@name}</span>
+          <.button
+            :if={@tab}
+            id={@id <> "-tab"}
+            variant="ghost"
+            size="icon"
+            class="-my-1 size-7 self-center text-muted-foreground"
+            aria-label={"Open #{@tab} in the Rex app"}
+            title={"Open #{@tab} in the Rex app"}
+            phx-click="work-show"
+            phx-value-id={@run.id}
+            phx-value-step={@step.number}
+          >
+            <.lucide name="lucide-app-window" />
+          </.button>
         </p>
         <p :if={@step.summary} data-summary class="line-clamp-3 wrap-anywhere">
           {KobaWeb.Markdown.plain(@step.summary)}

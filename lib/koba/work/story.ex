@@ -42,6 +42,7 @@ defmodule Koba.Work.Story do
           state: number |> state(current, answers, first, last) |> working(run),
           attempt: current,
           tries: Enum.map(tries, &{Attempts.label(attempts, &1), &1}),
+          tab: tab(attempts, number),
           summary: summary(current),
           decisions: Enum.filter(decisions, &(&1.attempt_id in ids)),
           answers: if(number == 4, do: answers, else: [])
@@ -51,12 +52,18 @@ defmodule Koba.Work.Story do
     %{
       steps: steps,
       current: Attempts.open(attempts),
+      tab: tab(attempts, nil),
       questions: open,
       # The first step that needs an answer. The steps before it go on.
       needed_step:
         open |> Enum.map(& &1.needed_step) |> Enum.reject(&is_nil/1) |> Enum.min(fn -> nil end),
       koba?: Enum.any?(open, &Evidence.koba?/1)
     }
+  end
+
+  # The newest saved tab with its name. Rex can say that it is closed. See K38.
+  defp tab(attempts, step) do
+    if attempt = Attempts.tab(attempts, step), do: {Attempts.label(attempts, attempt), attempt}
   end
 
   # Koba gives this state only at the end, when no question is open.

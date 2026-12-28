@@ -406,7 +406,7 @@ that one. So Koba never got the line "Koba runs ...", and the hidden line of dec
 ## Not included
 
 - Tabs for servers and tests that an agent starts. The item "Run servers and long commands of an agent in named tabs" has this.
-- The list of steps with time, cost, and tab buttons, a button to reverse a decision, and the closing of tabs. The item "Show the steps, decisions, and tabs of a ticket, and close them at the end" has this. Until then, the agent card shows the current step, the message, the proof, and a plain list of decisions.
+- The list of steps with time, cost, and tab buttons, a button to reverse a decision, and the closing of tabs. The item "Show the steps, decisions, and tabs of a ticket, and close them at the end" has this. Until then, the agent card shows the current step, the message, the proof, and a plain list of decisions. [K38](k38-open-the-tab-of-a-step.md) adds the tab buttons.
 - A change of the state or a comment in the tracker (#3). A repository can do this with its own program.
 - A different model for each step, and a limit for the cost.
 - The planner and the project reviews (#31).

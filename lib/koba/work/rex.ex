@@ -131,13 +131,29 @@ defmodule Koba.Work.Rex do
   def find_tab(%{session: nil}, _tab), do: nil
 
   def find_tab(run, tab) do
-    with {:ok, text} <- run(["window", "ls", "-s", run.session, "--json"], run.server),
-         {:ok, %{"windows" => windows}} <- decode(text),
+    with {:ok, windows} <- windows(run),
          %{"window_id" => window, "focused_block_id" => block} <-
            Enum.find(windows, &(&1["label"] == tab)) do
       {window, block}
     else
       _ -> nil
+    end
+  end
+
+  @doc "The IDs of the tabs that the session of the ticket has now, or `:unknown`."
+  def open_tabs(run) do
+    case windows(run) do
+      {:ok, windows} -> {:ok, Enum.map(windows, & &1["window_id"])}
+      :unknown -> :unknown
+    end
+  end
+
+  defp windows(run) do
+    with {:ok, text} <- run(["window", "ls", "-s", run.session, "--json"], run.server),
+         {:ok, %{"windows" => windows}} when is_list(windows) <- decode(text) do
+      {:ok, windows}
+    else
+      _ -> :unknown
     end
   end
 
@@ -220,20 +236,49 @@ defmodule Koba.Work.Rex do
     result
   end
 
-  @doc "Shows the session in the Rex app of this computer."
-  def show(run) do
+  @doc """
+  Shows the session in the Rex app of this computer, and first the pane of a step. `:closed` means
+  that this pane is closed, and that the app shows only the session.
+  """
+  def show(run, block \\ nil) do
     with {:ok, text} <- run(["client", "ls", "--json"], run.server),
          {:ok, %{"clients" => clients}} <- decode(text),
          {:ok, app, here?} <- app(clients, run.server),
+         shown when shown in [:ok, :closed] <- focus(run, block),
          {:ok, _} <-
            run(["-C", app, "do", "session.select", "session_id=#{run.session}"], run.server) do
       if here?, do: front()
-      :ok
+      shown
     else
-      {:error, message} when is_binary(message) -> {:error, message}
+      {:error, message} when is_binary(message) -> {:error, reason(message, block)}
       _ -> {:error, "Rex gave an answer that Koba does not know"}
     end
   end
+
+  defp focus(_run, nil), do: :ok
+
+  defp focus(run, block) do
+    case run(["block", "focus", "-s", run.session, block], run.server) do
+      {:ok, _} ->
+        :ok
+
+      {:error, message} ->
+        if message =~ "not found" and not no_session?(message),
+          do: :closed,
+          else: {:error, message}
+    end
+  end
+
+  # An agent without steps keeps the text of Rex.
+  defp reason(message, nil), do: message
+  # The time limit passed.
+  defp reason("", _block), do: "Rex does not answer"
+
+  defp reason(message, _block) do
+    if no_session?(message), do: "The Rex session of this ticket is closed.", else: message
+  end
+
+  defp no_session?(message), do: message =~ ~r/session target.*not found/
 
   # The action of Rex selects the session, but the app stays behind the browser.
   defp front do
