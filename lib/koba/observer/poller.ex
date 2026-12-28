@@ -4,8 +4,9 @@ defmodule Koba.Observer.Poller do
   A repository that the workspace finds later gets its first read at once.
   """
   use GenServer
+  require Logger
 
-  alias Koba.{Observer, Tasks, Workspace}
+  alias Koba.{Observer, Tasks, Unplaced, Workspace}
 
   def start_link(_options), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
 
@@ -51,6 +52,13 @@ defmodule Koba.Observer.Poller do
          case observe(repositories) do
            0 -> {:ok, "Repositories: #{length(repositories)}"}
            failed -> {:error, "#{failed} of #{length(repositories)} repositories failed"}
+         end
+       end},
+      {"unplaced",
+       fn ->
+         with {:error, reason} <- Unplaced.observe() do
+           Logger.warning("read of the tickets with no repository failed: #{inspect(reason)}")
+           {:error, reason}
          end
        end}
     ])

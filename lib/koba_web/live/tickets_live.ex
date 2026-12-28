@@ -1,7 +1,10 @@
 defmodule KobaWeb.TicketsLive do
   use KobaWeb, :live_view
 
-  alias Koba.{Board, Cleanup, Observer, Pulls, Tasks, Trackers, Workspace}
+  alias Koba.{Board, Cleanup, Observer, Pulls, Tasks, Trackers, Unplaced, Workspace}
+
+  # The tickets of one project in the card of the tickets with no repository.
+  @unplaced 20
 
   # A browser needs seconds for a table with a thousand tickets.
   @limit 150
@@ -80,6 +83,8 @@ defmodule KobaWeb.TicketsLive do
       unknown: if(only == [], do: [], else: Enum.map(unknown, &{&1, linear(report, &1)})),
       many?: length(board.repositories) > 1,
       done: Cleanup.report(only),
+      # They belong to no repository, so a selection never has them.
+      unplaced: if(only == [], do: Unplaced.report(board.tickets)),
       count: length(board.tickets),
       config_error: report.config_error,
       key_missing?: Trackers.key_missing?(report.config)
@@ -277,6 +282,8 @@ defmodule KobaWeb.TicketsLive do
         </.card_content>
       </.card>
 
+      <.unplaced_card :if={@unplaced && @unplaced.count > 0} report={@unplaced} />
+
       <.card id="done">
         <.card_header>
           <.card_title class="text-lg">
@@ -348,6 +355,62 @@ defmodule KobaWeb.TicketsLive do
         </.card_content>
       </.card>
     </Layouts.app>
+    """
+  end
+
+  attr :report, :map, required: true
+
+  defp unplaced_card(assigns) do
+    assigns = assign(assigns, limit: @unplaced)
+
+    ~H"""
+    <.card id="unplaced">
+      <.card_header>
+        <.card_title class="text-lg">Tickets with no repository ({@report.count})</.card_title>
+        <.card_description>
+          These tickets are open in Linear, but Koba cannot say which repository has them. No other
+          list has them. Last read: {read_time(@report.read_at)}
+        </.card_description>
+      </.card_header>
+      <.card_content>
+        <ul class="divide-y">
+          <li
+            :for={group <- @report.groups}
+            data-project={(group.project && group.project["id"]) || "none"}
+            class="space-y-2 py-4 text-sm first:pt-0 last:pb-0"
+          >
+            <p :if={group.project}>
+              <span class="font-medium">{group.project["name"]} ({length(group.tickets)}):</span>
+              this project is not in koba.json. Add this text to <code>linear_projects</code>
+              of its repository:
+            </p>
+            <pre
+              :if={group.text}
+              class="overflow-x-auto rounded-md bg-muted p-3 text-xs select-all"
+              phx-no-format
+            >{group.text}</pre>
+            <p :if={!group.project}>
+              <span class="font-medium">No project ({length(group.tickets)}):</span>
+              these tickets have no project in Linear. Give each one a project, or name a branch with
+              its number.
+            </p>
+            <details>
+              <summary class="cursor-pointer">{plural(length(group.tickets), "ticket")}</summary>
+              <ul class="mt-2 space-y-1">
+                <li :for={ticket <- Enum.take(group.tickets, @limit)}>
+                  <a href={ticket.url} class="underline-offset-4 hover:underline">
+                    {ticket.number} {ticket.title}
+                  </a>
+                </li>
+                <li :if={length(group.tickets) > @limit} class="text-muted-foreground">
+                  and {length(group.tickets) - @limit} more
+                </li>
+              </ul>
+            </details>
+          </li>
+        </ul>
+      </.card_content>
+    </.card>
     """
   end
 

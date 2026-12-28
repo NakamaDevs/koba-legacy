@@ -22,6 +22,15 @@ defmodule Koba.Linear.Client do
   }
   """
 
+  @elsewhere_query """
+  query($filter: IssueFilter!, $after: String) {
+    issues(first: 100, after: $after, filter: $filter) {
+      pageInfo { hasNextPage endCursor }
+      nodes { identifier previousIdentifiers title url project { id name } }
+    }
+  }
+  """
+
   @closed_fields "identifier title url completedAt canceledAt state { type }"
 
   @numbers_query """
@@ -105,6 +114,26 @@ defmodule Koba.Linear.Client do
       Map.merge(@open, %{team: %{key: %{eq: team}}, number: %{in: numbers}})
     end)
     |> read_open(linear, options)
+  end
+
+  @doc "The open issues that have none of these projects, as maps with text keys."
+  def elsewhere(projects, linear, options) do
+    other = %{or: [%{project: %{null: true}}, %{project: %{id: %{nin: projects}}}]}
+    active = if linear["tickets"] == "active", do: [@active], else: []
+    filter = Map.put(@open, :and, [other | active])
+
+    with {:ok, nodes} <- pages(@elsewhere_query, %{filter: filter}, "issues", options) do
+      {:ok,
+       for node <- nodes do
+         %{
+           "number" => node["identifier"],
+           "aliases" => node["previousIdentifiers"],
+           "title" => node["title"],
+           "url" => node["url"],
+           "project" => node["project"] && Map.take(node["project"], ~w(id name))
+         }
+       end}
+    end
   end
 
   defp read_open(filters, linear, options) do

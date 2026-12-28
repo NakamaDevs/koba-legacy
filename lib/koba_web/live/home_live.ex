@@ -2,7 +2,7 @@ defmodule KobaWeb.HomeLive do
   @moduledoc "What is pressing in all repositories."
   use KobaWeb, :live_view
 
-  alias Koba.{Board, Observer, Pulls, Workspace}
+  alias Koba.{Board, Observer, Pulls, Unplaced, Workspace}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -19,8 +19,15 @@ defmodule KobaWeb.HomeLive do
   def handle_info(event, socket) when event in [:observed, :workspace_observed, :pulls_observed],
     do: {:noreply, load(socket)}
 
-  defp load(socket),
-    do: assign(socket, report: Board.report(), config_error: Workspace.report().config_error)
+  defp load(socket) do
+    board = Board.report()
+
+    assign(socket,
+      report: board,
+      unplaced: Unplaced.report(board.tickets).count,
+      config_error: Workspace.report().config_error
+    )
+  end
 
   @impl true
   def render(assigns) do
@@ -114,6 +121,13 @@ defmodule KobaWeb.HomeLive do
         {plural(length(@quiet), "more repository has", "more repositories have")} tickets that nobody started.
         <.link navigate={~p"/repositories"} class="underline underline-offset-4">
           See all repositories
+        </.link>
+      </p>
+
+      <p :if={@unplaced > 0} id="unplaced-count" class="text-sm text-muted-foreground">
+        {plural(@unplaced, "open ticket has", "open tickets have")} no repository, and no list shows this.
+        <.link navigate="/tickets#unplaced" class="underline underline-offset-4">
+          See why
         </.link>
       </p>
 

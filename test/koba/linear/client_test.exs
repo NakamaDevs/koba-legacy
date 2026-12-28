@@ -117,6 +117,53 @@ defmodule Koba.Linear.ClientTest do
     assert state == %{"state" => %{"type" => %{"eq" => "started"}}}
   end
 
+  test "K39-AC5 reads the open issues that have no project of the file" do
+    node = fn number, project ->
+      number |> issue_node() |> Map.put(:project, project)
+    end
+
+    stub(fn
+      %{"after" => nil} -> page([node.(1, nil)], "next")
+      %{"after" => "next"} -> page([node.(2, %{id: "p9", name: "Shop"})])
+    end)
+
+    assert Client.elsewhere(["p1"], %{}, @options) ==
+             {:ok,
+              [
+                %{
+                  "number" => "APP-1",
+                  "aliases" => [],
+                  "title" => "Synthetic 1",
+                  "url" => "https://example.test/APP-1",
+                  "project" => nil
+                },
+                %{
+                  "number" => "APP-2",
+                  "aliases" => [],
+                  "title" => "Synthetic 2",
+                  "url" => "https://example.test/APP-2",
+                  "project" => %{"id" => "p9", "name" => "Shop"}
+                }
+              ]}
+
+    assert_received {:request, %{"query" => query, "variables" => %{"filter" => filter}}, _}
+    refute query =~ "mutation"
+    assert filter["state"] == %{"type" => %{"nin" => ~w(completed canceled duplicate)}}
+
+    other = %{
+      "or" => [%{"project" => %{"null" => true}}, %{"project" => %{"id" => %{"nin" => ["p1"]}}}]
+    }
+
+    assert filter["and"] == [other]
+  end
+
+  test "K39-AC5 reads only the active ones when the file says so" do
+    stub(fn _ -> page([]) end)
+    assert {:ok, []} = Client.elsewhere([], %{"tickets" => "active"}, @options)
+    assert_received {:request, %{"variables" => %{"filter" => %{"and" => [_, active]}}}, _}
+    assert %{"or" => [%{"cycle" => _}, %{"state" => _}]} = active
+  end
+
   test "K8-AC2 reads issues by number, a hundred at a time" do
     stub(fn %{"filter" => %{"number" => %{"in" => [first | _]}}} ->
       page([issue_node(first, %{project: nil})])
