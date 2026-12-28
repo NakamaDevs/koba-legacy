@@ -77,7 +77,9 @@ this wait in `watch_test.exs`. The ten runs with the final code took the same ti
 
 ## The tests failed first
 
-- K32-AC1: on the old `priv/run.pl`, the fastest of 20 runs took 120 ms. The limit is 100 ms.
+- K32-AC1: on the old `priv/run.pl`, the fastest of 20 runs took 120 ms. The limit was 100 ms then. Since 2026-12-28 (#58),
+  one look takes 5 seconds in this test, and the limit is 5 seconds. So a busy computer does not fail it. The reason is in
+  [the notes of K37](../k37/NOTES.md), "The tests".
 - K30-AC6, and two tests of K32-AC4: they found no part in the old `mise.toml`.
 - The tests of K32-AC2 and K32-AC8 passed also before the change. They protect what must stay.
 

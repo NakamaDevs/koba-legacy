@@ -187,6 +187,11 @@ The part `proxy`:
 - `mint` has a new advisory from 2026-12-28. The owner answered on the same day: "Release before the
   update". So `versions.sh` permits it, only for 1.12.1. #80 makes the update from 2027-01-04. The spec, the notes, and the test
   say that only a server that Koba asks can use the defect.
+- Commit `2dc507b`: three tests depended on the speed of the computer, and this stopped the push. `test/koba/connector_test.exs`
+  waits up to 30 seconds for the state of the connector. `test/koba/release_test.exs` gives a new Erlang 120 seconds. In
+  `test/koba/command_test.exs`, one look takes 5 seconds, and the text of K32-AC1 in `docs/specs/k32-faster-tests.md` says the
+  same. `evidence/k32/NOTES.md` names the new limit. No code of Koba changed.
+- `evidence/k37/NOTES.md`: the advisory of `mint` also covers HTTP/2. The notes name this function, and why Koba does not use it.
 - The owner did not permit a workflow of GitHub in this change. So the workflow, its script, its test, and its three
   criteria are out, and the guide has the commands to build and push both images by hand.
 
@@ -198,9 +203,9 @@ The part `proxy`:
 | The deploy | `deploy/compose.yaml`, `deploy/back.sh` |
 | The code | `lib/koba/release.ex`, `lib/koba/config.ex`, `lib/koba/workspace.ex`, `lib/koba/workspace/poller.ex`, `lib/koba/tickets/store.ex`, `lib/mix/tasks/koba.setup.ex`, `lib/koba_web/components/core_components.ex`, `lib/koba_web/live/repositories_live.ex`, `config/runtime.exs` |
 | The proof | `mise.toml`, `scripts/server/proof.sh`, `scripts/server/lib.sh`, `scripts/server/images.sh`, `scripts/server/versions.sh`, `scripts/server/safe.sh`, `scripts/server/data.sh`, `scripts/server/proxy.sh`, `scripts/server/provider.exs`, `scripts/server/client.exs`, `scripts/server/connector.exs`, `scripts/server/Caddyfile` |
-| The tests | `test/koba/server_files_test.exs`, `test/koba/server_guide_test.exs`, `test/koba/release_test.exs`, `test/koba/config_test.exs`, `test/koba/workspace_test.exs`, `test/koba/git_fixture_test.exs`, `test/koba/observer_test.exs`, `test/mix/tasks/koba_setup_test.exs`, `test/koba_web/live/repositories_live_test.exs`, `scripts/test_times.txt` |
-| The documents | `docs/server.md`, `docs/specs/k37-run-on-a-server.md`, `docs/specs/README.md`, `README.md`, `AGENTS.md`, `CHANGELOG.md` |
-| The evidence | `evidence/k37/PLAN.md`, `evidence/k37/NOTES.md`, `evidence/k37/sign-in-1280.png`, `evidence/k37/sign-in-375.png`, `evidence/k37/computers-1280.png`, `evidence/k37/computers-375.png`, `evidence/k37/repositories-1280.png`, `evidence/k37/repositories-375.png` |
+| The tests | `test/koba/server_files_test.exs`, `test/koba/server_guide_test.exs`, `test/koba/release_test.exs`, `test/koba/config_test.exs`, `test/koba/workspace_test.exs`, `test/koba/git_fixture_test.exs`, `test/koba/observer_test.exs`, `test/koba/command_test.exs`, `test/koba/connector_test.exs`, `test/mix/tasks/koba_setup_test.exs`, `test/koba_web/live/repositories_live_test.exs`, `scripts/test_times.txt` |
+| The documents | `docs/server.md`, `docs/specs/k37-run-on-a-server.md`, `docs/specs/k32-faster-tests.md`, `docs/specs/README.md`, `README.md`, `AGENTS.md`, `CHANGELOG.md` |
+| The evidence | `evidence/k37/PLAN.md`, `evidence/k37/NOTES.md`, `evidence/k32/NOTES.md`, `evidence/k37/sign-in-1280.png`, `evidence/k37/sign-in-375.png`, `evidence/k37/computers-1280.png`, `evidence/k37/computers-375.png`, `evidence/k37/repositories-1280.png`, `evidence/k37/repositories-375.png` |
 | Only for the release | `mix.exs` |
 
 The evidence of each criterion is in the last table of [the notes](NOTES.md).

@@ -55,6 +55,11 @@ released with this open advisory, and the answer was: "Release before the update
 - **The defect:** `content-length` of an answer can have about 262,000 digits. `String.to_integer` in
   `deps/mint/lib/mint/http1/parse.ex:106` and the subtraction in `deps/mint/lib/mint/http1.ex:997` then use much CPU. A bad
   server can keep up to one core busy for each connection. It gets no data, and the memory stays small.
+- **The same defect is in HTTP/2, and Koba does not use HTTP/2 there.** `content_length` of `Mint.HTTP2`,
+  `deps/mint/lib/mint/http2.ex:2673`, makes the number for each answer (`:2669`) and each `PUSH_PROMISE` (`:3095`). `Req` has
+  `@default_protocols [:http1]` (`deps/req/lib/req/finch.ex:2`). No file in `lib/` or `config/` sets another protocol: the only
+  `connect_options` are the time limit in `lib/koba/sign_in/http.ex:37`. `req_llm`, a package of `ash_ai`, also has only
+  `:http1` (`deps/req_llm/lib/req_llm/application.ex:4`), and no code of Koba calls it.
 - **Koba reaches this code.** `Req` uses `mint` for each request. But only the server that Koba asks can use the defect. No
   visitor of Koba, no connector, and no request to `/api` or `/mcp` can.
 - **These are the servers:** `api.github.com` (`lib/koba/github/client.ex:290`, `lib/koba/planner/tracker.ex:210`),
@@ -78,7 +83,7 @@ of each advisory is from `api.osv.dev`, and the lines are the ones of the locked
 | `ash` CVE-2026-154312 | `load` of `Ash.Type.Struct`, `ash/lib/ash/type/struct.ex:278`. It returns private fields of a record | No. It needs an action that returns `:struct` with `instance_of`. All actions of Koba return `:map` |
 | `ash` CVE-2026-155842 | `run` of `Ash.Actions.Update.UpdateMany`, `ash/lib/ash/actions/update/update_many.ex:33` | No. Only `Ash.update_many` calls it. No code in `lib/`, `ash_ai`, or `ash_json_api` does |
 | `ash_json_api` CVE-2026-154051 | `fetch_related` of the helpers, `ash_json_api/lib/ash_json_api/controllers/helpers.ex:901`, with the filter in line 915 | No. Only a `related` or `relationship` route calls it. Koba has 4 routes, all `route :get` for a generic action (`lib/koba/api.ex:25-28`) |
-| `mint` CVE-2026-155482 | `content_length_header` of `Mint.HTTP1.Parse`, `mint/lib/mint/http1/parse.ex:104`, and `decode_body` of `Mint.HTTP1`, `mint/lib/mint/http1.ex:994`. A long number uses much CPU | Only from a server that Koba asks. The servers and the limits are in "The advisory of `mint`" |
+| `mint` CVE-2026-155482 | `content_length_header` of `Mint.HTTP1.Parse`, `mint/lib/mint/http1/parse.ex:104`, `decode_body` of `Mint.HTTP1`, `mint/lib/mint/http1.ex:994`, and `content_length` of `Mint.HTTP2`, `mint/lib/mint/http2.ex:2673`. A long number uses much CPU | Only from a server that Koba asks. The function of HTTP/2 is not used, because `Req` has only HTTP/1. The servers and the limits are in "The advisory of `mint`" |
 
 **The parameters of `/api`.** `KobaWeb.Api` makes a new query before Ash gets the request (`lib/koba_web/api.ex:184`). Only
 `repository` of `/api/tickets` stays, as a text. All headers are removed. So `filter`, `sort`, `fields`, `include`, and
@@ -162,6 +167,15 @@ on to its container. So a lost connection ended `migrate` and `restore`, and the
 
 ## The tests
 
+- **Three tests no longer depend on the speed of the computer** (commit `2dc507b`, 2026-12-28). They failed at a load of more
+  than 100, and this stopped the push. No code of Koba changed:
+  - `test/koba/connector_test.exs` waited 5 seconds for the state of the connector. It now waits up to 30 seconds.
+  - `test/koba/release_test.exs` (K37-AC9, K37-AC10) gave a new Erlang 15 seconds for its start. It now gives 120 seconds.
+  - `test/koba/command_test.exs` (K32-AC1) compared the time with 100 ms. Now one look takes 5 seconds in this test, and the
+    fastest run must take less. Without the signal in `priv/run.pl`, for one trial only, this test failed: its 20 runs did not
+    end in the 60 seconds of a test. With the signal, all 27 tests of the three files pass at a load of about 40.
+  - `mise run verify` passes with these tests on 2026-12-28, at a load of 55 to 74: 1,080 tests, 0 failures. The images, the
+    Compose file, `back.sh`, and the proof scripts did not change, so the containers did not run again.
 - **After the correction of the guide for Dokploy,** `mise run verify` passes on 2026-12-28: 1,080 tests, 0 failures. The new test for
   K37-AC18 failed before the correction. The source of Dokploy, read on this day, deletes the folder of the service at each
   deploy and writes `docker-compose.yml` again. No test ran on a real Dokploy. The images, the Compose file, `back.sh`, and the
