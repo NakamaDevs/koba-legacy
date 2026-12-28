@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-28
+
 ### Fixed
 
 - The gate does not ask the owner about lost data any more when a new migration only makes new tables and has a
