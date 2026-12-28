@@ -96,7 +96,8 @@ nothing. The settings page, the move of the history, and the schedule are part 2
 20. **`sh deploy/back.sh <image> <backup>` goes back.** Without arguments, it shows the backups. It checks both
     arguments, stops `app`, makes a backup of the present state, restores, runs the migrations of the image, starts it, and
     waits until it is healthy. The migrations are for a backup that is older than the image. Until the restore is
-    complete, a failure starts the old `app` again.
+    complete, a failure starts the old `app` again. A lost connection before the restore does the same. After this
+    point, it does not stop the way back.
 21. **A restore goes into a new database first.** Only a complete one takes the place of the present one. A damaged
     backup changes nothing.
 22. **The way back uses no `down` migration,** because some migrations of Koba cannot give deleted data back.
@@ -135,6 +136,9 @@ The owner added this on 2026-12-28, in "Two parts" of the issue.
 - `/health` says that the pages answer. It does not check the database.
 - An administrator of Docker on the server can read the settings.
 - A new `KOBA_DB_PASSWORD` does not change the password of a database that exists. The guide has the command.
+- Compose changes a value of `.env` with a `$` or a `#` that is not between two `'`. The guide has this rule.
+- Compose also gives `app` the name `app` on the network of the proxy. Another project there that looks for its own `app`
+  can reach Koba. It gets no data without a session. The owner selected this name, so the guide says what to do.
 - Koba cannot see which rights `GITHUB_TOKEN` has. The guide makes one that can only read.
 - A provider or a proxy with a private certificate authority is not supported.
 - A new main version of PostgreSQL needs a new spec.

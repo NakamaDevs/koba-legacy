@@ -58,6 +58,10 @@ umask 077
 touch .env
 ```
 
+**Write each value between two `'`,** for example `KOBA_OPENID_CLIENT_SECRET='ab$cd#e'`. Without them, Compose changes a
+value that has a `$` or a `#`, and shows no error: `ab$cd#e` becomes `ab#e`. Then the sign-in fails. A value itself must
+have no `'`.
+
 ## 2. The settings
 
 Each setting is necessary, except `LINEAR_API_KEY`. If one is missing or empty, Compose names it and changes nothing.
@@ -86,8 +90,8 @@ them before you use it.
 return is `https://koba.example.com/sign-in/callback`. The client must accept its secret with `client_secret_basic`.
 With only `client_secret_post`, each sign-in fails.
 
-**The projects.** Use the text of the `koba.json` on your computer, or start with this one. In `.env`, write it between
-two `'`. The text itself must have no `'`.
+**The projects.** Use the text of the `koba.json` on your computer, or start with this one. As each value of
+`.env`, it is between two `'`.
 
 ```sh
 KOBA_CONFIG_JSON='{
@@ -107,6 +111,10 @@ Koba has the name `koba` and the port 4000 on the network of the proxy. It opens
 - send `https://koba.example.com` to `http://koba:4000`, with the same `Host`;
 - set `X-Forwarded-Proto` to `https`;
 - pass WebSocket connections.
+
+Use the name `koba` there, and not `app`. Compose also gives Koba the name `app` on this network, because its service has
+this name. If another project on the same network looks for its own `app`, its requests can go to Koba. Koba shows them no
+data, but that project can fail. Then give its service another name.
 
 With Caddy, this is all of it:
 
@@ -194,6 +202,10 @@ sh back.sh registry.example.com/koba@sha256:... koba-20270102T030405Z-0123456789
 - A backup that is damaged or not complete changes nothing. Then the Koba of before starts again.
 - What Koba stored after the backup is not there any more. Maybe you must sign in or add a computer again.
 - **Change `KOBA_IMAGE` in `.env` to the old image after it.** The next deploy uses the settings.
+
+If the connection to the server ends before the restore starts, the Koba of before starts again. After this point,
+`back.sh` goes on alone: it restores, and starts the image. Sign in to the server again, and look with
+`docker compose ps`. If no `app` runs, use the same command of `back.sh` again.
 
 To restore only the data, use the present image and a backup.
 

@@ -42,25 +42,45 @@ compose run --rm -T --no-deps restore check "$backup"
 old=$(compose ps --quiet --status running app)
 again() {
   status=$?
+  # A lost connection can send more than one signal, and then no text can be written. So the start comes first.
+  trap '' HUP INT TERM PIPE
   if [ -n "$old" ]; then
-    echo "The way back failed. The old app starts again with its data." >&2
-    docker start "$old" > /dev/null
+    if docker start "$old" > /dev/null; then
+      echo "The way back failed. The old app runs again with its data." >&2 || true
+    else
+      echo "The way back failed, and the old app did not start. Use: docker start $old" >&2 || true
+    fi
   fi
   exit "$status"
 }
 trap again EXIT
+# `dash` does not run the trap of EXIT after a signal without a trap of its own.
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
 compose stop app
 compose up --detach --no-deps --wait db
 compose run --rm -T --no-deps -e KOBA_KEEP="$backup" backup
-compose run --rm -T --no-deps restore "$backup"
-trap - EXIT
+
+# From here, only the result of a command decides, and not a signal. Compose gives an error when it cannot
+# write to a terminal that is gone, also when its container was good. So it never writes to it directly.
+steady() {
+  status=0
+  text=$(compose "$@" 2>&1) || status=$?
+  echo "$text" || true
+  return "$status"
+}
+trap '' HUP INT TERM PIPE
+steady run --rm -T --no-deps restore "$backup"
+
+# The data is the one of the backup now, so the old app must not start again, and a lost connection must not
+# stop the start of the new one.
+trap - EXIT INT TERM
 
 # A backup from before this image needs the migrations of this image.
-compose run --rm -T --no-deps migrate
-compose up --detach --no-deps --wait app
+steady run --rm -T --no-deps migrate
+steady up --detach --no-deps --wait app
 
 echo "Koba is back on $image."
 echo "Set KOBA_IMAGE to this image in your settings now. The next deploy uses the settings."

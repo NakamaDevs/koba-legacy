@@ -176,6 +176,24 @@ defmodule Koba.ServerFilesTest do
     assert {"", 0} = config(@settings, ["--quiet"])
   end
 
+  test "K37-AC18 a value of .env between two apostrophes does not change", %{tmp_dir: root} do
+    secret = ~S(ab$cd#e "f" \n $$ ${PHX_HOST} #g)
+    file = Path.join(root, "env")
+    settings = Map.put(@settings, "KOBA_OPENID_CLIENT_SECRET", secret)
+    File.write!(file, for({name, value} <- settings, do: "#{name}='#{value}'\n"))
+
+    {json, 0} =
+      System.cmd(
+        "docker",
+        ~w(compose --env-file #{file} -f deploy/compose.yaml config --format json),
+        env: Map.new(@settings, fn {name, _} -> {name, nil} end)
+      )
+
+    environment = Jason.decode!(json)["services"]["app"]["environment"]
+    # `config` writes each `$` two times, so that Compose can read its output again.
+    assert String.replace(environment["KOBA_OPENID_CLIENT_SECRET"], "$$", "$") == secret
+  end
+
   # A false `docker` that writes its calls to a file. It fails when a call has the text of FAIL.
   defp back(root, arguments, options \\ []) do
     calls = Path.join(root, "calls")
@@ -185,17 +203,23 @@ defmodule Koba.ServerFilesTest do
     #!/bin/sh
     echo "$KOBA_IMAGE $*" >> "#{calls}"
     case "$*" in *" ps "*) echo old-app ;; esac
+    if [ -n "$HANG_UP" ]; then case "$*" in *"$HANG_UP"*) kill -HUP $PPID ;; esac; fi
     if [ -n "$FAIL" ]; then case "$*" in *"$FAIL"*) exit 1 ;; esac; fi
     """)
 
     File.chmod!(docker, 0o755)
 
+    # With `closed`, nobody can read the output, as after a lost connection.
+    script = if options[:closed], do: ~s(exec "$@" >&- 2>&-), else: ~s(exec "$@")
+    shell = options[:shell] || "sh"
+
     {text, status} =
-      System.cmd("sh", ["deploy/back.sh" | arguments],
+      System.cmd("sh", ["-c", script, "sh", shell, "deploy/back.sh" | arguments],
         env: %{
           "PATH" => root <> ":" <> System.get_env("PATH"),
           "KOBA_IMAGE" => "present",
-          "FAIL" => options[:fail] || ""
+          "FAIL" => options[:fail] || "",
+          "HANG_UP" => options[:hang_up] || ""
         },
         stderr_to_stdout: true
       )
@@ -262,7 +286,7 @@ defmodule Koba.ServerFilesTest do
       File.rm(Path.join(root, "calls"))
       {text, status, calls} = back(root, [@digest, @backup], fail: fail)
       assert status != 0
-      assert text =~ "The old app starts again"
+      assert text =~ "The old app runs again"
       assert List.last(calls) == "#{@digest} start old-app"
       refute Enum.any?(calls, &(&1 =~ "--wait app"))
     end
@@ -273,6 +297,35 @@ defmodule Koba.ServerFilesTest do
       {_text, status, calls} = back(root, [@digest, @backup], fail: fail)
       assert status != 0
       refute Enum.any?(calls, &(&1 =~ ~r/ (stop|start|up) /))
+    end
+  end
+
+  # `sh` is `dash` on Debian and Ubuntu, and `bash` on macOS. They do not treat a signal in the same way.
+  test "K37-AC13 a lost connection does not leave Koba stopped", %{tmp_dir: root} do
+    shells = Enum.filter(~w(sh dash bash), &System.find_executable/1)
+
+    for shell <- shells, closed <- [false, true] do
+      options = [shell: shell, closed: closed]
+
+      for hang_up <- ["stop app", "KOBA_KEEP="] do
+        File.rm(Path.join(root, "calls"))
+        {_, status, calls} = back(root, [@digest, @backup], [hang_up: hang_up] ++ options)
+        assert {status, List.last(calls)} == {129, "#{@digest} start old-app"}, inspect(options)
+      end
+
+      for more <- [[], [hang_up: "restore koba-"]], fail <- ["KOBA_KEEP=", "restore koba-"] do
+        File.rm(Path.join(root, "calls"))
+        {_, status, calls} = back(root, [@digest, @backup], [fail: fail] ++ more ++ options)
+        assert {status, List.last(calls)} == {1, "#{@digest} start old-app"}, inspect(options)
+      end
+
+      # When the restore is good, the old app must not get its data. So the new app starts.
+      for hang_up <- ["restore koba-", "--no-deps migrate"] do
+        File.rm(Path.join(root, "calls"))
+        {_, _, calls} = back(root, [@digest, @backup], [hang_up: hang_up] ++ options)
+        assert List.last(calls) == "#{@digest} up --detach --no-deps --wait app"
+        refute Enum.any?(calls, &(&1 =~ "start old-app"))
+      end
     end
   end
 

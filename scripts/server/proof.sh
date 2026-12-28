@@ -25,7 +25,9 @@ things() {
   docker image ls --format 'image {{.Repository}}:{{.Tag}}'
 }
 
-own() { things | grep -E "^$1 $RUN[-:]" | cut -d' ' -f2; }
+# While Compose replaces a container, the new one has a number before its name: 0123456789ab_koba-k37-...
+OWN="([0-9a-f]+_)?${RUN}[-:]"
+own() { things | grep -E "^$1 $OWN" | cut -d' ' -f2; }
 
 clean() {
   status=$?
@@ -39,9 +41,9 @@ clean() {
   for name in $(own image); do docker image rm "$name" > /dev/null; done
 
   things | sort > "$WORK_ALL/after"
-  if grep -q " $RUN[-:]" "$WORK_ALL/after"; then
+  if grep -Eq " $OWN" "$WORK_ALL/after"; then
     echo "FAIL  K37-AC19 something of the proof is still there:"
-    grep " $RUN[-:]" "$WORK_ALL/after"
+    grep -E " $OWN" "$WORK_ALL/after"
     status=1
   else
     echo "ok    K37-AC19 nothing of the proof stays"

@@ -42,7 +42,7 @@ check "K37-AC11 the deploy of version 2 is good" deploy
 sleep 1
 kill "$events"
 check "K37-AC11 the old app stopped before the backup started" \
-  awk -v old="$old_app" '$1 == "die" && $2 == old { stopped = 1 } $1 == "start" && $3 == "backup" { exit !stopped } END { if (!NR) exit 1 }' "$WORK/events"
+  awk -v old="$old_app" '$1 == "die" && $2 == old { stopped = 1 } $1 == "start" && $3 == "backup" { seen = 1; exit !stopped } END { if (!seen) exit 1 }' "$WORK/events"
 check "K37-AC11 version 2 has its new table" has_table invented_things
 first=$(newest)
 check "K37-AC11 the backup is from before the migration" \
@@ -64,7 +64,8 @@ check "K37-AC10 version 2 works again" deploy
 # K37-AC12, by hand
 compose stop app >> "$LOG" 2>&1
 sql "INSERT INTO invented_things (name) VALUES ('only in version 2')" >> "$LOG" 2>&1
-sql "DELETE FROM schema_migrations WHERE version = (SELECT min(version) FROM schema_migrations)" >> "$LOG" 2>&1
+gone=$(sql "SELECT min(version) FROM schema_migrations")
+sql "DELETE FROM schema_migrations WHERE version = $gone" >> "$LOG" 2>&1
 two_rows=$(rows)
 restore() { compose run --rm -T --no-deps restore "$@"; }
 
@@ -89,15 +90,29 @@ check "K37-AC12 each table has the rows of the backup, and the later table is go
 databases=$(sql "SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE NOT datistemplate")
 check "K37-AC12 no other database stays" same "koba postgres" "$databases"
 
-# K37-AC13
+# K37-AC13. Without the deleted row, `migrate` fails and app does not start. Then the next checks prove nothing.
+sql "INSERT INTO schema_migrations (version, inserted_at) VALUES ($gone, now())" >> "$LOG" 2>&1
 compose start app >> "$LOG" 2>&1
-until_true 60 is_health app healthy
+check "K37-AC13 version 2 runs before the way back" until_true 60 is_health app healthy
 now=$(ended app StartedAt)
 check "K37-AC13 an image without a digest is refused" refuses "Nothing changed" back koba:latest "$first"
 check "K37-AC13 a missing argument is refused" refuses "Nothing changed" back "$one"
 check "K37-AC13 an unknown backup is refused" refuses "Nothing changed" back "$one" koba-20200103T000000Z-000000000001.dump
-check "K37-AC13 app did not stop" same "$now" "$(ended app StartedAt)"
+check "K37-AC13 app did not stop" same "$now healthy" "$(ended app StartedAt) $(health app)"
 sql "INSERT INTO invented_things (name) VALUES ('the last one')" >> "$LOG" 2>&1
+# A lost connection: nobody can read the output, and HUP comes while Compose stops app. `dash` is the `sh` of
+# many servers.
+lost() {
+  shell=$(command -v dash || command -v sh)
+  "$shell" "$WORK/deploy/back.sh" "$one" "$first" > /dev/null 2>&- &
+  lost=$!
+  until_true 60 not running app
+  kill -HUP "$lost"
+  ! wait "$lost"
+}
+check "K37-AC13 a lost connection stops the way back" lost
+check "K37-AC13 version 2 runs again after it" until_true 60 is_health app healthy
+check "K37-AC13 it is still version 2" same "$two" "$(version)"
 check "K37-AC13 the way back is good" back "$one" "$first"
 check "K37-AC13 version 1 runs" same "$one" "$(version)"
 check "K37-AC13 version 1 is healthy" is_health app healthy

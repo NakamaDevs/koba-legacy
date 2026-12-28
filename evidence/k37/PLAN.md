@@ -173,6 +173,17 @@ The part `proxy`:
 - Test: `test/koba/image_workflow_test.exs` for AC20 to AC22. Also `actionlint`, and one real build and start here.
 - The first real run is after the release. The notes say that it is not proven yet.
 
+### 10. The corrections of the review (added on 2026-12-28)
+
+- `deploy/back.sh`: a lost connection before the restore starts the old `app` again, also with `dash`. From the restore on,
+  only the result of each command decides. Tests: `server_files_test.exs` and the part `data`, for AC13.
+- `docs/server.md` and the limits of the spec: a value of `.env` between two `'`, and the second name `app`.
+- `scripts/server/data.sh`: the check of the order of AC11 needs a start of `backup` in the events.
+- `scripts/server/data.sh`: `app` must be healthy before the checks of AC13. Before, the part for AC12 left a deleted row,
+  so `app` did not run, and "app did not stop" proved nothing.
+- `scripts/server/proof.sh`: the end also removes a container that Compose was replacing. Its name starts with a number.
+- `test/support/agent_fixture.ex`: the wait for a run gets a longer limit, because a busy computer needs it.
+
 ## All files of the ticket
 
 | Part | Files |
@@ -182,7 +193,7 @@ The part `proxy`:
 | The workflow | `.github/workflows/image.yml`, `scripts/server/image.sh` |
 | The code | `lib/koba/release.ex`, `lib/koba/config.ex`, `lib/koba/workspace.ex`, `lib/koba/workspace/poller.ex`, `lib/mix/tasks/koba.setup.ex`, `lib/koba_web/components/core_components.ex`, `lib/koba_web/live/repositories_live.ex`, `config/runtime.exs` |
 | The proof | `mise.toml`, `scripts/server/proof.sh`, `scripts/server/lib.sh`, `scripts/server/images.sh`, `scripts/server/versions.sh`, `scripts/server/safe.sh`, `scripts/server/data.sh`, `scripts/server/proxy.sh`, `scripts/server/provider.exs`, `scripts/server/client.exs`, `scripts/server/connector.exs`, `scripts/server/Caddyfile` |
-| The tests | `test/koba/server_files_test.exs`, `test/koba/server_guide_test.exs`, `test/koba/image_workflow_test.exs`, `test/koba/release_test.exs`, `test/koba/config_test.exs`, `test/koba/workspace_test.exs`, `test/koba/git_fixture_test.exs`, `test/mix/tasks/koba_setup_test.exs`, `test/koba_web/live/repositories_live_test.exs`, `scripts/test_times.txt` |
+| The tests | `test/koba/server_files_test.exs`, `test/koba/server_guide_test.exs`, `test/koba/image_workflow_test.exs`, `test/koba/release_test.exs`, `test/koba/config_test.exs`, `test/koba/workspace_test.exs`, `test/koba/git_fixture_test.exs`, `test/mix/tasks/koba_setup_test.exs`, `test/koba_web/live/repositories_live_test.exs`, `test/support/agent_fixture.ex`, `scripts/test_times.txt` |
 | The documents | `docs/server.md`, `docs/specs/k37-run-on-a-server.md`, `docs/specs/README.md`, `README.md`, `AGENTS.md`, `CHANGELOG.md` |
 | The evidence | `evidence/k37/PLAN.md`, `evidence/k37/NOTES.md`, `evidence/k37/sign-in-1280.png`, `evidence/k37/sign-in-375.png`, `evidence/k37/computers-1280.png`, `evidence/k37/computers-375.png`, `evidence/k37/repositories-1280.png`, `evidence/k37/repositories-375.png` |
 | Only for the release | `mix.exs` |

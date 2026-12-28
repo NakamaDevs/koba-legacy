@@ -123,7 +123,24 @@ both platforms, and this part passed again. Version 0.27.0 changed only the vers
 and all its checks pass. A first run of it had the failure "these are gone": the author had removed two tags of the test
 of the workflow during it.
 
+**After the corrections of the review,** `back.sh`, `data.sh`, and `proof.sh` changed. So the part `data` ran again, and all its 53
+checks pass, with the two for K37-AC19. The images and the Compose file did not change, so the other parts did not run
+again. The review and this run found:
+
+- With `dash`, a lost connection during `back.sh` left Koba stopped. Now the old app starts again. The part `data` sends a
+  real `HUP` with a closed output, and `server_files_test.exs` does it with each shell that this computer has.
+- The check of the order of K37-AC11 also passed without a start of `backup`. Now it fails then.
+- The first run of the corrected part failed. The part for K37-AC12 had deleted a row of `schema_migrations`, so `migrate`
+  failed, and `app` did not run before the way back. So the old line "app did not stop" proved nothing. Now `app` must be
+  healthy first.
+- This failed run was stopped, and one container stayed. Compose was replacing it, and then its name starts with a number.
+  Now the end of `proof.sh` also knows this name. The pattern is tested with four names, but no new run was stopped at
+  this moment.
+
 ## The tests
+
+- After the corrections of the review, `mise run verify` passes: 1,089 tests, 0 failures. Two tests of K33 had often failed at
+  a high load, also on `main`, after 5 seconds in `wait_for`. The limit is now 30 seconds. The cause is not proven.
 
 - After the rebase and with the workflow, `mise run verify` passes: 1,087 tests, 0 failures. `mix precommit` before it had one
   failure at a load of about 400, in `test/koba/sign_in/provider_test.exs` of K36: a local answer took too long. This file
