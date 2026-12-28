@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-28
+
 ### Added
 
 - Koba can run on a server behind a proxy with HTTPS. The setting `KOBA_SERVER=true` turns this on, and only the owner
