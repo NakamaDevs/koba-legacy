@@ -40,11 +40,12 @@ earlier one then names it.
 | [K33](k33-use-koba-through-mcp.md) | Use Koba from an AI application through MCP | [#63](https://github.com/NakamaDevs/koba/issues/63) | `v0.25.0` |
 | [K34](k34-many-computers.md) | Work with many computers from one Koba | [#56](https://github.com/NakamaDevs/koba/issues/56) | part 1: `v0.26.0` |
 | [K35](k35-new-tables-lose-no-data.md) | A migration that only makes new tables loses no data | [#67](https://github.com/NakamaDevs/koba/issues/67) | `v0.26.1` |
+| [K36](k36-sign-in-to-the-server.md) | Sign in to the server with the OpenID provider of the owner | [#74](https://github.com/NakamaDevs/koba/issues/74) | `v0.27.0` |
 
 ## Not written yet
 
 These issues have the status `Needs spec` on the [board](../project-board.md). The next free
-number is K36.
+number is K37.
 
 | Issue | What the spec must decide |
 |---|---|

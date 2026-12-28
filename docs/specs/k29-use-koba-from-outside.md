@@ -75,6 +75,7 @@ All decisions and criteria below are for part 1, if they do not name another par
    - the header `Authorization: Bearer KEY` has the key.
 
    A person that Tailscale names gets no access here, although K17 permits this person on the pages.
+   In the server mode of [K36](k36-sign-in-to-the-server.md), the session of the owner replaces these rules.
 9. **A refused request gets the same short answer for each address under `/api`,** also for one that does not
    exist. The status is 401 for the key, and 403 for the other rules. The check comes before Koba reads the body
    and before each action. No answer has a header that permits another site to read it.

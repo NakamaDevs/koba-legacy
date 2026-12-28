@@ -66,6 +66,7 @@ agent only. The synthetic data covers the first three.
    permits a person that Tailscale names. Another value works as `local`. A change needs a restart, and no
    page can change it.
 4. A refused request gets a page that says why. It has no title, count, or repository name.
+   In the server mode of [K36](k36-sign-in-to-the-server.md), each request is refused here.
 5. Logs, errors, and the runs on the Tasks page have only counts and kinds of errors. They have no title,
    text, or session ID that this feature writes. In development, Koba sends its logs to each open browser,
    so this rule is important.

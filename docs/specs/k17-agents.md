@@ -52,6 +52,7 @@ forward, also when I am at another computer.
 11. **Only the owner starts an agent.** Koba has no sign-in. It accepts these actions from this
     computer, or from a person that Tailscale names. Another device of the tailnet, for example
     a server with a tag, can only read.
+    [K36](k36-sign-in-to-the-server.md) adds a server mode with a sign-in. There, nobody starts an agent.
 
 ## Limits
 

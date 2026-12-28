@@ -19,7 +19,8 @@ where the work on a ticket runs.
 **In part 1, the server and the connector must be on the same computer.** Koba has no sign-in yet
 ([#57](https://github.com/NakamaDevs/koba/issues/57)), so the server listens only on its own computer. A connector
 from another address is not possible in this release. Part 1 is the base for the server of
-[#58](https://github.com/NakamaDevs/koba/issues/58).
+[#58](https://github.com/NakamaDevs/koba/issues/58). [K36](k36-sign-in-to-the-server.md) changes this: in its server
+mode, a connector from another address can connect.
 
 ## Decisions
 
