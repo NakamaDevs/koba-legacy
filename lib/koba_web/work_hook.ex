@@ -8,13 +8,18 @@ defmodule KobaWeb.WorkHook do
   import Phoenix.Component, only: [assign: 2, assign: 3]
   import Phoenix.LiveView
 
-  alias Koba.{Board, Work}
+  alias Koba.{Board, ServerMode, Work}
 
   def on_mount(:default, _params, session, socket) do
     if connected?(socket), do: Work.subscribe()
 
+    allowed? = session["may_act"] == true
+
     work = %{
-      allowed?: session["may_act"] == true,
+      allowed?: allowed?,
+      # The owner of a server can change the computers there, and starts no work.
+      computers?: allowed? or ServerMode.on?(),
+      server?: ServerMode.on?(),
       active: Work.active(),
       asking: Work.asking(),
       start: nil,
@@ -28,6 +33,10 @@ defmodule KobaWeb.WorkHook do
      |> attach_hook(:work_events, :handle_event, &event/3)
      |> attach_hook(:work_info, :handle_info, &info/2)}
   end
+
+  @doc "Why a page refuses an event. A server has one text for all of them."
+  def refusal(%{server?: true}, _text), do: ServerMode.text()
+  def refusal(_work, text), do: text
 
   @doc "Reads the servers without a wait of the page."
   def load_servers(socket) do
@@ -69,7 +78,10 @@ defmodule KobaWeb.WorkHook do
        put_flash(
          socket,
          :error,
-         "Koba does not know you, so it starts nothing. Open it on this computer, or sign in to Tailscale as a person."
+         refusal(
+           socket.assigns.work,
+           "Koba does not know you, so it starts nothing. Open it on this computer, or sign in to Tailscale as a person."
+         )
        )}
 
   defp event("work-open", %{"repository" => repository, "number" => number}, socket) do

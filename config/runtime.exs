@@ -99,12 +99,15 @@ if config_env() == :prod do
       You can generate one by calling: mix phx.gen.secret
       """
 
-  host = System.get_env("PHX_HOST") || "example.com"
+  # Koba.ServerMode checks this name before the server starts. A command such as `mix ecto.migrate` works
+  # without it.
+  host = System.get_env("PHX_HOST")
 
   config :koba, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
   config :koba, KobaWeb.Endpoint,
     url: [host: host, port: 443, scheme: "https"],
+    check_origin: ["https://#{host}"],
     http: [
       # Enable IPv6 and bind on all interfaces.
       # Set it to  {0, 0, 0, 0, 0, 0, 0, 1} for local network only access.

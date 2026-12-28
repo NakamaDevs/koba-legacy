@@ -1,0 +1,95 @@
+defmodule KobaWeb.Guard do
+  @moduledoc """
+  The check of each request to a server, before all sockets, plugs, and routes. So a new address is closed
+  until it is in this module. See decisions 6 to 10 of `docs/specs/k36-sign-in-to-the-server.md`.
+
+  Only the session of the owner gives a right. Without the server mode, this module changes nothing.
+  """
+  import Plug.Conn
+
+  alias Koba.{ServerMode, SignIn}
+  alias KobaWeb.ReturnPath
+
+  # Programs ask these addresses, so they get no page. Other sites can also ask them, with the cookie of the
+  # owner, so they need the own `Origin`.
+  @programs ~w(live api hooks)
+
+  @doc "Calls the function when the request can go on."
+  def call(conn, function) do
+    if settings = ServerMode.settings(),
+      do: check(conn, settings, function),
+      else: function.(conn)
+  end
+
+  @doc "The session that this module found for the request, or nil."
+  def session(conn), do: conn.private[:koba_session]
+
+  defp check(%{method: "GET", path_info: ["health"]} = conn, _settings, _function),
+    do: conn |> put_resp_content_type("text/plain") |> send_resp(200, "ok") |> halt()
+
+  defp check(conn, settings, function) do
+    cond do
+      String.downcase(conn.host) != settings.host -> refuse(conn, 403)
+      # `KobaWeb.ComputerAccess` has the rules of the connectors.
+      match?(["computer" | _], conn.path_info) -> function.(conn)
+      not origin?(conn) -> refuse(conn, 403)
+      open?(conn) -> function.(conn)
+      session = find(conn, settings) -> own(conn, session, function)
+      conn.method == "GET" and page?(conn) -> to_sign_in(conn)
+      true -> refuse(conn, 401)
+    end
+  end
+
+  defp own(conn, session, function) do
+    cond do
+      get_req_header(conn, "origin") == [] and needs_origin?(conn) ->
+        refuse(conn, 403)
+
+      true ->
+        conn
+        |> put_private(:koba_session, session)
+        |> register_before_send(&put_resp_header(&1, "cache-control", "no-store"))
+        |> function.()
+    end
+  end
+
+  defp open?(%{path_info: ["sign-in"]} = conn), do: conn.method in ~w(GET POST)
+  defp open?(%{path_info: ["sign-in", "callback"]} = conn), do: conn.method == "GET"
+
+  defp open?(%{path_info: [first | _]} = conn),
+    do: conn.method in ~w(GET HEAD) and first in KobaWeb.static_paths()
+
+  defp open?(_conn), do: false
+
+  # A form of another site has its `Origin`. A form of Koba without one still has the CSRF token.
+  defp origin?(conn) do
+    (program?(conn) == false and conn.method in ~w(GET HEAD)) or
+      Enum.all?(get_req_header(conn, "origin"), &(&1 == ServerMode.origin()))
+  end
+
+  defp needs_origin?(%{path_info: ["live" | _]}), do: true
+  defp needs_origin?(conn), do: program?(conn) and conn.method != "GET"
+
+  defp program?(conn), do: List.first(conn.path_info) in @programs
+  defp page?(conn), do: List.first(conn.path_info) not in ["phoenix" | @programs]
+
+  defp find(conn, settings) do
+    id = fetch_cookies(conn).cookies[SignIn.cookie()]
+    SignIn.find(settings, id, DateTime.utc_now())
+  end
+
+  defp to_sign_in(conn) do
+    query = if conn.query_string == "", do: "", else: "?" <> conn.query_string
+    path = conn.request_path <> query
+    way = if ReturnPath.good?(path), do: "?" <> URI.encode_query(to: path), else: ""
+
+    conn
+    |> put_resp_header("location", "/sign-in" <> way)
+    |> refuse(302)
+  end
+
+  # Without a text, so it does not say if the address is there.
+  defp refuse(conn, status) do
+    conn |> put_resp_header("cache-control", "no-store") |> send_resp(status, "") |> halt()
+  end
+end

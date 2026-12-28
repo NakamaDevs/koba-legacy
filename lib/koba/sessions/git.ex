@@ -203,7 +203,7 @@ defmodule Koba.Sessions.Git do
     program = if options[:nice], do: "nice git", else: "git"
 
     port =
-      Port.open({:spawn_executable, "/bin/sh"}, [
+      Koba.Program.open({:spawn_executable, "/bin/sh"}, [
         :binary,
         :exit_status,
         args:
@@ -226,7 +226,7 @@ defmodule Koba.Sessions.Git do
   # `git log` does not look at its input.
   defp stop(port) do
     with {:os_pid, pid} <- Port.info(port, :os_pid),
-         do: System.cmd("kill", [to_string(pid)], stderr_to_stdout: true)
+         do: Koba.Program.cmd("kill", [to_string(pid)], stderr_to_stdout: true)
   end
 
   defp close(port) do

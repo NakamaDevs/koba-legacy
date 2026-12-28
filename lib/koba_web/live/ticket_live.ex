@@ -88,6 +88,8 @@ defmodule KobaWeb.TicketLive do
         </div>
       </div>
 
+      <.no_work_here :if={@work.server?} />
+
       <.decision :if={@callout} asking={@callout} work={@work} />
 
       <.card :if={@runs != []} id="agent">

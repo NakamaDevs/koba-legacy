@@ -14,7 +14,7 @@ config :koba, KobaWeb.Endpoint,
   force_ssl: [
     rewrite_on: [:x_forwarded_proto],
     exclude: [
-      # paths: ["/health"],
+      # KobaWeb.Guard answers /health before this.
       hosts: ["localhost", "127.0.0.1"]
     ]
   ]

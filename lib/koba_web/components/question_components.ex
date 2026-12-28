@@ -83,7 +83,7 @@ defmodule KobaWeb.QuestionComponents do
           allowed?={@work.allowed?}
         />
         <.terminal_question :if={@questions == []} run={@run} work={@work} />
-        <p :if={!@work.allowed?} class="text-sm text-muted-foreground">
+        <p :if={!@work.allowed? and !@work.server?} class="text-sm text-muted-foreground">
           Koba does not know you, so you cannot answer here. Open it on the computer of Koba, or sign
           in to Tailscale as a person.
         </p>

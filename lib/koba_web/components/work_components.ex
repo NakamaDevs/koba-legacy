@@ -71,6 +71,16 @@ defmodule KobaWeb.WorkComponents do
   defp questions(%{run: %{id: id}, questions: questions}, %{id: id}), do: questions
   defp questions(_, _), do: []
 
+  @doc "Why the pages of a server have no button that starts or stops work."
+  def no_work_here(assigns) do
+    ~H"""
+    <.alert id="no-work-here">
+      <.lucide name="lucide-server" />
+      <.alert_title>{Koba.ServerMode.text()}</.alert_title>
+    </.alert>
+    """
+  end
+
   @doc "Starts an agent for the ticket, or shows the one that works on it."
   attr :ticket, :map, required: true
   attr :work, :map, required: true

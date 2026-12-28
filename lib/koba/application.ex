@@ -5,15 +5,49 @@ defmodule Koba.Application do
 
   use Application
 
+  alias Koba.ServerMode
+
+  @build Application.compile_env!(:koba, :build)
+
+  # The settings come first, so a wrong one opens no port.
   @impl true
   def start(_type, _args) do
-    # Tests start their own Jido instance, because each one needs a sandbox connection.
-    children = children(Application.get_env(:koba, :start_jido, true))
+    with {:ok, settings} <- ServerMode.read(System.get_env(), @build) do
+      if settings, do: Application.put_env(:koba, :server_mode, settings)
 
-    # See https://elixir.hexdocs.pm/Supervisor.html
-    # for other strategies and supported options
-    opts = [strategy: :one_for_one, name: Koba.Supervisor]
-    Supervisor.start_link(children, opts)
+      children =
+        if settings,
+          do: server(),
+          # Tests start their own Jido instance, because each one needs a sandbox connection.
+          else: children(Application.get_env(:koba, :start_jido, true))
+
+      # See https://elixir.hexdocs.pm/Supervisor.html
+      # for other strategies and supported options
+      opts = [strategy: :one_for_one, name: Koba.Supervisor]
+      Supervisor.start_link(children, opts)
+    end
+  end
+
+  @doc """
+  The processes on a server, in start order. It only reads GitHub and Linear, so it has no tasks, agents,
+  clean-up, catalog, or sessions, and no key of the API. See `docs/specs/k36-sign-in-to-the-server.md`.
+  """
+  def server do
+    [
+      KobaWeb.Telemetry,
+      TwMerge.Cache,
+      Koba.Repo,
+      Koba.Jido,
+      {DNSCluster, query: Application.get_env(:koba, :dns_cluster_query) || :ignore},
+      {Phoenix.PubSub, name: Koba.PubSub},
+      Koba.Computers.Connections,
+      # The end of a session waits here, so it is there before the first request.
+      {Task.Supervisor, name: Koba.Work.Programs},
+      KobaWeb.Endpoint,
+      Koba.Observer.Poller,
+      Koba.Pulls.Poller,
+      Koba.Workspace.Poller
+    ]
   end
 
   @doc """

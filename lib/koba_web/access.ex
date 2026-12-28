@@ -12,9 +12,27 @@ defmodule KobaWeb.Access do
   def init(options), do: options
 
   def call(conn, _options) do
+    if Koba.ServerMode.on?(), do: server(conn), else: here(conn)
+  end
+
+  defp here(conn) do
     conn
     |> put_session(:may_act, may_act?(conn))
     |> put_session(:origin, origin(conn))
+  end
+
+  # Nobody can start an agent there. Each live page needs the hash of the session that `KobaWeb.Guard`
+  # found. See `docs/specs/k36-sign-in-to-the-server.md`.
+  defp server(conn) do
+    conn = conn |> put_session(:may_act, false) |> put_session(:origin, "server")
+
+    if session = KobaWeb.Guard.session(conn) do
+      conn
+      |> put_session(:sign_in, session.id_hash)
+      |> put_session(:live_socket_id, Koba.SignIn.topic(session.id_hash))
+    else
+      conn |> delete_session(:sign_in) |> delete_session(:live_socket_id)
+    end
   end
 
   @doc "If the request came directly from this computer. `KobaWeb.Api` also asks this."

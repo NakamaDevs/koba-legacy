@@ -14,7 +14,11 @@ defmodule KobaWeb.TasksLive do
     {:ok, socket |> assign(page_title: "Tasks") |> load()}
   end
 
+  # This page has no check of a person. On a server, nobody starts a task.
   @impl true
+  def handle_event(_event, _params, %{assigns: %{work: %{server?: true}}} = socket),
+    do: {:noreply, put_flash(socket, :error, Koba.ServerMode.text())}
+
   def handle_event("run", %{"id" => id}, socket) do
     socket =
       with %{} = task <- Tasks.find(id), {:error, message} <- Tasks.start(task) do
@@ -77,6 +81,7 @@ defmodule KobaWeb.TasksLive do
 
   attr :id, :string, required: true
   attr :rows, :list, required: true
+  attr :act?, :boolean, required: true, doc: "whether a row has its button"
 
   defp task_table(assigns) do
     ~H"""
@@ -87,7 +92,7 @@ defmodule KobaWeb.TasksLive do
           <.table_head>Schedule</.table_head>
           <.table_head>Next time</.table_head>
           <.table_head>Last run</.table_head>
-          <.table_head><span class="sr-only">Start</span></.table_head>
+          <.table_head :if={@act?}><span class="sr-only">Start</span></.table_head>
         </.table_row>
       </.table_header>
       <.table_body>
@@ -115,7 +120,7 @@ defmodule KobaWeb.TasksLive do
               <span class="whitespace-nowrap text-muted-foreground">No run yet</span>
             <% end %>
           </.table_cell>
-          <.table_cell class="text-right">
+          <.table_cell :if={@act?} class="text-right">
             <.button
               id={"run-" <> row.task["id"]}
               size="sm"
@@ -153,11 +158,13 @@ defmodule KobaWeb.TasksLive do
         </.link>
       </div>
 
-      <.config_notice error={@config_error} />
-      <.task_alerts alerts={@alerts} />
-      <.task_queue queue={@queue} lanes={@lanes} />
+      <.no_work_here :if={@work.server?} />
 
-      <.card>
+      <.config_notice error={@config_error} />
+      <.task_alerts alerts={@alerts} act?={!@work.server?} />
+      <.task_queue queue={@queue} lanes={@lanes} act?={!@work.server?} />
+
+      <.card :if={!@work.server?}>
         <.card_header>
           <.card_title class="text-lg">Project reviews</.card_title>
           <.card_description>
@@ -165,7 +172,7 @@ defmodule KobaWeb.TasksLive do
           </.card_description>
         </.card_header>
         <.card_content>
-          <.task_table :if={@reviews != []} id="reviews" rows={@reviews} />
+          <.task_table :if={@reviews != []} id="reviews" rows={@reviews} act?={true} />
           <p :if={@reviews == []} id="no-reviews" class="text-sm text-muted-foreground">
             There is no review yet. Add one to <code>tasks</code> in <code>koba.json</code>.
           </p>
@@ -177,7 +184,7 @@ defmodule KobaWeb.TasksLive do
           <.card_title class="text-lg">Regular reads</.card_title>
           <.card_description>Koba's own work, which keeps the other pages current.</.card_description>
         </.card_header>
-        <.card_content><.task_table id="reads" rows={@reads} /></.card_content>
+        <.card_content><.task_table id="reads" rows={@reads} act?={!@work.server?} /></.card_content>
       </.card>
     </Layouts.app>
     """

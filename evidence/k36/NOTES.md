@@ -1,0 +1,49 @@
+# K36: evidence
+
+2026-12-28. All names, accounts, keys, and codes are invented. No test used the port 4150, `koba_dev`, `~/.koba`, or a
+real session of Rex. The branch had not the commit of version 0.26.1 yet, so step 7 is not the last proof. Do it again
+after the rebase.
+
+## The build for production behind a proxy
+
+A release of the build for production ran with an own home folder, port, workspace, and database. In front of it was
+Caddy 2 in a container, with HTTPS and an own certificate authority. The provider was a small server with a real RSA
+key, on the same computer. Chromium and the connector found `koba.example.test` only through their own settings. The
+certificates, the keys, and the scripts are not in the repository.
+
+False programs for `git`, `gh`, `rex`, `claude`, `codex`, `perl`, `iostat`, `vmstat`, `entire`, `mise`, `osascript`,
+`docker`, and `terminal-notifier` came first in `PATH`, and each one writes its start to a file.
+
+| Criterion | Result |
+|---|---|
+| K36-AC2 | `/health` gave 200 and `ok` through the proxy, and directly without HTTPS with each `Host`. Directly, `/sign-in` with the correct `Host` went to `https://`, and another `Host` got 403 |
+| K36-AC3 | `/tickets?repos=example%2Frepo` went to the sign-in, and after it the owner was on this address. The cookie `__Host-koba` had `Secure`, `HttpOnly`, `SameSite=Lax`, and 24 hours |
+| K36-AC5 | The other account saw "This account has no access" |
+| K36-AC7 | The other open page of the session was at the sign-in 58 ms after "Sign out". The old cookie went to the sign-in. The other browser stayed signed in |
+| K36-AC9 | A provider that is off and a slow one gave the text. The slow one took 5.07 seconds |
+| K36-AC11 | Without `KOBA_SERVER` or one of the 5 settings of `PHX_HOST` and OpenID, the program ended with the status 1 and the name of the setting. It opened no port |
+| K36-AC14 | A real connector process added itself with the code of the page and connected through the proxy. The page showed "Connected", and then its clone |
+| K36-AC16 | The server started its reads, and the browser opened 12 pages. The file of the false programs was not there at the end |
+| K36-AC18 | The log at the level info had no secret, `sub`, code of the provider, `state`, or code of the connector. The table of the tries had only results and times. The test does this at the level debug |
+
+## The pages
+
+In Chromium, at 1280 and 375 pixels:
+
+- The sign-in: [1280](sign-in-1280.png), [375](sign-in-375.png)
+- Another account: [1280](no-access-1280.png), [375](no-access-375.png)
+- No answer: [1280](no-answer-1280.png), [375](no-answer-375.png)
+- The list: [1280](sign-ins-1280.png), [375](sign-ins-375.png)
+- Tasks with the text: [1280](tasks-1280.png), [375](tasks-375.png)
+- Also [Agents](agents-1280.png), [Computers](computers-connected-1280.png), and [Sessions](sessions-1280.png)
+
+The page Tasks is wider than a screen of 375 pixels, because of its table. The table has one column less here than on
+one computer, and this ticket does not change its layout. No other page was wider.
+
+## Limits of this proof
+
+- There was no `GITHUB_TOKEN`, so the read of the workspace shows an error, and there were no real tickets.
+- The first test with the real provider and the real proxy is in
+  [#58](https://github.com/NakamaDevs/koba/issues/58).
+- `assent` does not refuse a token with an `iat` in the future or an `exp` that is not a number. Only the provider can
+  sign such a token.

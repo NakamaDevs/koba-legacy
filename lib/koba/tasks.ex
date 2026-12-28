@@ -7,7 +7,7 @@ defmodule Koba.Tasks do
 
   import Ecto.Query, only: [from: 2]
 
-  alias Koba.{Repo, Workspace}
+  alias Koba.{Repo, ServerMode, Workspace}
   alias Koba.Tasks.{Checks, Item, Publisher, Run, Schedule, Server, Setting, Span, Trace, Writer}
 
   @topic "tasks"
@@ -86,7 +86,24 @@ defmodule Koba.Tasks do
   def subscribe, do: Phoenix.PubSub.subscribe(Koba.PubSub, @topic)
 
   def reviews, do: Workspace.config()["tasks"]
-  def all, do: reviews() ++ @reads
+
+  # A server has no clones and no reviews. See `docs/specs/k36-sign-in-to-the-server.md`.
+  @workspace "Reads koba.json, and the counts of GitHub."
+
+  def all do
+    if ServerMode.on?() do
+      for %{"id" => id} = read <- @reads, id in ~w(read-tickets read-pulls read-workspace) do
+        if id == "read-workspace",
+          do: %{read | "about" => @workspace, "steps" => server_steps()},
+          else: read
+      end
+    else
+      reviews() ++ @reads
+    end
+  end
+
+  defp server_steps, do: [{"file", "Read koba.json"}, {"repositories", "Read GitHub"}]
+
   def find(id), do: Enum.find(all(), &(&1["id"] == id))
 
   def read?(task), do: is_map_key(task, "process")

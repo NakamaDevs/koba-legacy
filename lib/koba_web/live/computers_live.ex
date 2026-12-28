@@ -38,7 +38,7 @@ defmodule KobaWeb.ComputersLive do
   def handle_info(_message, socket), do: {:noreply, socket}
 
   @impl true
-  def handle_event(_event, _params, %{assigns: %{work: %{allowed?: false}}} = socket),
+  def handle_event(_event, _params, %{assigns: %{work: %{computers?: false}}} = socket),
     do: {:noreply, put_flash(socket, :error, "Koba does not know you, so it changes nothing")}
 
   def handle_event("open", _params, socket),
@@ -82,15 +82,19 @@ defmodule KobaWeb.ComputersLive do
             Koba shows the clones, the worktrees, and the Rex server of each computer. It only reads them.
           </p>
         </div>
-        <.button :if={@work.allowed?} id="add-computer" size="sm" phx-click="open">
+        <.button :if={@work.computers?} id="add-computer" size="sm" phx-click="open">
           <.lucide name="lucide-plus" class="mr-2" /> Add a computer
         </.button>
       </div>
 
+      <.no_work_here :if={@work.server?} />
+
       <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <.card id="this-computer">
           <.card_header>
-            <.card_title class="text-lg">This computer</.card_title>
+            <.card_title class="text-lg">
+              {if @work.server?, do: "This server", else: "This computer"}
+            </.card_title>
             <.card_description>Koba runs here.</.card_description>
           </.card_header>
           <.card_content class="flex gap-4 text-sm">
@@ -133,7 +137,11 @@ defmodule KobaWeb.ComputersLive do
         <.dialog_content class="max-h-[90vh] overflow-y-auto">
           <.dialog_header>
             <.dialog_title>Add a computer</.dialog_title>
-            <.dialog_description>
+            <.dialog_description :if={@work.server?}>
+              The connector of the computer needs this address of the server:
+              <code>{Koba.ServerMode.origin()}</code>
+            </.dialog_description>
+            <.dialog_description :if={!@work.server?}>
               In this version, the connector must be on the computer of this Koba. Another computer
               cannot connect.
             </.dialog_description>

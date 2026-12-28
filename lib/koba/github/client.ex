@@ -284,16 +284,20 @@ defmodule Koba.GitHub.Client do
   defp request(options) do
     {token, options} = Keyword.pop_lazy(options, :token, &Koba.GitHub.Token.read/0)
 
-    Req.new(
-      [
-        url: "https://api.github.com/graphql",
-        auth: {:bearer, token},
-        user_agent: "koba",
-        receive_timeout: 20_000,
-        # Each request is a read, so a second try is safe although it is a POST.
-        retry: :transient
-      ] ++ options
-    )
+    if token do
+      Req.new(
+        [
+          url: "https://api.github.com/graphql",
+          auth: {:bearer, token},
+          user_agent: "koba",
+          receive_timeout: 20_000,
+          # Each request is a read, so a second try is safe although it is a POST.
+          retry: :transient
+        ] ++ options
+      )
+    else
+      :no_token
+    end
   end
 
   defp pages(request, query, variables, issues) do
@@ -306,6 +310,9 @@ defmodule Koba.GitHub.Client do
         else: {:ok, %{issues: issues, tags: Enum.map(repository["refs"]["nodes"], & &1["name"])}}
     end
   end
+
+  defp post(:no_token, _query, _variables, _field),
+    do: {:error, "This server has no GITHUB_TOKEN, so it cannot read GitHub"}
 
   defp post(request, query, variables, field) do
     case Req.post(request, json: %{query: query, variables: variables}) do

@@ -86,7 +86,7 @@ defmodule Koba.Setup do
     files = Enum.map(@packages, &":(glob)**/#{&1}") ++ [":(glob).github/workflows/*"]
 
     {text, status} =
-      System.cmd(
+      Koba.Program.cmd(
         "git",
         ~w(--no-optional-locks -C) ++
           [directory] ++ ~w(grep -I -o -i --no-color -E -e) ++ [pattern, "--" | files],

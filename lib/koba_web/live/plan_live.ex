@@ -36,7 +36,7 @@ defmodule KobaWeb.PlanLive do
 
   @impl true
   def handle_event("plan-" <> _, _params, %{assigns: %{work: %{allowed?: false}}} = socket),
-    do: {:noreply, put_flash(socket, :error, "Koba does not know you, so it changes nothing")}
+    do: {:noreply, put_flash(socket, :error, unknown(socket))}
 
   def handle_event("plan-text", %{"record" => id} = params, socket),
     do: {:noreply, keep(socket, id, params)}
@@ -145,6 +145,13 @@ defmodule KobaWeb.PlanLive do
     )
   end
 
+  defp unknown(socket),
+    do:
+      KobaWeb.WorkHook.refusal(
+        socket.assigns.work,
+        "Koba does not know you, so it changes nothing"
+      )
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -162,6 +169,8 @@ defmodule KobaWeb.PlanLive do
           All repositories
         </.link>
       </div>
+
+      <.no_work_here :if={@work.server?} />
 
       <.config_notice error={@config_error} />
 

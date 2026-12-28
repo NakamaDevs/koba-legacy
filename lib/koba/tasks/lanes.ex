@@ -81,7 +81,7 @@ defmodule Koba.Tasks.Lanes do
       end
 
     with path when path != nil <- System.find_executable(program),
-         {text, 0} <- System.cmd(path, arguments),
+         {text, 0} <- Koba.Program.cmd(path, arguments),
          line = text |> String.split("\n", trim: true) |> List.last(),
          {idle, ""} <- line |> String.split() |> Enum.at(idle, "") |> Integer.parse() do
       100 - idle

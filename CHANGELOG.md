@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Koba can run on a server behind a proxy with HTTPS. The setting `KOBA_SERVER=true` turns this on, and only the owner
+  can sign in there, with an OpenID provider. Each page, the API, and MCP need this session, which ends after 24 hours
+  or with "Sign out". The page "Sign-ins" shows each try. A connector of another computer can connect to such a server.
+  The server starts no agent and no program, and its pages say so. `README.md` has the settings. On one computer,
+  nothing changes. The build for production now starts only with these settings.
+
 ## [0.26.1] - 2026-12-28
 
 ### Fixed

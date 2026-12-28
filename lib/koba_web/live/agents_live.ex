@@ -9,12 +9,13 @@ defmodule KobaWeb.AgentsLive do
     socket =
       assign(socket, page_title: "Agents", last_runs: Work.last(), setting: Work.setting())
 
-    {:ok, if(connected?(socket), do: KobaWeb.WorkHook.load_servers(socket), else: socket)}
+    load? = connected?(socket) and not socket.assigns.work.server?
+    {:ok, if(load?, do: KobaWeb.WorkHook.load_servers(socket), else: socket)}
   end
 
   @impl true
   def handle_event(_event, _params, %{assigns: %{work: %{allowed?: false}}} = socket),
-    do: {:noreply, put_flash(socket, :error, "Koba does not know you, so it changes nothing")}
+    do: {:noreply, put_flash(socket, :error, unknown(socket))}
 
   def handle_event("save", %{"setting" => params}, socket) do
     folders =
@@ -60,6 +61,13 @@ defmodule KobaWeb.AgentsLive do
     if asking && asking.run.id == run.id, do: asking
   end
 
+  defp unknown(socket),
+    do:
+      KobaWeb.WorkHook.refusal(
+        socket.assigns.work,
+        "Koba does not know you, so it changes nothing"
+      )
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -67,7 +75,7 @@ defmodule KobaWeb.AgentsLive do
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 class="text-2xl font-semibold tracking-tight">Agents</h1>
-          <p class="text-sm text-muted-foreground">
+          <p :if={!@work.server?} class="text-sm text-muted-foreground">
             Start one from a ticket, or from a list of tickets.
           </p>
         </div>
@@ -75,6 +83,8 @@ defmodule KobaWeb.AgentsLive do
           <.lucide name="lucide-list-checks" class="mr-2" /> Instructions of the steps
         </.link>
       </div>
+
+      <.no_work_here :if={@work.server?} />
 
       <.card id="agents">
         <.card_header>
@@ -124,7 +134,7 @@ defmodule KobaWeb.AgentsLive do
         </.card_content>
       </.card>
 
-      <.card id="places">
+      <.card :if={!@work.server?} id="places">
         <.card_header>
           <.card_title class="text-lg">Where an agent works</.card_title>
           <.card_description>

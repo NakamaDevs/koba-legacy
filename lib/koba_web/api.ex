@@ -5,14 +5,16 @@ defmodule KobaWeb.Api do
   `docs/specs/k29-use-koba-from-outside.md`, and `docs/specs/k31-act-from-outside.md` for the addresses
   that act. `/api/mcp` is for an AI application, see `docs/specs/k33-use-koba-through-mcp.md`.
 
-  The order is: where the request comes from, its key, its method, its body, and then `Koba.Api`.
+  The order is: where the request comes from, its key, its method, its body, and then `Koba.Api`. On a server,
+  the session of the owner is in place of the first two. See `docs/specs/k36-sign-in-to-the-server.md`.
   """
   import Plug.Conn
 
   require Logger
 
   alias Koba.Api.{Act, Fault, Key, State}
-  alias KobaWeb.{Access, ApiRouter, Mcp}
+  alias Koba.ServerMode
+  alias KobaWeb.{Access, ApiRouter, Guard, Mcp}
 
   @texts %{
     "refused" => "Koba does not answer this kind of request.",
@@ -38,12 +40,27 @@ defmodule KobaWeb.Api do
   def call(%{path_info: ["api" | path]} = conn, _options) do
     conn = put_resp_header(conn, "cache-control", "no-store")
 
+    server? = ServerMode.on?()
+
     cond do
-      not (Access.local?(conn) and own_origin?(conn)) -> error(conn, 403, "refused")
-      Key.check(key(conn)) != :ok -> error(conn, 401, "no_key")
-      action = action(path) -> act(conn, path, action)
-      conn.method != "GET" -> conn |> put_resp_header("allow", "GET") |> error(405, "only_get")
-      true -> read(conn, path)
+      # `KobaWeb.Guard` already checked the session, the name, and the origin.
+      server? and Guard.session(conn) == nil ->
+        error(conn, 401, "refused")
+
+      not server? and not (Access.local?(conn) and own_origin?(conn)) ->
+        error(conn, 403, "refused")
+
+      not server? and Key.check(key(conn)) != :ok ->
+        error(conn, 401, "no_key")
+
+      action = action(path) ->
+        act(conn, path, action)
+
+      conn.method != "GET" ->
+        conn |> put_resp_header("allow", "GET") |> error(405, "only_get")
+
+      true ->
+        read(conn, path)
     end
   end
 

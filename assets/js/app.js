@@ -30,8 +30,10 @@ import "salad_ui/components/dropdown_menu"
 import {RepositoryMenu} from "./repository_menu"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
+// A server refuses long polling, because its requests have no `Origin`. See decision 9 of K36.
+const server = document.querySelector("meta[name='koba-server']")
 const liveSocket = new LiveSocket("/live", Socket, {
-  longPollFallbackMs: 2500,
+  longPollFallbackMs: server ? undefined : 2500,
   params: {_csrf_token: csrfToken},
   hooks: {...colocatedHooks, SaladUI: SaladUI.SaladUIHook, RepositoryMenu},
 })

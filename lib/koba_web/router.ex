@@ -15,6 +15,10 @@ defmodule KobaWeb.Router do
     plug KobaWeb.TranscriptAccess
   end
 
+  pipeline :server do
+    plug KobaWeb.ServerOnly
+  end
+
   pipeline :api do
     plug :accepts, ["json"]
   end
@@ -22,7 +26,7 @@ defmodule KobaWeb.Router do
   scope "/", KobaWeb do
     pipe_through :browser
 
-    live_session :default, on_mount: KobaWeb.WorkHook do
+    live_session :default, on_mount: [KobaWeb.SignedIn, KobaWeb.WorkHook] do
       live "/", HomeLive
       live "/repositories", RepositoriesLive
       live "/map", MapLive
@@ -43,12 +47,27 @@ defmodule KobaWeb.Router do
   scope "/", KobaWeb do
     pipe_through [:browser, :transcripts]
 
-    live_session :transcripts, on_mount: [KobaWeb.TranscriptAccess, KobaWeb.WorkHook] do
+    live_session :transcripts,
+      on_mount: [KobaWeb.SignedIn, KobaWeb.TranscriptAccess, KobaWeb.WorkHook] do
       live "/sessions", SessionsLive
       live "/sessions/:id", SessionLive
     end
 
     get "/sessions/:id/transcript", TranscriptController, :show
+  end
+
+  # See `docs/specs/k36-sign-in-to-the-server.md`. An address here can have a code, so no log has it.
+  scope "/", KobaWeb do
+    pipe_through [:server, :browser]
+
+    get "/sign-in", SignInController, :new, log: false
+    post "/sign-in", SignInController, :create, log: false
+    get "/sign-in/callback", SignInController, :return, log: false
+    post "/sign-out", SignInController, :delete, log: false
+
+    live_session :server, on_mount: [KobaWeb.SignedIn, KobaWeb.WorkHook] do
+      live "/sign-ins", SignInsLive
+    end
   end
 
   scope "/hooks", KobaWeb do

@@ -36,6 +36,8 @@ defmodule KobaWeb.Layouts do
   slot :inner_block, required: true
 
   def app(assigns) do
+    assigns = assign(assigns, :server?, Koba.ServerMode.on?())
+
     ~H"""
     <header class="border-b">
       <div class="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
@@ -43,17 +45,18 @@ defmodule KobaWeb.Layouts do
           <.link navigate={~p"/"} class="text-base font-semibold tracking-tight">Koba</.link>
           <.link
             :for={
-              {name, path} <- [
-                {"Home", ~p"/"},
-                {"Repositories", ~p"/repositories"},
-                {"Tickets", ~p"/tickets"},
-                {"Plan", ~p"/plan"},
-                {"Agents", ~p"/agents"},
-                {"Sessions", ~p"/sessions"},
-                {"Map", ~p"/map"},
-                {"Computers", ~p"/computers"},
-                {"Tasks", ~p"/tasks"}
-              ]
+              {name, path} <-
+                [
+                  {"Home", ~p"/"},
+                  {"Repositories", ~p"/repositories"},
+                  {"Tickets", ~p"/tickets"},
+                  {"Plan", ~p"/plan"},
+                  {"Agents", ~p"/agents"},
+                  {"Sessions", ~p"/sessions"},
+                  {"Map", ~p"/map"},
+                  {"Computers", ~p"/computers"},
+                  {"Tasks", ~p"/tasks"}
+                ] ++ if(@server?, do: [{"Sign-ins", ~p"/sign-ins"}], else: [])
             }
             navigate={path}
             class="text-muted-foreground hover:text-foreground"
@@ -61,7 +64,12 @@ defmodule KobaWeb.Layouts do
             {name}
           </.link>
         </nav>
-        <.theme_menu />
+        <div class="flex shrink-0 items-center gap-1">
+          <.form :if={@server?} for={%{}} id="sign-out" action={~p"/sign-out"} method="post">
+            <.button type="submit" variant="ghost" size="sm">Sign out</.button>
+          </.form>
+          <.theme_menu />
+        </div>
       </div>
     </header>
 

@@ -6,6 +6,8 @@ defmodule Koba.Command do
   Koba ends. It gets no key of Koba, because only the variables in `@keep` go to it.
   """
 
+  alias Koba.{Program, ServerMode}
+
   @keep ~w(HOME USER LOGNAME SHELL PATH LANG LC_ALL TMPDIR TERM)
   @limit 200_000
 
@@ -13,7 +15,8 @@ defmodule Koba.Command do
   def kept, do: @keep
 
   @doc """
-  Gives the output and the exit status. 124 means that the time limit passed.
+  Gives the output and the exit status. 124 means that the time limit passed, and 126 that this Koba is on a
+  server and starts no program.
 
   `:progress` is a function that gets the output so far, at most every 2 seconds.
 
@@ -23,9 +26,9 @@ defmodule Koba.Command do
   def run([program | arguments], options \\ []) do
     executable = System.find_executable(program)
 
-    if executable do
+    if executable && !ServerMode.on?() do
       port =
-        Port.open({:spawn_executable, System.find_executable("perl")}, [
+        Program.open({:spawn_executable, System.find_executable("perl")}, [
           :binary,
           :exit_status,
           args:
@@ -41,7 +44,9 @@ defmodule Koba.Command do
 
       collect(port, "", options[:progress], now(), options[:longest] || @limit)
     else
-      {"#{program} is not installed", 127}
+      if ServerMode.on?(),
+        do: {ServerMode.text(), 126},
+        else: {"#{program} is not installed", 127}
     end
   end
 

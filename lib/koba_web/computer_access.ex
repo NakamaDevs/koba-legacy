@@ -10,14 +10,26 @@ defmodule KobaWeb.ComputerAccess do
 
   require Logger
 
-  @doc "Calls the function only for a request of a program on this computer."
+  alias Koba.ServerMode
+
+  @doc """
+  Calls the function only for a request of a program on this computer. A server also accepts another computer
+  and the headers of its proxy, but only with its own name. See decision 21 of
+  `docs/specs/k36-sign-in-to-the-server.md`.
+  """
   def call(%{path_info: ["computer" | _]} = conn, function) do
-    if KobaWeb.Access.local?(conn) and get_req_header(conn, "origin") == [],
+    if known?(conn) and get_req_header(conn, "origin") == [],
       do: guard(conn, function),
       else: conn |> send_resp(403, "") |> halt()
   end
 
   def call(conn, function), do: function.(conn)
+
+  defp known?(conn) do
+    if ServerMode.on?(),
+      do: String.downcase(conn.host) == ServerMode.host(),
+      else: KobaWeb.Access.local?(conn)
+  end
 
   # Only the status 401 ends a connector, so an error here lets it try again.
   defp guard(conn, function) do

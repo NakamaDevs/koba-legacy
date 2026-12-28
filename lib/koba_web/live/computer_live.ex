@@ -51,7 +51,7 @@ defmodule KobaWeb.ComputerLive do
   def handle_info(_message, socket), do: {:noreply, socket}
 
   @impl true
-  def handle_event(_event, _params, %{assigns: %{work: %{allowed?: false}}} = socket),
+  def handle_event(_event, _params, %{assigns: %{work: %{computers?: false}}} = socket),
     do: {:noreply, put_flash(socket, :error, "Koba does not know you, so it changes nothing")}
 
   def handle_event("read", _params, socket), do: ask(socket, "read", %{})
@@ -126,7 +126,7 @@ defmodule KobaWeb.ComputerLive do
               </p>
             </div>
           </div>
-          <div :if={@work.allowed?} class="flex gap-2">
+          <div :if={@work.computers?} class="flex gap-2">
             <.button
               id="read-again"
               size="sm"
@@ -189,7 +189,7 @@ defmodule KobaWeb.ComputerLive do
                     <.facts item={clone} />
                   </div>
                   <.button
-                    :if={@work.allowed?}
+                    :if={@work.computers?}
                     size="icon"
                     variant="ghost"
                     phx-click="read-folder"

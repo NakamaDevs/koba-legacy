@@ -73,7 +73,7 @@ defmodule Koba.Cleanup.Disk do
 
   @doc "The working folder of each program of this user, or nil."
   def used_folders do
-    {text, _status} = System.cmd("lsof", ~w(-a -d cwd -Fn), stderr_to_stdout: true)
+    {text, _status} = Koba.Program.cmd("lsof", ~w(-a -d cwd -Fn), stderr_to_stdout: true)
     folders = for "n" <> path <- lines(text), do: path
     if folders == [], do: nil, else: folders
   rescue
@@ -81,7 +81,7 @@ defmodule Koba.Cleanup.Disk do
   end
 
   defp size(folders) do
-    {text, _status} = System.cmd("du", ["-sk" | folders], stderr_to_stdout: true)
+    {text, _status} = Koba.Program.cmd("du", ["-sk" | folders], stderr_to_stdout: true)
     sum(text)
   end
 
@@ -89,7 +89,7 @@ defmodule Koba.Cleanup.Disk do
     names = @build |> Enum.flat_map(&["-o", "-name", &1]) |> tl()
 
     {text, _status} =
-      System.cmd(
+      Koba.Program.cmd(
         "find",
         [folder, "-type", "d", "("] ++ names ++ ~w[) -prune -exec du -sk {} +],
         stderr_to_stdout: true
@@ -112,7 +112,7 @@ defmodule Koba.Cleanup.Disk do
   end
 
   defp volumes(names) do
-    case System.cmd("docker", ~w(volume ls --format {{.Name}}), stderr_to_stdout: true) do
+    case Koba.Program.cmd("docker", ~w(volume ls --format {{.Name}}), stderr_to_stdout: true) do
       {text, 0} ->
         for volume <- lines(text),
             String.starts_with?(volume, Enum.flat_map(names, &[&1 <> "-", &1 <> "_"])),
@@ -148,7 +148,7 @@ defmodule Koba.Cleanup.Disk do
   end
 
   defp git(directory, arguments) do
-    case System.cmd("git", ["--no-optional-locks", "-C", directory | arguments],
+    case Koba.Program.cmd("git", ["--no-optional-locks", "-C", directory | arguments],
            stderr_to_stdout: true
          ) do
       {text, 0} -> {:ok, String.trim_trailing(text)}

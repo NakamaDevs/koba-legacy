@@ -80,7 +80,9 @@ defmodule Koba.MixProject do
       {:bandit, "~> 1.5"},
       # The connection of a connector to its server. `req_llm` has the same package.
       # See docs/specs/k34-many-computers.md.
-      {:websockex, "== 0.5.2"}
+      {:websockex, "== 0.5.2"},
+      # The sign-in to a server. See docs/specs/k36-sign-in-to-the-server.md.
+      {:assent, "== 0.4.0"}
     ]
   end
 

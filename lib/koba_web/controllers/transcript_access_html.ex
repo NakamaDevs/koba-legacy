@@ -5,7 +5,14 @@ defmodule KobaWeb.TranscriptAccessHTML do
   def refused(assigns) do
     ~H"""
     <Layouts.app flash={@flash}>
-      <section id="sessions-refused" class="max-w-prose space-y-3">
+      <section :if={Koba.ServerMode.on?()} id="sessions-on-computers" class="max-w-prose space-y-3">
+        <h1 class="text-2xl font-semibold tracking-tight">Agent sessions stay on their computers</h1>
+        <p class="text-muted-foreground">
+          A session can have private text, so this server does not get it. Open Koba on the computer
+          where the agent worked.
+        </p>
+      </section>
+      <section :if={!Koba.ServerMode.on?()} id="sessions-refused" class="max-w-prose space-y-3">
         <h1 class="text-2xl font-semibold tracking-tight">
           Agent sessions open only on this computer
         </h1>

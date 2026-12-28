@@ -174,4 +174,19 @@ defmodule Koba.WorkspaceTest do
                ticket.("APP-2", "OLD-2")
              ])
   end
+
+  test "K36-AC16 a server looks in no folder", %{tmp_dir: root} do
+    clone = Path.join(root, "clone")
+    File.mkdir_p!(Path.join(clone, ".git"))
+    before = Application.fetch_env!(:koba, :workspace)
+    Application.put_env(:koba, :workspace, root)
+    on_exit(fn -> Application.put_env(:koba, :workspace, before) end)
+
+    Koba.ServerFixture.server!()
+    {:ok, counts} = github().()
+    read = fn -> {:ok, counts} end
+    assert :ok = Workspace.observe(&Workspace.scan/0, read)
+    assert Workspace.clones() == %{}
+    assert Workspace.sources() == ["Example/busy", "Example/cloud"]
+  end
 end

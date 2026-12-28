@@ -7,6 +7,10 @@
 # General application configuration
 import Config
 
+# The kind of this build. Only the one for production can be a server.
+# See docs/specs/k36-sign-in-to-the-server.md.
+config :koba, build: config_env()
+
 # The folder that holds all repositories: the parent folder of this one.
 config :koba, workspace: Path.expand("../..", __DIR__)
 

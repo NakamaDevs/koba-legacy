@@ -8,7 +8,9 @@ defmodule KobaWeb.Endpoint do
     store: :cookie,
     key: "_koba_key",
     signing_salt: "J4e7j53F",
-    same_site: "Lax"
+    same_site: "Lax",
+    # Only a build for production is a server with HTTPS.
+    secure: Application.compile_env!(:koba, :build) == :prod
   ]
 
   socket "/live", Phoenix.LiveView.Socket,
@@ -68,6 +70,10 @@ defmodule KobaWeb.Endpoint do
   plug Plug.Session, @session_options
   plug KobaWeb.Router
 
-  # A socket runs before the first plug, so its check is here.
-  def call(conn, options), do: KobaWeb.ComputerAccess.call(conn, &super(&1, options))
+  # A socket runs before the first plug, so these checks are here. The first one is only for a server.
+  def call(conn, options) do
+    KobaWeb.Guard.call(conn, fn conn ->
+      KobaWeb.ComputerAccess.call(conn, &super(&1, options))
+    end)
+  end
 end

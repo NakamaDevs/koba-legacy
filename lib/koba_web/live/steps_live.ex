@@ -27,7 +27,7 @@ defmodule KobaWeb.StepsLive do
     do: {:noreply, push_patch(socket, to: ~p"/steps?#{[repo: name]}")}
 
   def handle_event(_event, _params, %{assigns: %{work: %{allowed?: false}}} = socket),
-    do: {:noreply, put_flash(socket, :error, "Koba does not know you, so it changes nothing")}
+    do: {:noreply, put_flash(socket, :error, unknown(socket))}
 
   def handle_event("save", %{"number" => number, "text" => text} = params, socket) do
     number = String.to_integer(number)
@@ -66,6 +66,13 @@ defmodule KobaWeb.StepsLive do
   defp own?(:all, ""), do: true
   defp own?(_, _), do: false
 
+  defp unknown(socket),
+    do:
+      KobaWeb.WorkHook.refusal(
+        socket.assigns.work,
+        "Koba does not know you, so it changes nothing"
+      )
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -81,6 +88,8 @@ defmodule KobaWeb.StepsLive do
           this part. A form here changes only the text in Koba. To change a file, push it and fetch it.
         </p>
       </div>
+
+      <.no_work_here :if={@work.server?} />
 
       <form id="steps-repository" phx-change="select" class="max-w-md space-y-1 text-sm">
         <label for="steps-select" class="font-medium">Applies to</label>
@@ -163,7 +172,7 @@ defmodule KobaWeb.StepsLive do
                 <span class="block break-words whitespace-pre-line">{file.text}</span>
               </span>
             </summary>
-            <form phx-submit="save" class="mt-3 space-y-3">
+            <form :if={!@work.server?} phx-submit="save" class="mt-3 space-y-3">
               <input type="hidden" name="number" value={step.number} />
               <.textarea
                 id={"text-#{slug(@repository)}-#{step.number}"}

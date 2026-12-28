@@ -54,7 +54,12 @@ defmodule KobaWeb.TaskLive do
        )
        |> load()}
 
+  # This page has no check of a person. On a server, only the events that show more are good.
   @impl true
+  def handle_event(event, _params, %{assigns: %{work: %{server?: true}}} = socket)
+      when event not in ~w(more log open-span open-all open-item cancel),
+      do: {:noreply, put_flash(socket, :error, Koba.ServerMode.text())}
+
   def handle_event("run", _params, socket) do
     case Tasks.start(socket.assigns.task) do
       {:ok, :started} ->
@@ -408,7 +413,7 @@ defmodule KobaWeb.TaskLive do
               else: "Next time: #{local_time(@next)}."}
           </p>
         </div>
-        <div class="flex gap-2">
+        <div :if={!@work.server?} class="flex gap-2">
           <.button :if={!Tasks.read?(@task)} id="pause" variant="outline" phx-click="pause">
             <.lucide
               name={if @paused?, do: "lucide-calendar-check", else: "lucide-pause"}
@@ -435,8 +440,9 @@ defmodule KobaWeb.TaskLive do
         </div>
       </div>
 
-      <.task_alerts alerts={@alerts} />
-      <.task_queue queue={@queue} lanes={@lanes} />
+      <.no_work_here :if={@work.server?} />
+      <.task_alerts alerts={@alerts} act?={!@work.server?} />
+      <.task_queue queue={@queue} lanes={@lanes} act?={!@work.server?} />
 
       <.card id="workflow">
         <.card_header>
@@ -497,7 +503,7 @@ defmodule KobaWeb.TaskLive do
                   By hand for {step.by_hand} of {plural(step.total, "project")}
                 </p>
                 <.button
-                  :if={step_button?(@task, @run, step.key)}
+                  :if={!@work.server? and step_button?(@task, @run, step.key)}
                   id={"run-step-" <> step.key}
                   variant="outline"
                   size="sm"
@@ -796,7 +802,7 @@ defmodule KobaWeb.TaskLive do
                     {by_hand(item, key)}
                   </p>
                   <button
-                    :if={@run.finished_at != nil and Tasks.can_run?(item, key)}
+                    :if={!@work.server? and @run.finished_at != nil and Tasks.can_run?(item, key)}
                     type="button"
                     phx-click="step"
                     phx-value-key={key}

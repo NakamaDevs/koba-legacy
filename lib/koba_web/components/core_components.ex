@@ -363,6 +363,7 @@ defmodule KobaWeb.CoreComponents do
   @doc "What waits to start, and the places of each kind of work. The page handles `unqueue`."
   attr :queue, :list, required: true
   attr :lanes, :map, default: nil
+  attr :act?, :boolean, default: true, doc: "whether the page has buttons"
 
   def task_queue(assigns) do
     ~H"""
@@ -384,6 +385,7 @@ defmodule KobaWeb.CoreComponents do
           <.lucide name="lucide-hourglass" class="size-3.5 text-muted-foreground" />
           <span>{job.task["name"]}: {job.about}, waits</span>
           <button
+            :if={@act?}
             type="button"
             phx-click="unqueue"
             phx-value-number={job.number}
@@ -402,6 +404,7 @@ defmodule KobaWeb.CoreComponents do
 
   @doc "The open warnings about tasks. The page handles the event `dismiss`."
   attr :alerts, :list, required: true
+  attr :act?, :boolean, default: true, doc: "whether the page has buttons"
 
   def task_alerts(assigns) do
     assigns = assign(assigns, kinds: @alerts)
@@ -437,6 +440,7 @@ defmodule KobaWeb.CoreComponents do
             See the run
           </.link>
           <SaladUI.Button.button
+            :if={@act?}
             size="sm"
             variant="outline"
             phx-click="dismiss"

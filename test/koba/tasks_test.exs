@@ -444,4 +444,13 @@ defmodule Koba.TasksTest do
     poller!()
     assert %{until: %DateTime{}} = Tasks.rest(Tasks.find(@tickets))
   end
+
+  test "K36-AC16 a server has only the reads of GitHub and Linear, and no review" do
+    config!([@task])
+    assert Tasks.find("daily")
+    Koba.ServerFixture.server!()
+    assert Enum.map(Tasks.all(), & &1["id"]) == ~w(read-tickets read-pulls read-workspace)
+    refute inspect(Tasks.all()) =~ "clones"
+    assert Tasks.find("daily") == nil
+  end
 end

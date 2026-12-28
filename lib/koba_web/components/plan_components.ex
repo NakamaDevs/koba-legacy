@@ -33,7 +33,11 @@ defmodule KobaWeb.PlanComponents do
         </.card_description>
       </.card_header>
       <.card_content class="space-y-6">
-        <p :if={@missing != [] or @repositories == []} id="no-clones" class="text-sm break-words">
+        <p
+          :if={!@work.server? and (@missing != [] or @repositories == [])}
+          id="no-clones"
+          class="text-sm break-words"
+        >
           Koba found no clone of {if @missing == [],
             do: "a repository",
             else: Enum.join(@missing, ", ")} on this computer. The model reads the clone, so it cannot
@@ -82,7 +86,7 @@ defmodule KobaWeb.PlanComponents do
             </.button>
           </div>
         </form>
-        <p :if={!@work.allowed?} class="text-sm text-muted-foreground">
+        <p :if={!@work.allowed? and !@work.server?} class="text-sm text-muted-foreground">
           Koba does not know you, so you can only read the plans here.
         </p>
 
@@ -269,6 +273,7 @@ defmodule KobaWeb.PlanComponents do
             again, or add this draft as it is.
           </p>
           <.button
+            :if={!@work.server?}
             type="button"
             size="sm"
             variant="outline"
@@ -277,14 +282,14 @@ defmodule KobaWeb.PlanComponents do
           >
             Write the drafts again
           </.button>
-          <p class="text-xs text-muted-foreground">
+          <p :if={!@work.server?} class="text-xs text-muted-foreground">
             The model writes all drafts of this plan again. Each run costs money.
           </p>
         </div>
         <p :if={@item.error} data-item-error class="text-sm text-red-700 dark:text-red-400">
           {@item.error}
         </p>
-        <div class="flex flex-wrap items-center gap-2">
+        <div :if={!@work.server?} class="flex flex-wrap items-center gap-2">
           <select :if={length(@targets) > 1} name="target" aria-label="Tracker" class={@select}>
             <option
               :for={{value, name} <- @targets}

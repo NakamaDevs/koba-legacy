@@ -29,6 +29,21 @@ defmodule Koba.ApplicationTest do
            ]
   end
 
+  test "K36-AC16 a server has only the readers of GitHub and Linear" do
+    ids = Enum.map(Koba.Application.server(), &Supervisor.child_spec(&1, []).id)
+    others = ids -- Enum.map(Koba.Application.children(true), &Supervisor.child_spec(&1, []).id)
+    assert others == []
+
+    assert Enum.drop(ids, 6) == [
+             Koba.Computers.Connections,
+             Koba.Work.Programs,
+             KobaWeb.Endpoint,
+             Koba.Observer.Poller,
+             Koba.Pulls.Poller,
+             Koba.Workspace.Poller
+           ]
+  end
+
   test "K34-AC15 no connector starts with Koba" do
     refute Enum.any?(Koba.Application.children(true), &(inspect(&1) =~ "Connector"))
   end

@@ -5,7 +5,7 @@ defmodule Koba.Api.Act do
   See `docs/specs/k31-act-from-outside.md`.
   """
 
-  alias Koba.{Board, Cleanup, Observer, Work}
+  alias Koba.{Board, Cleanup, Observer, ServerMode, Work}
   alias Koba.Api.Answer
   alias Koba.Work.{Permission, Question, Questions, Server}
 
@@ -52,7 +52,14 @@ defmodule Koba.Api.Act do
   defp help("answer"), do: "It must be a text that is not empty, of at most #{@longest} bytes."
 
   @doc "Starts a run with the function of the button, or gives the active run."
-  def start(repository, number, fields) do
+  def start(repository, number, fields),
+    do: here(fn -> start_here(repository, number, fields) end)
+
+  # A server refuses each action before all else. See `docs/specs/k36-sign-in-to-the-server.md`.
+  defp here(action),
+    do: if(ServerMode.on?(), do: error("no_work_here", ServerMode.text()), else: action.())
+
+  defp start_here(repository, number, fields) do
     number = Answer.number(number)
 
     with nil <- active(repository, [number]),
@@ -79,7 +86,9 @@ defmodule Koba.Api.Act do
   defp started(run, started?), do: run |> about() |> Map.put(:started, started?)
 
   @doc "Stops the active run with the function of the button."
-  def stop(repository, number) do
+  def stop(repository, number), do: here(fn -> stop_here(repository, number) end)
+
+  defp stop_here(repository, number) do
     numbers =
       case open(Observer.known(repository), Answer.number(number)) do
         nil -> [number]
@@ -96,7 +105,9 @@ defmodule Koba.Api.Act do
   end
 
   @doc "Answers a question. The answer is a name as the API shows it, or other words."
-  def answer(id, answer) do
+  def answer(id, answer), do: here(fn -> answer_here(id, answer) end)
+
+  defp answer_here(id, answer) do
     with true <- id =~ ~r/\A[1-9]\d{0,17}\z/,
          %Question{} = question <- Questions.get(String.to_integer(id)),
          {:ok, answer} <- name(question, String.trim(answer)),

@@ -56,6 +56,37 @@ KOBA_TRANSCRIPT_ACCESS = "local"         # Who can open the agent sessions: "loc
 KOBA_NOTIFICATIONS = "off"               # Only if you do not want the notifications of macOS
 ```
 
+### On a server
+
+Koba can run on a server, behind a reverse proxy with HTTPS. There, only one owner can sign in, with an OpenID
+provider such as the one of your other private sites. This needs the build for production, and these settings of
+its environment. Without one of them, Koba does not start.
+
+| Setting | What it has |
+|---|---|
+| `KOBA_SERVER` | `true` |
+| `PHX_HOST` | The name of the server, for example `koba.example.com`, without `https://`, a port, or a path |
+| `KOBA_OPENID_ISSUER` | The address of the provider, exactly as its `issuer` in `/.well-known/openid-configuration` |
+| `KOBA_OPENID_SUBJECT` | The fixed subject ID (`sub`) of the owner. Not a name or an email address |
+| `KOBA_OPENID_CLIENT_ID` | The client of Koba at the provider |
+| `KOBA_OPENID_CLIENT_SECRET` | The secret of this client |
+| `DATABASE_URL` | The PostgreSQL database |
+| `SECRET_KEY_BASE` | A random text of at least 64 bytes, from `mix phx.gen.secret` |
+| `GITHUB_TOKEN` | Optional. Koba reads GitHub only with it |
+
+At the provider, make a client with the code flow, a secret, and `RS256`. Its only address for the return is
+`https://PHX_HOST/sign-in/callback`, with your name of the server.
+
+- The proxy must keep the `Host` header, set `x-forwarded-proto`, and pass WebSocket connections. `GET /health` gives
+  `ok` without a sign-in, and no data.
+- A session ends after 24 hours. "Sign out" ends it at once, but only in Koba and not at the provider. To end all
+  sessions, change `SECRET_KEY_BASE` and start Koba again.
+- The server starts no agent and no program. It reads GitHub, Linear, and `koba.json`, and it has no clones and no agent
+  sessions. Use Koba on your computer for this work.
+- A connector of your computer can connect to it, with the address `https://PHX_HOST` in `connector.json`.
+- The command `koba` and an AI application cannot sign in, so they work only with a Koba on their own computer.
+- The clock of the server must be correct, because a token is good only for a short time.
+
 ### Agent sessions
 
 The Sessions page shows the agent sessions in the [Entire](https://entire.io) checkpoints of your local
@@ -256,8 +287,9 @@ See [the rules](docs/specs/k33-use-koba-through-mcp.md).
 A small Koba, the connector, sends the state of the clones, the worktrees, and the Rex server of its computer to your
 Koba. It only reads, it opens no port, and it needs no database.
 
-**In this version, a connector from another address is not possible.** Koba has no sign-in yet, so the server and the
-connector must be on the same computer. Do not make a tunnel for a connector, such as SSH port forwarding.
+**Without the settings of [a server](#on-a-server), a connector from another address is not possible.** Then the Koba
+that shows the page and the connector must be on the same computer. Do not make a tunnel for a connector, such as SSH
+port forwarding.
 
 1. On the computer of the connector, write `~/.koba/connector.json`. It decides what the server can see:
 

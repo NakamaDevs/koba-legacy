@@ -1,7 +1,7 @@
 defmodule Koba.Workspace do
   @moduledoc "All repositories of the workspace, their activity, and the local work."
 
-  alias Koba.{Config, Flow, Pulls, Repo}
+  alias Koba.{Config, Flow, Pulls, Repo, ServerMode}
   alias Koba.Tickets.Progress
   alias Koba.Workspace.{Local, Read}
 
@@ -184,7 +184,10 @@ defmodule Koba.Workspace do
     found && Path.join(Application.fetch_env!(:koba, :workspace), found["path"])
   end
 
-  defp scan do
+  @doc "The clones on this computer, and their work. A server has none, so it looks in no folder."
+  def scan, do: if(ServerMode.on?(), do: %{repositories: [], tickets: %{}}, else: clones_here())
+
+  defp clones_here do
     config = config()
     root = Application.fetch_env!(:koba, :workspace)
     repositories = Local.scan(root, config["skip_folders"])

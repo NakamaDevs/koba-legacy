@@ -516,7 +516,7 @@ defmodule Koba.Workspace.Local do
   end
 
   defp run(directory, arguments) do
-    case System.cmd("git", ["--no-optional-locks", "-C", directory | arguments],
+    case Koba.Program.cmd("git", ["--no-optional-locks", "-C", directory | arguments],
            stderr_to_stdout: true,
            env: [{"TZ", "UTC"}]
          ) do
