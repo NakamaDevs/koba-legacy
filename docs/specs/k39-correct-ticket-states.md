@@ -51,7 +51,8 @@ ticket goes away without a sign.
 
    In each group, the priority decides, and then the date. Each line says whose ticket it is, and its priority.
 9. **The tracker says who "you" are.** GitHub has `isViewer` and Linear has `isMe` for each assignee. Koba saves only
-   "me", "another person", or "nobody", and no name. This is not a list of people: that is the work of issue #48, and its
+   "me", "other", or "nobody", and no name. The page says "another account", because a person can have more than one
+   account. This is not a list of people: that is the work of issue #48, and its
    list can replace this rule.
 10. **The priority comes from the tracker.** Linear has one. On GitHub, it is the field `Priority` of the board, with the
     names Urgent, High, Medium, and Low, or P0 to P3.
