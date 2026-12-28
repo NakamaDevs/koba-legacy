@@ -4,6 +4,8 @@ defmodule Koba.UnplacedTest do
   alias Koba.Tickets.Ticket
   alias Koba.{Unplaced, Workspace}
 
+  setup {Koba.FolderFixture, :folder}
+
   @shop %{"id" => "p9", "name" => "Shop"}
 
   defp found(number, project, aliases \\ []),
@@ -54,7 +56,6 @@ defmodule Koba.UnplacedTest do
     assert [%{tickets: [%{number: "EX-3"}]}] = Unplaced.report(tickets).groups
   end
 
-  @tag :tmp_dir
   test "K39-AC5 a project that is now in the file goes away at once", %{tmp_dir: root} do
     :ok = observe([found("EX-1", @shop)])
     path = Path.join(root, "koba.json")
