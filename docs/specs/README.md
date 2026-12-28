@@ -42,11 +42,13 @@ earlier one then names it.
 | [K35](k35-new-tables-lose-no-data.md) | A migration that only makes new tables loses no data | [#67](https://github.com/NakamaDevs/koba/issues/67) | `v0.26.1` |
 | [K36](k36-sign-in-to-the-server.md) | Sign in to the server with the OpenID provider of the owner | [#74](https://github.com/NakamaDevs/koba/issues/74) | `v0.27.0` |
 | [K38](k38-open-the-tab-of-a-step.md) | Open the right tab of a step in the Rex app | [#76](https://github.com/NakamaDevs/koba/issues/76) | `v0.27.1` |
+| [K40](k40-steps-of-a-repository.md) | Each repository defines its steps, with outcome, evidence, and context | [#55](https://github.com/NakamaDevs/koba/issues/55) | Spec only |
 
 ## Not written yet
 
 These issues have the status `Needs spec` on the [board](../project-board.md). The next free
-number is K39. K37 is for [#58](https://github.com/NakamaDevs/koba/issues/58), which is in work.
+number is K42. In work are K37 for [#58](https://github.com/NakamaDevs/koba/issues/58), K39 for the states of tickets, and K41 for
+[#81](https://github.com/NakamaDevs/koba/issues/81).
 
 | Issue | What the spec must decide |
 |---|---|
