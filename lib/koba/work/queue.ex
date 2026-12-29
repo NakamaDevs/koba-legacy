@@ -243,9 +243,6 @@ defmodule Koba.Work.Queue do
   def text(:later), do: "Is for later, so Koba does not start it"
   def text({:after, number}), do: "Waits until #{name(number)} is done"
 
-  def text({:repository, run}),
-    do: "Waits for #{name(run.number)}, because it works in the same repository"
-
   def text({:places, target}),
     do: "Waits for a place. This computer can run #{tickets(target)} now."
 
@@ -291,11 +288,12 @@ defmodule Koba.Work.Queue do
 
   @doc """
   Says for each line that waits why it cannot start now, or nil when it starts. The lines are in their order.
-  Count places on each computer. A waiting account keeps its repository but releases its place.
+  Count places on each computer. A waiting account releases its place. Tickets of one repository can work together,
+  because each one has its own worktree, and `conflict/2` holds a ticket that changes the same file.
   """
   def plan(lines, facts) do
     {plan, _} =
-      Enum.map_reduce(lines, {facts.busy, facts.repositories}, fn line, {busy, repositories} ->
+      Enum.map_reduce(lines, facts.busy, fn line, busy ->
         key = String.downcase(line.repository)
         node = node_for(line, facts.setting)
         target = if node, do: facts.setting.heavy_steps || 1, else: facts.capacity.target
@@ -307,17 +305,14 @@ defmodule Koba.Work.Queue do
             line.after && not facts.done?.(line.repository, line.after) -> {:after, line.after}
             facts.stop -> {:stop, facts.stop}
             key in facts.failed -> {:failures, line.repository}
-            repositories[key] -> {:repository, repositories[key]}
             target == 0 -> {:capacity, facts.capacity.cause}
             Map.get(busy, node, 0) >= target -> full(node, target, facts.capacity)
             true -> nil
           end
 
         if reason,
-          do: {{line, reason}, {busy, repositories}},
-          else:
-            {{line, nil},
-             {Map.update(busy, node, 1, &(&1 + 1)), Map.put(repositories, key, line)}}
+          do: {{line, reason}, busy},
+          else: {{line, nil}, Map.update(busy, node, 1, &(&1 + 1))}
       end)
 
     plan
@@ -361,7 +356,6 @@ defmodule Koba.Work.Queue do
       stop: stop(setting, cost),
       cost: cost,
       busy: Enum.frequencies_by(occupying, & &1.server),
-      repositories: Map.new(works, &{String.downcase(&1.repository), &1}),
       done?: &done?/2
     }
   end

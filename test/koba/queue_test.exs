@@ -19,7 +19,7 @@ defmodule Koba.QueueTest do
     if not Application.get_env(:koba, :durable_steps), do: start_supervised!(Koba.Jido)
     root = agents!()
 
-    # The clone is for all repositories, because the queue has at most one ticket of each one at the same time.
+    # The clone is for all repositories.
     names = for name <- ~w(repo one two three four), do: "example/#{name}"
 
     config = %{
@@ -142,7 +142,7 @@ defmodule Koba.QueueTest do
     })
   end
 
-  test "K54-AC5 two tickets work, one for each repository, and today is first" do
+  test "K54-AC5 the free places of the computer decide, also for one repository" do
     week = add!("one", 1, %{"due" => "week"})
     add!("two", 1, %{"due" => "later"})
     a = add!("repo", 1)
@@ -153,13 +153,14 @@ defmodule Koba.QueueTest do
     assert text(a) == "Waits until you start the queue"
 
     Queue.start()
-    assert started() == ["repo#1", "three#1"]
+
+    # The limit of this test is 2. Both tickets are of one repository, and each has its own worktree.
+    assert started() == ["repo#1", "repo#2"]
     assert started() == []
-    assert text(b) =~ "Waits for #1, because it works in the same repository"
     assert text(week) == "Waits for a place. This computer can run 2 tickets now."
 
     done!(a)
-    assert started() == ["repo#2"]
+    assert started() == ["three#1"]
     assert %{done_at: %DateTime{}, ended_at: %DateTime{}} = line(a)
     done!(b)
     assert started() == ["one#1"]
@@ -264,9 +265,9 @@ defmodule Koba.QueueTest do
     held = wait_for(second.id, &(&1.held == "files"))
     assert held.message == "Step 6 waits for example/repo #1, because both change lib/b.ex."
     assert Work.wait(held) == :files
-    # It has no place, and its repository has no other ticket.
+    # It has no place, so another ticket of its repository can start.
     line = add!("repo", 4)
-    assert text(line) =~ "it works in the same repository"
+    refute text(line) =~ "repository"
 
     Work.update(first, state: "waits", step: 20)
     :ok = Server.places()
@@ -358,6 +359,8 @@ defmodule Koba.QueueTest do
 
   test "Three failures isolate one repository and leave other work eligible" do
     lines = for number <- 1..4, do: add!("one", number)
+    # One place, so the failures come one after the other.
+    Work.save_setting(heavy_steps: 1)
     Queue.start()
 
     for {line, number} <- Enum.with_index(Enum.take(lines, 3), 1) do
@@ -365,6 +368,7 @@ defmodule Koba.QueueTest do
       fail!(line)
     end
 
+    Work.save_setting(heavy_steps: 2)
     add!("two", 1)
     assert started() == ["two#1"]
     assert %{state: "on"} = Queue.view()
@@ -444,7 +448,7 @@ defmodule Koba.QueueTest do
     assert started() == []
   end
 
-  test "An account wait frees a slot without allowing another writer in the same repository" do
+  test "An account wait frees a slot, also for its repository" do
     run = run!(5, [], [])
 
     {:ok, _} =
@@ -454,8 +458,8 @@ defmodule Koba.QueueTest do
     add!("one", 1)
     add!("two", 1)
     Queue.start()
-    assert started() == ["one#1", "two#1"]
-    assert waits() == ["repo#1"]
+    assert started() == ["repo#1", "one#1"]
+    assert waits() == ["two#1"]
   end
 
   test "An unexpected runner exit recovers once under supervision" do

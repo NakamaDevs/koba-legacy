@@ -15,16 +15,17 @@ The owner puts tickets in an order. Koba works through them, and says for each o
 3. **The owner starts and pauses the queue.** A new queue is paused, and it adds and moves tickets also then.
 4. **In a pause, the open step ends, and the next one does not start.** No work is lost. After the pause, the ticket goes
    on with this step. This is only for tickets that the queue started.
-5. **Two tickets work at the same time, and one for each repository.** Agents that the owner started by hand count too. A
+5. **The free resources of the computer decide how many tickets work** ([K61](k61-adaptive-capacity.md)). There is no
+   limit for a repository, because each ticket has its own worktree. A number that the owner saves is a maximum. The
+   owner decided this on 2026-12-29. The first version had two tickets and one for each repository. Agents that the owner started by hand count too. A
    ticket that waits for a person has no place. The heavy steps keep their own places
    ([K46](k46-stay-up-on-a-busy-computer.md)).
-6. **After an answer, a ticket goes on at once.** Then there can be one more than two for some time, and nothing new
+6. **After an answer, a ticket goes on at once.** Then there can be one more than the places for some time, and nothing new
    starts.
 7. **"After #N"** waits until the run of #N did all its steps, with the release, or until #N is closed. It is a ticket of
    the same repository. Koba refuses a circle.
 8. **Two tickets of one repository do not change the same file at the same time.** The files are the ones of the plans
-   (steps 3 and 5). The second ticket waits before step 6 until the first one is done or stopped. It has no place then,
-   but its repository gets no other ticket.
+   (steps 3 and 5). The second ticket waits before step 6 until the first one is done or stopped. It has no place then.
 9. **The queue starts nothing** in a pause, after three failures one after the other, at the limit of the cost for the
    day, and while Claude has a usage limit. Tickets that work go on, except in a pause. After three failures only the
    owner starts the queue again. A failure is an error, or the question after the last try of K23.
@@ -71,7 +72,7 @@ Scenario: K54-AC4 The limit of the cost
   Then no new ticket starts
 
 Scenario: K54-AC5 The order and the places
-  Then two tickets work, one for each repository, today before this week, and never a line for later
+  Then as many tickets work as this computer has places, also of one repository, today before this week, and never a line for later
 
 Scenario: K54-AC6 A pause
   When the owner pauses the queue
