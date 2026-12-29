@@ -392,6 +392,7 @@ mise run git-hooks:install   # run it before each push
 - [K46: stay up on a busy computer](docs/specs/k46-stay-up-on-a-busy-computer.md)
 - [K47: show the current cycle first, by priority and date](docs/specs/k47-current-cycle-first.md)
 - [K50: a model for each step, and a better one after a failure](docs/specs/k50-model-of-a-step.md)
+- [K53: say why a read failed](docs/specs/k53-say-why-a-read-failed.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)
 - `lib/koba/tickets/rules.ex` holds the state rules. They do not use Jido.

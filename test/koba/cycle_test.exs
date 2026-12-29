@@ -58,6 +58,21 @@ defmodule Koba.CycleTest do
     assert Enum.map(marked, & &1.in_cycle) == [true, false, nil, nil, false, nil]
   end
 
+  test "K53-AC4 a ticket whose board is not known stays, also when others have a board" do
+    refused = %{"source" => nil, "why" => "no_access"}
+
+    tickets =
+      Cycle.mark([
+        ticket(1),
+        ticket(2, cycle: refused),
+        ticket(3, cycle: %{"source" => nil, "why" => "no_board"})
+      ])
+
+    assert Enum.map(tickets, & &1.in_cycle) == [true, nil, false]
+    assert tickets |> Cycle.show(:current) |> numbers() == [1, 2]
+    assert Enum.map(Cycle.sources(tickets), & &1.source) == [%{"source" => "status"}, refused]
+  end
+
   test "K47-AC5 an answer of the owner and an agent keep a ticket" do
     out = %{"source" => "status", "current" => false}
     finding = &%Finding{state: &1, rule: &2, waiting_for: &3}

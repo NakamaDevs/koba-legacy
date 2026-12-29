@@ -10,6 +10,15 @@
   Koba works as before.
 - The page of a run shows the model of each try, and a report shows the tries, the corrections, the time, and the cost.
 - With a setting, a later review reads only what changed since the last one.
+- When GitHub or Linear does not answer, Home and Tickets say so, and the last good tickets stay.
+- `"first_view": "all"` in `koba.json` shows all open tickets first.
+- Home and Tickets say how many tickets of the current cycle have no repository.
+
+### Fixed
+
+- Koba keeps the tickets of a private repository when GitHub refuses only its project board. The page says that the cycle
+  is not known.
+- "checks not known" is on each pull request whose checks GitHub refuses. Before, some of them said nothing.
 
 ## [0.29.0] - 2026-12-28
 

@@ -64,7 +64,8 @@ defmodule Koba.Unplaced do
       end)
       |> Enum.sort_by(&{&1.project == nil, -length(&1.tickets), &1.project["name"]})
 
-    %{count: length(tickets), groups: groups, read_at: read.read_at}
+    in_cycle = Enum.count(tickets, & &1["in_cycle"])
+    %{count: length(tickets), in_cycle: in_cycle, groups: groups, read_at: read.read_at}
   end
 
   defp text(%{"id" => id, "name" => name}),
