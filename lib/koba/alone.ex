@@ -12,7 +12,7 @@ defmodule Koba.Alone do
   @lock 5_106_975_071
   # The connection of a Koba that stopped can stay for a moment.
   @wait :timer.seconds(10)
-  @database :timer.seconds(60)
+  @database :timer.seconds(10)
   @again :timer.seconds(5)
   @text "Another Koba uses this database, so this one does not start. Stop the other one first, or use " <>
           "another database."
@@ -33,11 +33,18 @@ defmodule Koba.Alone do
 
     {:ok, connection} = Postgrex.start_link(config)
 
+    first(connection, options[:wait] || @wait)
+  end
+
+  # Without an answer, Koba cannot know if it is alone. It waits, because a slow database never ends Koba (K46).
+  defp first(connection, wait) do
     receive do
       {:lock, true} -> {:ok, connection}
-      {:lock, false} -> wait(connection, now() + (options[:wait] || @wait))
+      {:lock, false} -> wait(connection, now() + wait)
     after
-      @database -> {:stop, {:shutdown, "The database gives no answer, so Koba does not start."}}
+      @database ->
+        Logger.warning("The database gives no answer. Koba starts when it answers.")
+        first(connection, wait)
     end
   end
 

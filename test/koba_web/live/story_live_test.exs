@@ -277,6 +277,21 @@ defmodule KobaWeb.StoryLiveTest do
     assert has_element?(view, "#earlier-steps", "1. Backlog")
   end
 
+  test "K50-AC2 the page shows the model of each try", %{conn: conn} do
+    run!(%{step: 7}, [
+      {2, "claude", "failed", [asked_model: "haiku", model: "claude-haiku-4-5"]},
+      {2, "claude", "done", [asked_model: "opus", model: "claude-opus-4-8"] ++ said("Small.")},
+      {3, "claude", "done", said("The spec is ready.")},
+      {7, "claude", "working", [asked_model: "sonnet"]}
+    ])
+
+    view = open(conn)
+    assert has_element?(view, "#run-step-2 [data-model]", "claude-opus-4-8")
+    assert has_element?(view, "#run-step-2-more", ": error, claude-haiku-4-5")
+    refute has_element?(view, "#run-step-3 [data-model]")
+    assert has_element?(view, "#run-step-7 [data-model]", "sonnet")
+  end
+
   test "K23-AC33 all steps are done, also in the lists", %{conn: conn} do
     report = "# Report\n\nAll is **good**."
 

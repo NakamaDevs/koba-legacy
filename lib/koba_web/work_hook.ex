@@ -84,7 +84,9 @@ defmodule KobaWeb.WorkHook do
           |> show_question(),
         else: socket
 
-    if socket.assigns[:last_runs], do: assign(socket, :last_runs, Work.last()), else: socket
+    if socket.assigns[:last_runs],
+      do: socket |> assign(:last_runs, Work.last()) |> KobaWeb.AgentsLive.heavy(),
+      else: socket
   end
 
   defp event("work-" <> _, _params, %{assigns: %{work: %{allowed?: false}}} = socket),

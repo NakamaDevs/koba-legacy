@@ -198,12 +198,28 @@ defmodule KobaWeb.CoreComponents do
         <p :if={pull.reasons != []} class="text-muted-foreground">
           {Enum.join(pull.reasons, ", ")}
         </p>
+        <.pull_signs signs={pull.signs} />
       </div>
       <p :if={@more > 0} class="text-muted-foreground">and {@more} more</p>
       <p :if={@merged > 0} class="text-muted-foreground">
         {@merged} merged, {Koba.Flow.text(@place)}
       </p>
     </div>
+    """
+  end
+
+  @doc "What is good about an open pull request, such as an approved review."
+  attr :signs, :list, required: true
+
+  def pull_signs(assigns) do
+    ~H"""
+    <span
+      :if={@signs != []}
+      data-signs
+      class="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400"
+    >
+      <.lucide name="lucide-check" /> {Enum.join(@signs, ", ")}
+    </span>
     """
   end
 
@@ -279,12 +295,59 @@ defmodule KobaWeb.CoreComponents do
     """
   end
 
-  @doc "The tickets that wait for the owner, the oldest first."
+  @doc "Warns about closed tickets whose pull request is still open. `tickets` is from `Koba.Cleanup.open_pulls/2`."
+  attr :tickets, :list, required: true
+
+  def closed_with_pulls(assigns) do
+    ~H"""
+    <.alert :if={@tickets != []} id="closed-with-pulls">
+      <.lucide
+        name="lucide-triangle-exclamation-point"
+        class="text-amber-700 dark:text-amber-400"
+      />
+      <.alert_title>
+        {plural(length(@tickets), "closed ticket has", "closed tickets have")} an open pull request
+      </.alert_title>
+      <.alert_description>
+        <p>
+          A closed ticket is not in the list of open tickets. Merge or close its pull request, or open the ticket again.
+        </p>
+        <ul class="mt-2 space-y-2">
+          <li :for={ticket <- @tickets}>
+            <a href={ticket.url} class="font-medium underline-offset-4 hover:underline">
+              {number(ticket.number)} {ticket.title}
+            </a>
+            <p :for={pull <- ticket.pulls} class="flex flex-wrap items-center gap-x-2 text-xs">
+              <a href={pull.url} class="underline underline-offset-4">
+                {pull.repository} #{pull.number}
+              </a>
+              <.pull_state state={pull.state} />
+              <span :if={pull.reasons != []}>{Enum.join(pull.reasons, ", ")}</span>
+              <.pull_signs signs={pull.signs} />
+            </p>
+          </li>
+        </ul>
+      </.alert_description>
+    </.alert>
+    """
+  end
+
+  @whose %{
+    me: {"lucide-user", "Assigned to you"},
+    agent: {"lucide-bot", "Your agent waits"},
+    nobody: {"lucide-user", "No assignee"},
+    other: {"lucide-users", "Assigned to another account"}
+  }
+  @priorities %{1 => "Urgent", 2 => "High", 3 => "Medium", 4 => "Low"}
+
+  @doc "The tickets that wait for a person, in the order of `Koba.Board.with_agents/2`."
   attr :tickets, :list, required: true
   attr :repository?, :boolean, default: true
   attr :work, :map, required: true
 
   def waiting_card(assigns) do
+    assigns = assign(assigns, whose: @whose, priorities: @priorities)
+
     ~H"""
     <.card id="waiting-for-you">
       <.card_header>
@@ -293,8 +356,17 @@ defmodule KobaWeb.CoreComponents do
       </.card_header>
       <.card_content :if={@tickets != []}>
         <ul class="divide-y">
-          <li :for={ticket <- @tickets} class="space-y-1 py-4 first:pt-0 last:pb-0">
-            <.repository_name :if={@repository?} repository={ticket.repository} />
+          <li
+            :for={ticket <- @tickets}
+            data-waiting={ticket.number}
+            class="space-y-1 py-4 first:pt-0 last:pb-0"
+          >
+            <p
+              :if={@repository? or length(ticket.repositories) > 1}
+              class="flex flex-wrap gap-x-3 gap-y-1"
+            >
+              <.repository_name :for={name <- ticket.repositories} repository={name} />
+            </p>
             <div class="flex items-start justify-between gap-4">
               <.link
                 navigate={ticket_path(ticket)}
@@ -306,6 +378,20 @@ defmodule KobaWeb.CoreComponents do
             </div>
             <KobaWeb.QuestionComponents.question_line asking={Koba.Work.of(@work.asking, ticket)} />
             <p class="text-sm">{ticket.finding.quote}</p>
+            <p
+              :if={@whose[ticket.whose] || ticket.priority}
+              class="flex flex-wrap items-center gap-x-3 text-sm"
+            >
+              <span
+                :if={whose = @whose[ticket.whose]}
+                data-whose={ticket.whose}
+                class="inline-flex items-center gap-1"
+              >
+                <.lucide name={elem(whose, 0)} /> {elem(whose, 1)}
+              </span>
+              <span :if={ticket.priority}>Priority: {@priorities[ticket.priority]}</span>
+            </p>
+            <KobaWeb.CycleComponents.plan_line ticket={ticket} priority?={false} />
             <p class="text-sm text-muted-foreground">
               Since {Calendar.strftime(ticket.finding.since, "%Y-%m-%d")}
               <span :if={step = Koba.Work.step(@work.active, ticket)}>

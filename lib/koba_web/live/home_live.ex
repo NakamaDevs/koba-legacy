@@ -2,46 +2,67 @@ defmodule KobaWeb.HomeLive do
   @moduledoc "What is pressing in all repositories."
   use KobaWeb, :live_view
 
-  alias Koba.{Board, Observer, Workspace}
+  alias Koba.{Board, Cleanup, Cycle, Observer, Pulls, Trackers, Unplaced, Workspace}
 
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket) do
       Observer.subscribe()
       Workspace.subscribe()
+      Pulls.subscribe()
+      Cleanup.subscribe()
     end
 
     {:ok, socket |> assign(page_title: "Home") |> load()}
   end
 
   @impl true
-  def handle_info(event, socket) when event in [:observed, :workspace_observed],
-    do: {:noreply, load(socket)}
+  def handle_params(params, _uri, socket), do: {:noreply, assign(socket, choice: choice(params))}
 
-  defp load(socket),
-    do: assign(socket, report: Board.report(), config_error: Workspace.report().config_error)
+  @impl true
+  def handle_info(event, socket)
+      when event in [:observed, :workspace_observed, :pulls_observed, :cleanup_observed],
+      do: {:noreply, load(socket)}
+
+  defp load(socket) do
+    board = Board.report()
+    workspace = Workspace.report()
+
+    assign(socket,
+      report: board,
+      unplaced: Unplaced.report(board.tickets),
+      failures: Observer.failures(),
+      key_missing?: Trackers.key_missing?(workspace.config),
+      closed: Cleanup.open_pulls([], board.tickets),
+      config_error: workspace.config_error
+    )
+  end
 
   @impl true
   def render(assigns) do
     # Not with the name of the saved value: LiveView would compare it with that one, and not with the
     # last one on the page.
     board = Board.with_agents(assigns.report, assigns.work)
+    %{show: show, order: order} = assigns.choice
 
     in_work =
       board.tickets
+      |> Cycle.show(show)
       |> Enum.filter(&(Board.in_work?(&1) and &1.finding.waiting_for != :person))
-      |> Enum.sort_by(
-        &{-((&1.step && &1.step.number) || 0), &1.repository, Board.order(&1.number)}
-      )
+      |> Cycle.sort(order)
 
-    {busy, quiet} = Enum.split_with(board.repositories, &(&1.active > 0 or &1.in_work > 0))
+    {projects, quiet} =
+      board
+      |> Cycle.projects(show, order)
+      |> Enum.split_with(&(&1.planned? or &1.active > 0 or &1.in_work > 0))
 
     assigns =
       assign(assigns,
         board: board,
         in_work: in_work,
-        busy: Enum.sort_by(busy, &{-&1.waiting, -&1.in_work, -&1.active, -&1.open}),
-        quiet: Enum.filter(quiet, &(&1.open > 0))
+        waiting: board.waiting |> Cycle.show(show) |> Cycle.sort_waiting(order),
+        projects: projects,
+        quiet: quiet
       )
 
     ~H"""
@@ -54,6 +75,8 @@ defmodule KobaWeb.HomeLive do
       </div>
 
       <.config_notice error={@config_error} />
+      <.no_linear_key missing?={@key_missing?} />
+      <.no_answer failures={@failures} />
 
       <.card
         :if={@work.asking != %{}}
@@ -85,38 +108,34 @@ defmodule KobaWeb.HomeLive do
         </.card_content>
       </.card>
 
-      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <.link
-          :for={repository <- @busy}
-          id={"home-" <> slug(repository.name)}
-          navigate={tickets_path([repository.name])}
-          class="rounded-xl"
-        >
-          <.card class="h-full transition-colors hover:bg-accent">
-            <.card_content class="space-y-1 p-4">
-              <p class="flex items-center gap-2 font-medium">
-                <.lucide name="lucide-folder-git-2" class="text-muted-foreground" />
-                <span class="truncate">{repository.name}</span>
-              </p>
-              <p class="text-sm text-muted-foreground">{plural(repository.open, "open ticket")}</p>
-              <p class="flex flex-wrap gap-x-3 text-sm">
-                <span :if={repository.active > 0}>{repository.active} started</span>
-                <span :if={repository.waiting > 0}>{repository.waiting} for you</span>
-                <span :if={repository.in_work > 0}>{repository.in_work} in work here</span>
-              </p>
-            </.card_content>
-          </.card>
-        </.link>
-      </div>
+      <.cycle_filter page={~p"/"} choice={@choice} tickets={@board.tickets} />
 
-      <p :if={@quiet != []} id="quiet" class="text-sm text-muted-foreground">
-        {plural(length(@quiet), "more repository has", "more repositories have")} tickets that nobody started.
-        <.link navigate={~p"/repositories"} class="underline underline-offset-4">
-          See all repositories
+      <.card :if={@projects != [] or @quiet != []} id="projects">
+        <.card_header>
+          <.card_title class="text-lg">Projects ({length(@projects)})</.card_title>
+        </.card_header>
+        <.card_content class="space-y-4">
+          <.project_lines projects={@projects} choice={@choice} />
+          <details :if={@quiet != []} id="quiet" phx-mounted={JS.ignore_attributes("open")}>
+            <summary class="cursor-pointer text-sm">
+              {plural(length(@quiet), "more repository has", "more repositories have")} tickets that nobody started
+            </summary>
+            <div class="mt-3"><.project_lines projects={@quiet} choice={@choice} /></div>
+          </details>
+        </.card_content>
+      </.card>
+
+      <.closed_with_pulls tickets={@closed} />
+
+      <p :if={@unplaced.count > 0} id="unplaced-count" class="text-sm text-muted-foreground">
+        {plural(@unplaced.count, "open ticket has", "open tickets have")} no repository, so the lists do not show this work.
+        <span :if={@unplaced.in_cycle > 0}>{@unplaced.in_cycle} of them in the current cycle.</span>
+        <.link navigate="/tickets#unplaced" class="underline underline-offset-4">
+          See why
         </.link>
       </p>
 
-      <.waiting_card tickets={@board.waiting} work={@work} />
+      <.waiting_card tickets={@waiting} work={@work} />
 
       <.card :if={@in_work != []} id="in-work">
         <.card_header>
@@ -141,6 +160,7 @@ defmodule KobaWeb.HomeLive do
                     {number(ticket.number)} {ticket.title}
                   </.link>
                 </p>
+                <.plan_line ticket={ticket} />
               </div>
               <.step step={Koba.Work.step(@work.active, ticket)} />
               <div class="w-40"><.local_work work={ticket.work} /></div>

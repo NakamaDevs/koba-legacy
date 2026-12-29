@@ -18,9 +18,9 @@ published and reported: that is the only "done".
 | 5 | Plan | not visible yet |
 | 6 | Started | `In Progress` and no other evidence |
 | 7 | Tests and code | Changed files in a worktree |
-| 8 | Committed on a branch | A commit that is not merged |
+| 8 | Committed on a branch | A commit that is not merged, or a draft pull request (K39) |
 | 9 | Local checks | not visible yet |
-| 10 | Review | `In review` |
+| 10 | Review | `In review`, or a pull request that is ready for review (K39) |
 | 11 | Corrections | not visible yet |
 | 12 | Push to main | `Push queue`, or merged work before main (K11) |
 | 13 | On main | Merged pull requests, or a commit in main that names the ticket |

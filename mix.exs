@@ -4,9 +4,10 @@ defmodule Koba.MixProject do
   def project do
     [
       app: :koba,
-      version: "0.28.1",
+      version: "0.30.0",
       elixir: "~> 1.17",
       elixirc_paths: elixirc_paths(Mix.env()),
+      # When the application ends, the whole process ends, and something can start it again.
       start_permanent: Mix.env() != :test,
       aliases: aliases(),
       deps: deps(),

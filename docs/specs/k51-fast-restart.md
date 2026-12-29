@@ -1,6 +1,6 @@
 # K51: Run Koba as a built release, with a fast restart
 
-Issue: [#71](https://github.com/NakamaDevs/koba/issues/71). Release: `v0.29.0`. State: in work.
+Issue: [#71](https://github.com/NakamaDevs/koba/issues/71). Release: `v0.31.0`. State: in work.
 
 ## Goal
 
@@ -65,7 +65,7 @@ repository does not change the Koba that works. One command goes back.
     status 0 starts nothing. Another status starts Koba again after 2, 4, 8, 16, and 32 seconds, at most 5 times. After
     10 minutes of work, the count starts again.
 12. **Two copies of Koba never use one database.** Koba takes a lock of PostgreSQL before it starts its first part. If
-    another Koba has it, the new one stops with a clear text. This is also true for a development copy. When the
+    another Koba has it, the new one stops with a clear text. If the database does not answer, Koba waits for it. This is also true for a development copy. When the
     connection of the lock ends later, Koba takes it again and goes on. A server (K36) does not have this lock yet.
 13. **The settings are in `settings` of the folder,** which only the owner can read. The first command makes this file:
     a random `SECRET_KEY_BASE`, the workspace folder, and the settings of Koba from the environment. From

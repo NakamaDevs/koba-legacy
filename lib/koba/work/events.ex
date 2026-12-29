@@ -7,7 +7,7 @@ defmodule Koba.Work.Events do
   # The page shows only the last ones.
   @kept 60
   # What is only noise for a person.
-  @hidden ~w(PostToolUse PostToolUseFailure PermissionDenied SessionStart SessionEnd review again)
+  @hidden ~w(PostToolUse PostToolUseFailure PermissionDenied SessionStart SessionEnd review again model)
   # In a step, the lines of `claude.pl` already say this.
   @step ~w(Stop StopFailure)
 
@@ -124,6 +124,11 @@ defmodule Koba.Work.Events do
       end)
 
     Enum.any?(open, fn {_, {ids, _}} -> ids != [] end)
+  end
+
+  @doc "What `claude.pl` said about slow commands after this number of lines."
+  def slow(text, seen) do
+    for %{"event" => "slow", "text" => said} <- text |> all() |> Enum.drop(seen), do: said
   end
 
   @doc "Since when the program waits for another person or a check, in seconds, or nil."
