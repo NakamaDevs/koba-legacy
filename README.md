@@ -39,6 +39,9 @@ Open <http://127.0.0.1:4150>. The page listens on loopback only and has no
 sign-in. Koba reads the tickets, the pull requests, and the repositories every
 30 minutes. "Run now" on the Tasks page reads at once.
 
+When the process of Koba ends with an error, `mise run server` starts it again, at most 5 times one after the other.
+Ctrl+C stops it. When the database does not answer, Koba stays, and its page says so.
+
 To open Koba from your other computers, share the port on your Tailscale network
 with `tailscale serve --bg 4150`. Stop it with `tailscale serve --https=443 off`.
 Each device that can reach this computer can then read Koba, and start, stop, and pause
@@ -382,6 +385,7 @@ mise run git-hooks:install   # run it before each push
 - [K39: show what the evidence says about each ticket](docs/specs/k39-correct-ticket-states.md)
 - [K42: ask one time about what no test can prove, in plain words](docs/specs/k42-no-loop.md)
 - [K43: end a command that waits for an input, and go on with the step](docs/specs/k43-end-a-command-that-waits.md)
+- [K46: stay up on a busy computer](docs/specs/k46-stay-up-on-a-busy-computer.md)
 - [K47: show the current cycle first, by priority and date](docs/specs/k47-current-cycle-first.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)

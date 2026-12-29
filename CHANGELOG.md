@@ -17,6 +17,8 @@
 
 ### Changed
 
+- When Koba ends with an error, the whole process ends, and `mise run server` starts it again, at most 5 times one after
+  the other.
 - A pull request that is ready for review moves its ticket to step 10, Review. A draft is step 8.
 - "Waiting for you" has your tickets first, in the order of their priority, then the ones without an assignee, and then the
   ones of other persons. Each line says whose ticket it is. The tracker says who you are, and Koba saves no name.
@@ -24,6 +26,9 @@
 
 ### Fixed
 
+- A slow database does not stop Koba. Koba waits longer after each try, keeps its state, and goes on with each step one
+  time. The page says that the database does not answer.
+- A part that fails again and again does not end the pages and the agents.
 - Koba shows the pull requests also when the GitHub token cannot read the checks. The page then says "checks not known".
 - A ticket that is "In Progress" is not "unknown" any more when Git or a pull request shows work. Its state then comes
   from the same evidence as its step, and its page shows the reason.

@@ -2,12 +2,17 @@ defmodule Koba.Work.Server do
   @moduledoc """
   Starts the agents and follows them. A headless agent is a program of this process. An agent
   on Rex goes on without Koba.
+
+  In an outage of the database, this process stays, keeps its state, and tries again later. See
+  `docs/specs/k46-stay-up-on-a-busy-computer.md`.
   """
   use GenServer
 
+  require Logger
+
   import Ecto.Query, only: [from: 2]
 
-  alias Koba.{Command, Repo, Work}
+  alias Koba.{Command, Database, Repo, Work}
   alias Koba.Tasks.Lanes
 
   alias Koba.Work.{
@@ -31,30 +36,34 @@ defmodule Koba.Work.Server do
   @quiet Application.compile_env(:koba, :work_quiet, 8)
   # A turn of a headless agent, in seconds.
   @limit 4 * 60 * 60
+  @busy "Koba is very busy and did not answer. Look at the page again in a minute."
 
   def start_link(options), do: GenServer.start_link(__MODULE__, options, name: __MODULE__)
 
   @doc "Starts the program of a new run. A run with steps can start at a later step."
-  def launch(run, step \\ nil), do: GenServer.call(__MODULE__, {:launch, run, step})
+  def launch(run, step \\ nil) do
+    # Without an answer in time, this process still starts the run later.
+    ask({:launch, run, step}, :ok)
+  end
 
   @doc "Gives a run with steps the words of the owner, or sends it to a step, or both."
   def guide(run, step, text),
-    do: GenServer.call(__MODULE__, {:guide, run.id, step, text}, 45_000)
+    do: ask({:guide, run.id, step, text})
 
   @doc "Sends a message. `words` are the ones of the owner, for the questions that it closes."
   def say(run, message, words),
-    do: GenServer.call(__MODULE__, {:say, run.id, message, words}, 45_000)
+    do: ask({:say, run.id, message, words})
 
   @doc "Gives an answer to a question. This process does it, so a second click finds the first one."
   def answer(question_id, answer),
-    do: GenServer.call(__MODULE__, {:answer, question_id, answer}, 45_000)
+    do: ask({:answer, question_id, answer})
 
   @doc """
   The same for an answer from the API. This process checks what the API can answer, directly before it
   saves the answer. An error has its code.
   """
   def answer_from_api(question_id, answer),
-    do: GenServer.call(__MODULE__, {:answer_from_api, question_id, answer}, 45_000)
+    do: ask({:answer_from_api, question_id, answer}, {:error, "unavailable", @busy})
 
   @doc "Sends a key to the terminal of an agent on Rex."
   def key(%Run{place: "rex", block: "" <> _} = run, key), do: Rex.send_key(run, key)
@@ -68,48 +77,133 @@ defmodule Koba.Work.Server do
     do: GenServer.cast(__MODULE__, {:stuck, run, attempt.id, reason})
 
   @doc "Ends the program. The worktree and the conversation stay."
-  def stop(run), do: GenServer.call(__MODULE__, {:stop, run.id}, 45_000)
+  def stop(run), do: ask({:stop, run.id})
 
+  # The process can be busy, or the keeper starts it again now.
+  defp ask(message, late \\ {:error, @busy}) do
+    GenServer.call(__MODULE__, message, 45_000)
+  catch
+    :exit, {reason, _} when reason in [:timeout, :noproc] -> late
+  end
+
+  # The work of the start is a part of the start, so a run that comes after it starts one time. In an outage
+  # this gives no error, because a failed start would come again and again. The first message tries again.
   @impl true
   def init(options) do
-    # The headless programs ended with the last Koba.
-    from(r in Run,
-      where: is_nil(r.finished_at) and r.place == "headless" and r.mode == "single"
-    )
-    |> Repo.update_all(set: [state: "interrupted", finished_at: DateTime.utc_now(:second)])
-
-    Koba.Planner.recover()
     # Rex can be slow, and the start does not wait for it.
     Task.Supervisor.start_child(@tasks, &Koba.Model.recover/0)
-    tick = Keyword.get(options, :tick, @tick)
-    if tick, do: Process.send_after(self(), :tick, tick)
 
-    {:ok,
-     %{
-       tick: tick,
-       count: 0,
-       programs: %{},
-       # The processes that take a run with steps to its next step, by their ID.
-       runners: %{},
-       reads: MapSet.new(),
-       again: MapSet.new()
-     }, {:continue, :resume}}
+    state = %{
+      tick: Keyword.get(options, :tick, @tick),
+      # If the work of the start is done, see `prepare/2`.
+      started?: false,
+      # The time until the next try after an outage.
+      wait: Database.first(),
+      count: 0,
+      programs: %{},
+      # The processes that take a run with steps to its next step: the ID, the step, and the start.
+      runners: %{},
+      reads: MapSet.new(),
+      again: MapSet.new()
+    }
+
+    if state.tick, do: Process.send_after(self(), :tick, state.tick)
+
+    case prepare(state) do
+      {:ok, state} ->
+        {:ok, calm(state)}
+
+      {:outage, state} ->
+        Database.answers(false)
+        later(state, :start)
+        {:ok, state}
+    end
+  end
+
+  # Each message comes here first, so nothing starts before the old runs are clear. A run that starts with
+  # this message (`new`) is not an old one.
+  defp prepare(state, new \\ nil)
+  defp prepare(%{started?: true} = state, _new), do: {:ok, state}
+
+  defp prepare(state, new) do
+    result =
+      Database.attempt(fn ->
+        # The headless programs ended with the last Koba.
+        from(r in Run,
+          where: is_nil(r.finished_at) and r.place == "headless" and r.mode == "single",
+          where: r.id != ^(new || Ecto.UUID.generate())
+        )
+        |> Repo.update_all(set: [state: "interrupted", finished_at: DateTime.utc_now(:second)])
+
+        Koba.Planner.recover()
+        Repo.all(from(r in Run, where: is_nil(r.finished_at) and r.mode == "steps"))
+      end)
+
+    with {:ok, runs} <- result do
+      state = %{state | started?: true}
+      old = Enum.reject(runs, &(&1.id == new))
+      {:ok, Enum.reduce(old, state, &runner(&2, &1, nil, fn -> Runner.resume(&1) end))}
+    else
+      {:error, :outage} -> {:outage, state}
+    end
+  end
+
+  # Gives what `work` gives, or `{:outage, state}` with the state before the message.
+  defp safely(state, message, work) do
+    new = with {:launch, run, _step} <- message, do: run.id, else: (_ -> nil)
+
+    with {:ok, state} <- prepare(state, new) do
+      case Database.attempt(fn -> work.(state) end) do
+        {:ok, result} -> result
+        {:error, :outage} -> {:outage, state}
+      end
+    end
   end
 
   @impl true
-  def handle_continue(:resume, state) do
-    runs = Repo.all(from(r in Run, where: is_nil(r.finished_at) and r.mode == "steps"))
-    {:noreply, Enum.reduce(runs, state, &runner(&2, &1, fn -> Runner.resume(&1) end))}
+  def handle_call(message, from, state) do
+    with {:outage, state} <- safely(state, message, &call(message, from, &1)) do
+      case message do
+        # The run is in the database already, so its start only waits.
+        {:launch, _, _} ->
+          later(state, message)
+          {:reply, :ok, state}
+
+        {:answer_from_api, _, _} ->
+          {:reply, {:error, "unavailable", Database.text()}, state}
+
+        _ ->
+          {:reply, {:error, Database.text()}, state}
+      end
+    end
+  end
+
+  # The next look finds the same lines and the same stuck attempt, so nothing must wait here.
+  @impl true
+  def handle_cast(message, state) do
+    with {:outage, state} <- safely(state, message, &cast(message, &1)), do: {:noreply, state}
   end
 
   @impl true
-  def handle_call({:launch, %{mode: "steps"} = run, step}, _from, state),
-    do: {:reply, :ok, runner(state, run, fn -> Runner.go(run, step: step) end)}
+  def handle_info(message, state) do
+    with {:outage, state} <- safely(state, message, &info(message, &1)) do
+      Database.answers(false)
+      later(state, message)
+      # Only one kind of message makes the time longer, because many can come in one outage.
+      wait = if message in [:tick, :start], do: Database.longer(state.wait), else: state.wait
+      {:noreply, %{state | wait: wait}}
+    end
+  end
 
-  def handle_call({:launch, run, _step}, _from, state),
+  defp later(state, message), do: Process.send_after(self(), message, state.wait)
+
+  defp call({:launch, %{mode: "steps"} = run, step}, _from, state),
+    do: {:reply, :ok, runner(state, run, step, fn -> Runner.go(run, step: step) end)}
+
+  defp call({:launch, run, _step}, _from, state),
     do: {:reply, :ok, program(state, run, "", [])}
 
-  def handle_call({:guide, id, step, text}, _from, state) do
+  defp call({:guide, id, step, text}, _from, state) do
     run = Work.get(id)
     questions = Questions.open(run)
     attempts = Attempts.list(run)
@@ -125,7 +219,7 @@ defmodule Koba.Work.Server do
           Questions.close(questions, "message", text)
           run = Runner.words(run, text || "")
           Work.update(run, state: "starting", message: nil)
-          {:reply, :ok, runner(state, run, fn -> Runner.go(run, step: step) end)}
+          {:reply, :ok, runner(state, run, step, fn -> Runner.go(run, step: step) end)}
         else
           error -> {:reply, error, state}
         end
@@ -150,7 +244,7 @@ defmodule Koba.Work.Server do
             Work.update(run, state: "starting", message: nil)
             last = List.last(attempts)
             step = if last && last.state in ~w(stopped failed), do: last.step
-            {:reply, :ok, runner(state, run, fn -> Runner.go(run, step: step) end)}
+            {:reply, :ok, runner(state, run, step, fn -> Runner.go(run, step: step) end)}
 
           error ->
             {:reply, error, state}
@@ -158,7 +252,7 @@ defmodule Koba.Work.Server do
     end
   end
 
-  def handle_call({:say, id, message, words}, _from, state) do
+  defp call({:say, id, message, words}, _from, state) do
     run = Work.get(id)
     questions = Questions.open(run)
 
@@ -166,7 +260,7 @@ defmodule Koba.Work.Server do
     deliver(state, run, message, questions, done)
   end
 
-  def handle_call({:answer, id, answer}, _from, state) do
+  defp call({:answer, id, answer}, _from, state) do
     question = Questions.get(id)
     run = question && Work.get(question.run_id)
 
@@ -197,7 +291,7 @@ defmodule Koba.Work.Server do
     end
   end
 
-  def handle_call({:answer_from_api, id, answer}, _from, state) do
+  defp call({:answer_from_api, id, answer}, _from, state) do
     question = Questions.get(id)
 
     cond do
@@ -221,7 +315,7 @@ defmodule Koba.Work.Server do
     end
   end
 
-  def handle_call({:stop, id}, _from, state) do
+  defp call({:stop, id}, _from, state) do
     run = Work.get(id)
     if run.mode == "steps", do: stop_steps(state, run), else: stop_single(state, run)
   end
@@ -229,22 +323,23 @@ defmodule Koba.Work.Server do
   # Another question can still wait, so the runner decides if the next step starts.
   defp answered(state, question, answer, by \\ "answer") do
     run = Work.get(question.run_id)
-    result = Runner.answer(question, answer, by)
+
+    # All or nothing: after an outage in the middle, a second click would find a question that is answered,
+    # and nothing would go on.
+    {:ok, result} =
+      Repo.transaction(fn ->
+        result = Runner.answer(question, answer, by)
+        if result == :stop, do: finish(run, "stopped")
+        if result == :go and run.finished_at == nil and by == "api", do: goes_on(run)
+        result
+      end)
+
     # The answer can come from another page or from the API, and the run does not always change.
     Work.broadcast()
 
-    case result do
-      :stop ->
-        finish(run, "stopped")
-        {:reply, :ok, state}
-
-      :go when run.finished_at == nil ->
-        if by == "api", do: goes_on(run)
-        {:reply, :ok, runner(state, run, fn -> Runner.go(run) end)}
-
-      :go ->
-        {:reply, :ok, state}
-    end
+    if result == :go and run.finished_at == nil,
+      do: {:reply, :ok, runner(state, run, nil, fn -> Runner.go(run) end)},
+      else: {:reply, :ok, state}
   end
 
   # A program that looks directly after its answer must not see the old state. With an open attempt, for
@@ -291,8 +386,7 @@ defmodule Koba.Work.Server do
     {:reply, result, %{state | programs: Map.delete(state.programs, id)}}
   end
 
-  @impl true
-  def handle_cast({:news, id}, state) do
+  defp cast({:news, id}, state) do
     # A line can come after the read that works now, so another read follows it.
     if id in state.reads do
       {:noreply, %{state | again: MapSet.put(state.again, id)}}
@@ -304,7 +398,7 @@ defmodule Koba.Work.Server do
     end
   end
 
-  def handle_cast({:stuck, run, attempt, reason}, state) do
+  defp cast({:stuck, run, attempt, reason}, state) do
     # The attempt can end before this, and then its process works on the next one.
     open = run |> Attempts.list() |> Attempts.open()
 
@@ -312,28 +406,60 @@ defmodule Koba.Work.Server do
       state = kill_runners(state, run)
       # Without this time, the next look does not count the attempt and does not come here again.
       Attempts.update(open, watched_at: nil)
-      {:noreply, runner(state, run, fn -> Runner.ended(run, attempt, reason) end)}
+      {:noreply, runner(state, run, nil, fn -> Runner.ended(run, attempt, reason) end)}
     else
       {:noreply, state}
     end
   end
 
-  @impl true
-  def handle_info(:tick, state) do
-    Process.send_after(self(), :tick, state.tick)
-    {:noreply, look(state)}
+  defp info(:start, state), do: {:noreply, calm(state)}
+
+  # A start that waited for the end of an outage.
+  defp info({:launch, run, step}, state) do
+    {:reply, _, state} = call({:launch, run, step}, nil, state)
+    {:noreply, state}
   end
 
-  def handle_info(:look, state), do: {:noreply, look(state)}
+  defp info(:tick, state) do
+    state = state |> look() |> calm()
+    Process.send_after(self(), :tick, state.tick)
+    {:noreply, state}
+  end
 
-  def handle_info({:read, id}, state) do
+  # An outage ended the process of a step, or the look at it.
+  defp info({:again, id, step, since} = message, state) do
+    if id in state.reads or Enum.any?(state.runners, fn {_, {run, _, _}} -> run == id end) do
+      later(state, message)
+      {:noreply, state}
+    else
+      run = Work.get(id)
+      server = self()
+
+      # No look may start a step at the same time.
+      work = fn ->
+        try do
+          Runner.after_outage(run, step, since)
+        after
+          send(server, {:read, id})
+        end
+      end
+
+      if run && run.finished_at == nil,
+        do: {:noreply, runner(%{state | reads: MapSet.put(state.reads, id)}, run, step, work)},
+        else: {:noreply, state}
+    end
+  end
+
+  defp info(:look, state), do: {:noreply, look(state)}
+
+  defp info({:read, id}, state) do
     if id in state.again, do: news(id)
 
     {:noreply,
      %{state | reads: MapSet.delete(state.reads, id), again: MapSet.delete(state.again, id)}}
   end
 
-  def handle_info({:DOWN, _ref, :process, pid, reason}, state) do
+  defp info({:DOWN, _ref, :process, pid, reason}, state) do
     case Enum.find(state.programs, fn {_, program} -> program == pid end) do
       {id, _} ->
         if reason not in [:normal, :killed] do
@@ -343,17 +469,41 @@ defmodule Koba.Work.Server do
         {:noreply, %{state | programs: Map.delete(state.programs, id)}}
 
       nil ->
-        {id, runners} = Map.pop(state.runners, pid)
-        # At the end of Koba (`:shutdown`) the step did not fail. The next start goes on with it.
-        if id && reason not in [:normal, :killed, :shutdown], do: Runner.crashed(%Run{id: id})
+        {runner, runners} = Map.pop(state.runners, pid)
+
+        case {runner, reason} do
+          {nil, _} ->
+            :ok
+
+          # At the end of Koba (`:shutdown`) the step did not fail. The next start goes on with it.
+          {_, reason} when reason in [:normal, :killed, :shutdown] ->
+            :ok
+
+          {{id, step, since}, reason} ->
+            if outage?(reason),
+              do: later(state, {:again, id, step, since}),
+              else: Runner.crashed(%Run{id: id})
+        end
+
         {:noreply, %{state | runners: runners}}
     end
   end
 
-  defp runner(state, run, work) do
+  # The database answered.
+  defp calm(state) do
+    if Database.down?(), do: Database.answers(true)
+    %{state | wait: Database.first()}
+  end
+
+  defp outage?({error, stack}) when is_list(stack), do: Database.outage?(error)
+  defp outage?(_reason), do: false
+
+  # After an outage, `step` is the step that the owner selected.
+  defp runner(state, run, step, work) do
     {:ok, pid} = Task.Supervisor.start_child(@tasks, work)
     Process.monitor(pid)
-    %{state | runners: Map.put(state.runners, pid, run.id)}
+    runner = {run.id, step, DateTime.utc_now(:second)}
+    %{state | runners: Map.put(state.runners, pid, runner)}
   end
 
   # On Rex, a runner that ends in the middle can leave a tab that Koba does not know. It sees the
@@ -361,7 +511,7 @@ defmodule Koba.Work.Server do
   defp kill_runners(state, %{place: "rex"}), do: state
 
   defp kill_runners(state, %{id: id}) do
-    {own, others} = Map.split_with(state.runners, fn {_, run} -> run == id end)
+    {own, others} = Map.split_with(state.runners, fn {_, {run, _, _}} -> run == id end)
 
     for {pid, _} <- own do
       ref = Process.monitor(pid)
@@ -484,18 +634,26 @@ defmodule Koba.Work.Server do
   defp open(run, command, questions) do
     case Rex.new(run.server, Work.label(run), command) do
       {:ok, session, block} ->
-        Work.update(run, session: session, block: block)
+        # Without these, nobody could stop the agent.
+        Database.wait(fn -> Work.update(run, session: session, block: block) end)
 
       {:error, message} ->
-        Questions.reopen(questions)
-        finish(run, "failed", message: message)
+        Database.wait(fn ->
+          Questions.reopen(questions)
+          finish(run, "failed", message: message)
+        end)
     end
   end
 
   defp headless(run, command, questions) do
-    before = prompts(run)
-    Work.update(run, state: "working")
+    Database.wait(fn -> Work.update(run, state: "working") end)
     {output, status} = Command.run(command, timeout: @limit, env: Work.environment())
+    # The agent can work for hours, so an outage must not lose its result.
+    Database.wait(fn -> save_end(run, output, status, questions) end)
+  end
+
+  defp save_end(run, output, status, questions) do
+    before = prompts(run)
     result = Work.result(output)
     run = read(Work.get(run.id))
     cost = run.cost + ((result && result["total_cost_usd"]) || 0)
@@ -548,6 +706,15 @@ defmodule Koba.Work.Server do
             run = read(run)
             if check? and run.place == "rex", do: check(run)
           end
+        rescue
+          error ->
+            if not Database.outage?(error), do: reraise(error, __STACKTRACE__)
+            Logger.warning("The database did not answer in a look at an agent.")
+
+            # On Rex, a look also starts the next step, and the outage can come in the middle of it.
+            # A headless step has its own process, which goes on by itself.
+            if run.mode == "steps" and run.place == "rex",
+              do: send(server, {:again, run.id, nil, DateTime.utc_now(:second)})
         after
           send(server, {:read, run.id})
         end

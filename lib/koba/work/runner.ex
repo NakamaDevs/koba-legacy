@@ -9,7 +9,7 @@ defmodule Koba.Work.Runner do
 
   import Ecto.Query, only: [from: 2]
 
-  alias Koba.{Command, Instructions, Repo, Work, Workspace}
+  alias Koba.{Command, Database, Instructions, Repo, Work, Workspace}
   alias Koba.Tasks.Lanes
 
   alias Koba.Work.{
@@ -663,18 +663,26 @@ defmodule Koba.Work.Runner do
   end
 
   defp opened(run, attempt, session, window, block) do
-    attempt = Attempts.update(Repo.get(Attempt, attempt.id), window: window, block: block)
-    finished_at = Work.get(run.id).finished_at
+    # In an outage this waits, because Koba would not know the tab.
+    opened =
+      Database.wait(fn ->
+        attempt = Attempts.update(Repo.get(Attempt, attempt.id), window: window, block: block)
+        finished_at = Work.get(run.id).finished_at
 
-    # The owner can stop the run, or send it to another step, in this time.
-    if finished_at || !Attempts.open?(attempt) do
-      if Attempts.open?(attempt),
-        do: Attempts.update(attempt, state: "stopped", finished_at: finished_at)
+        # The owner can stop the run, or send it to another step, in this time.
+        if finished_at || !Attempts.open?(attempt) do
+          if Attempts.open?(attempt),
+            do: Attempts.update(attempt, state: "stopped", finished_at: finished_at)
 
-      Rex.close(%{run | session: session, block: block})
-    else
-      run |> Work.update(session: session, block: block) |> look(false)
-    end
+          nil
+        else
+          Work.update(run, session: session, block: block)
+        end
+      end)
+
+    if opened,
+      do: look(opened, false),
+      else: Rex.close(%{run | session: session, block: block})
 
     :ok
   end
@@ -689,8 +697,9 @@ defmodule Koba.Work.Runner do
 
     # A program can wait for a person, so it takes no place from the agents.
     {output, status} = if attempt.kind == "program", do: work.(), else: Lanes.run("agents", work)
-    {attempt, now} = read(run, attempt)
-    attempts = Attempts.list(run)
+    # In an outage this waits, because only this process knows how the program ended.
+    {attempt, now} = Database.wait(fn -> read(run, attempt) end)
+    attempts = Database.wait(fn -> Attempts.list(run) end)
 
     cond do
       attempt.finished_at -> go(run)
@@ -1053,6 +1062,15 @@ defmodule Koba.Work.Runner do
     else
       result
     end
+  end
+
+  @doc """
+  Goes on after an outage of the database ended the process of a step. `step` is the one that the owner
+  selected, and `since` is the start of that process. When the step did not start, it starts now.
+  """
+  def after_outage(run, step, since) do
+    started? = Enum.any?(Attempts.list(run), &(DateTime.compare(&1.started_at, since) != :lt))
+    if step && !started?, do: go(run, step: step), else: resume(run)
   end
 
   @doc """

@@ -35,6 +35,10 @@ config :koba,
   ecto_repos: [Koba.Repo],
   generators: [timestamp_type: :utc_datetime]
 
+# On a busy computer, a query can wait longer for a connection than the 50 ms of the default. This is not an
+# error. See docs/specs/k46-stay-up-on-a-busy-computer.md.
+config :koba, Koba.Repo, queue_target: 2_000, queue_interval: 5_000
+
 # The API. See docs/specs/k29-use-koba-from-outside.md.
 config :koba, ash_domains: [Koba.Api]
 
