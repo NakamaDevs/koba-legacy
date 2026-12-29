@@ -58,6 +58,9 @@ if config_env() != :test do
 end
 
 if config_env() == :dev do
+  # A second Koba, for a test in the browser, needs its own database.
+  if url = System.get_env("KOBA_DATABASE_URL"), do: config(:koba, Koba.Repo, url: url)
+
   # Reload browser tabs when matching files change.
   config :koba, KobaWeb.Endpoint,
     live_reload: [
