@@ -138,7 +138,7 @@ defmodule KobaWeb.StepsLive do
         </.card_content>
       </.card>
 
-      <.card>
+      <.card id="step-instructions">
         <.card_content class="divide-y p-6">
           <details
             :for={step <- @steps}

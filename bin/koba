@@ -46,7 +46,7 @@ END
 my @filters = qw(repository state check part offset);
 my %values = (
     start => [qw(kind place step message)], answer => ['question'], errors => \@filters,
-    page => [@filters, qw(cycle order id run item)],
+    page => [@filters, qw(cycle order id run item number text)],
 );
 # The exit status of `koba wait` for each phase of a run. All others, such as stopped, give 9.
 my %ends = (done => 6, failed => 7, decision => 8, test => 8, message => 8);

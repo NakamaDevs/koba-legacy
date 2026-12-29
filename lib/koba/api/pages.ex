@@ -5,12 +5,12 @@ defmodule Koba.Api.Pages do
 
   Each entry has the address of its page. `shows` names each card and each component of the page, with the
   part that has the same data, or `"summary"`. A test compares it with the code of the pages, so a new card
-  needs a new line here.
+  needs a new line here. A `*` is for the part of an ID that comes from the data, and `without` names what the answer does not have, with the reason.
 
   The function in `read` gets the arguments. It gives `{:ok, summary, parts}` or `{:error, :not_found}`.
   """
 
-  alias Koba.Api.Pages.{Boards, Jobs}
+  alias Koba.Api.Pages.{Boards, Jobs, Places}
   alias Koba.Api.Size
   alias Koba.Tickets.Finding
 
@@ -26,10 +26,12 @@ defmodule Koba.Api.Pages do
       about:
         "What is pressing in all repositories: the questions of the agents, the tickets that wait for the " <>
           "person, the projects with their cycles, and the work on this computer",
-      parts: ~w(questions waiting projects quiet in_work closed_with_pulls cycles),
+      parts: ~w(questions waiting projects quiet in_work closed_with_pulls cycles failed_reads),
       fields: ~w(cycle order),
       shows: %{
         ".config_notice" => "summary",
+        ".no_linear_key" => "summary",
+        ".no_answer" => "failed_reads",
         "agent-questions" => "questions",
         ".question_line" => "questions",
         ".cycle_filter" => "cycles",
@@ -48,12 +50,15 @@ defmodule Koba.Api.Pages do
         "The open tickets of all repositories or of one, the tickets that have no repository, and what closed " <>
           "tickets left on this computer",
       parts:
-        ~w(tickets waiting repositories cycles closed_with_pulls unplaced unplaced_projects done done_other shared),
+        ~w(tickets waiting repositories cycles closed_with_pulls failed_reads unplaced unplaced_projects) ++
+          ~w(done done_other shared),
       fields: ~w(repository state cycle order),
       states: Enum.map(Finding.states(), &to_string/1),
       shows: %{
         ".cycle_filter" => "cycles",
         ".config_notice" => "summary",
+        ".no_linear_key" => "summary",
+        ".no_answer" => "failed_reads",
         ".closed_with_pulls" => "closed_with_pulls",
         ".waiting_card" => "waiting",
         "tickets" => "tickets",
@@ -73,7 +78,6 @@ defmodule Koba.Api.Pages do
       parts: ~w(warnings queue lanes reviews reads),
       fields: [],
       shows: %{
-        ".no_work_here" => "summary",
         ".config_notice" => "summary",
         ".task_alerts" => "warnings",
         ".task_queue" => "queue",
@@ -94,7 +98,6 @@ defmodule Koba.Api.Pages do
       needs: ["id"],
       states: @work_states,
       shows: %{
-        ".no_work_here" => "summary",
         ".task_alerts" => "warnings",
         ".task_queue" => "queue",
         "workflow" => "summary",
@@ -138,6 +141,174 @@ defmodule Koba.Api.Pages do
       fields: ~w(repository state check),
       states: ~w(open closed all),
       shows: %{}
+    },
+    %{
+      name: "ticket",
+      address: "/tickets/:owner/:name/:number",
+      read: {Places, :ticket},
+      about:
+        "One ticket (repository and number): its state with the rule and the evidence, its questions, the " <>
+          "steps of its newest run, its pull requests, and its work on this computer",
+      parts: ~w(questions steps pulls earlier_runs local_work),
+      fields: ~w(repository number),
+      needs: ~w(repository number),
+      shows: %{
+        ".closed_with_pulls" => "pulls",
+        ".decision" => "questions",
+        "agent" => "summary",
+        ".story_run" => "steps",
+        ".work_run" => "summary",
+        "step" => "summary",
+        "evidence" => "summary",
+        "pull-requests" => "pulls",
+        ".pull_state" => "pulls",
+        ".pull_signs" => "pulls",
+        "local-work" => "local_work"
+      }
+    },
+    %{
+      name: "repositories",
+      address: "/repositories",
+      read: {Places, :repositories},
+      about:
+        "The repositories, the most active first, with their commits, issues, pull requests, and worktrees",
+      parts: ["repositories"],
+      fields: [],
+      shows: %{
+        ".config_notice" => "summary",
+        "@id" => "summary",
+        "repositories" => "repositories"
+      }
+    },
+    %{
+      name: "map",
+      address: "/map",
+      read: {Places, :map},
+      about: "The relations between the repositories, and why Koba knows each one",
+      parts: ~w(relations repositories),
+      fields: [],
+      shows: %{
+        ".config_notice" => "summary",
+        "group-*" => "repositories"
+      }
+    },
+    %{
+      name: "repository-tasks",
+      address: "/repository-tasks",
+      read: {Places, :repository_tasks},
+      about:
+        "The tasks that the repositories have in their files, such as verify, with their code. text finds words",
+      parts: ~w(repositories tasks),
+      fields: ~w(repository text),
+      shows: %{"repository-*" => "repositories"}
+    },
+    %{
+      name: "plan",
+      address: "/plan",
+      read: {Places, :plan},
+      about:
+        "The last plans, and the tickets that each one proposes with their specs, before the person adds them",
+      parts: ~w(plans items repositories),
+      fields: ["repository"],
+      shows: %{".config_notice" => "summary", ".planner" => "plans"}
+    },
+    %{
+      name: "agents",
+      address: "/agents",
+      read: {Places, :agents},
+      about:
+        "The last agents with their state and their message, the heavy steps that work or wait, and the " <>
+          "settings of the places",
+      parts: ~w(agents heavy_steps),
+      fields: [],
+      shows: %{
+        "agents" => "agents",
+        ".question_line" => "agents",
+        "heavy" => "heavy_steps",
+        "places" => "summary"
+      }
+    },
+    %{
+      name: "steps",
+      address: "/steps",
+      read: {Places, :steps},
+      about:
+        "The instructions of the 20 steps. With repository, also the files of this repository, and its rules " <>
+          "for a spec and a plan",
+      parts: ~w(steps rules),
+      fields: ["repository"],
+      shows: %{"planner-rules" => "rules", "step-instructions" => "steps"}
+    },
+    %{
+      name: "models",
+      address: "/models",
+      read: {Places, :models},
+      about:
+        "The model of Claude for each step, and what each step and model cost: tries, failures, time, and " <>
+          "dollars at API prices",
+      parts: ~w(models costs),
+      fields: [],
+      shows: %{"models" => "models", "models-report" => "costs"}
+    },
+    %{
+      name: "computers",
+      address: "/computers",
+      read: {Places, :computers},
+      about: "The other computers that Koba reads, with their connection",
+      parts: ["computers"],
+      fields: [],
+      shows: %{
+        "computer-*" => "computers",
+        ".computer_connection" => "computers",
+        ".computer_rex" => "computers"
+      },
+      without: %{"this-computer" => "It has only links to other pages"}
+    },
+    %{
+      name: "computer",
+      address: "/computers/:id",
+      read: {Places, :computer},
+      about: "One of these computers (id), with its clones and their worktrees",
+      parts: ["clones"],
+      fields: ["id"],
+      needs: ["id"],
+      shows: %{
+        "clones" => "clones",
+        ".computer_connection" => "summary",
+        ".computer_rex" => "summary"
+      }
+    },
+    %{
+      name: "sessions",
+      address: "/sessions",
+      read: {Places, :sessions},
+      about: "The agent sessions of all repositories, the newest first, with their numbers",
+      parts: ~w(sessions repositories),
+      fields: ["repository"],
+      shows: %{"notices" => "repositories"}
+    },
+    %{
+      name: "session",
+      address: "/sessions/:id",
+      read: {Places, :session},
+      about: "The numbers and the checkpoints of one session (id), without its text",
+      parts: ["checkpoints"],
+      fields: ["id"],
+      needs: ["id"],
+      shows: %{".ticket_links" => "checkpoints"},
+      without: %{
+        ".entry" => "The text of a session is not in an answer. See decision 20 of the spec",
+        ".filter" => "It selects from the text"
+      }
+    },
+    %{
+      name: "sign-ins",
+      address: "/sign-ins",
+      read: {Places, :sign_ins},
+      about: "The last tries to sign in to the server, with their results",
+      parts: ["tries"],
+      fields: [],
+      shows: %{"sign-in-tries" => "tries"}
     }
   ]
 
@@ -146,6 +317,10 @@ defmodule Koba.Api.Pages do
 
   @doc "Checks the arguments. The text of an error never has a value of the request."
   def check(fields) when fields == %{}, do: {:ok, fields}
+
+  # The answers have a number of GitHub as a number.
+  def check(%{"number" => number} = fields) when is_integer(number),
+    do: check(%{fields | "number" => to_string(number)})
 
   def check(%{"name" => name} = fields) do
     case Enum.find(@pages, &(&1.name == name)) do

@@ -7,7 +7,9 @@ defmodule Koba.ApiPagesTest do
 
   alias Koba.Api.{Pages, Tools}
   alias Koba.{Pulls, Repo, Tasks, Workspace}
+  alias Koba.Observer.Read
   alias Koba.Tasks.Span
+  alias Koba.Tickets.{Rules, Store}
 
   @limit 30_000
   @day ~U[2026-12-25 07:00:00.000000Z]
@@ -362,8 +364,8 @@ defmodule Koba.ApiPagesTest do
              "repository" => "example/one",
              "state" => "open",
              "count" => 3,
-             "first_at" => "2026-12-25T07:00:00" <> _,
-             "last_at" => "2026-12-27T07:00:00" <> _,
+             "first_at" => "2026-12-25T07:00:00Z",
+             "last_at" => "2026-12-27T07:00:00Z",
              "log_end" => "failure 2",
              "closed_by" => nil
            } = finding
@@ -449,21 +451,26 @@ defmodule Koba.ApiPagesTest do
     refute text =~ "somebody"
   end
 
-  # It saves 1,000 tickets, each one through its own agent.
-  @tag timeout: 300_000
   test "K52-AC7 a large answer keeps its size and says how to read the rest" do
     title = String.duplicate("A long synthetic title ", 12)
 
+    # The table that the pages read. One agent for each of the 1,000 tickets needs minutes.
     for r <- 1..100 do
-      observe!(
-        "example/repository-#{r}",
-        for(n <- 1..10, do: issue(n, title: title, url: "https://example.test/#{r}/#{n}"))
-      )
+      tickets =
+        for n <- 1..10 do
+          issue = issue(n, title: title, url: "https://example.test/#{r}/#{n}")
+          Store.dump(issue, Rules.infer(issue, tags: []))
+        end
+
+      name = "example/repository-#{r}"
+      Repo.insert!(%Read{repository: name, read_at: DateTime.utc_now(:second), tickets: tickets})
     end
 
-    home = page("home", %{"cycle" => "all"})
-    assert home["more"] != []
-    assert home["parts"]["quiet"] != []
+    # `page/2` checks the size, and `every/3` reads what is not in the first answer.
+    all = %{"cycle" => "all"}
+    projects = every("home", "projects", all) ++ every("home", "quiet", all)
+    assert projects |> Enum.uniq_by(& &1["name"]) |> length() == 100
+    assert page("home", all)["parts"]["quiet"] != []
 
     answer = page("tickets")
 

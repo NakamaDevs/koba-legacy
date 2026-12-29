@@ -166,7 +166,7 @@ defmodule KobaWeb.RepositoriesLive do
         />
       </div>
 
-      <.card>
+      <.card id="repositories">
         <.card_header>
           <div class="flex min-h-9 items-center justify-between gap-4">
             <.card_title class="text-lg">Most active first</.card_title>

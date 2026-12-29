@@ -809,6 +809,7 @@ defmodule Koba.ApiCommandTest do
     text = koba!(context, port, ["errors"])
     assert text =~ "1 open, 0 closed"
     assert text =~ "verify  example/repo"
+    assert text =~ ~r/the last one \d{4}-\d\d-\d\d \d\d:\d\d UTC/
     assert text =~ "    1 failure"
     assert text =~ "run #{run.id}. The full log: koba page log --item "
     assert koba!(context, port, ["errors", "--repository", "example/other"]) =~ "0 open"

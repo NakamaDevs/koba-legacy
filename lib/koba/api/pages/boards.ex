@@ -2,7 +2,7 @@ defmodule Koba.Api.Pages.Boards do
   @moduledoc "Home and Tickets for `Koba.Api.Pages`, from the same functions as the pages."
 
   alias Koba.Api.{Answer, Size}
-  alias Koba.{Board, Cleanup, Cycle, Flow, Tasks, Trackers, Unplaced, Work, Workspace}
+  alias Koba.{Board, Cleanup, Cycle, Flow, Observer, Tasks, Trackers, Unplaced, Work, Workspace}
 
   @priorities %{1 => "urgent", 2 => "high", 3 => "medium", 4 => "low"}
 
@@ -13,6 +13,8 @@ defmodule Koba.Api.Pages.Boards do
     board = Board.with_agents(report, work)
     home = Board.home(board, choice)
     closed = Cleanup.open_pulls([], report.tickets)
+    unplaced = Unplaced.report(report.tickets)
+    workspace = Workspace.report()
 
     summary = %{
       read_at: board.read_at,
@@ -21,9 +23,11 @@ defmodule Koba.Api.Pages.Boards do
       in_work: length(home.in_work),
       projects: length(home.projects),
       hidden: Cycle.hidden(board.tickets, choice.show),
-      unplaced: Unplaced.report(report.tickets).count,
+      unplaced: unplaced.count,
+      unplaced_in_cycle: unplaced.in_cycle,
       closed_with_pulls: length(closed),
-      config_error: Workspace.report().config_error,
+      no_linear_key: Trackers.key_missing?(workspace.config),
+      config_error: workspace.config_error,
       cycle: choice.show,
       order: choice.order
     }
@@ -36,7 +40,8 @@ defmodule Koba.Api.Pages.Boards do
        {"quiet", Size.part(home.quiet, &project/1)},
        {"in_work", Size.part(home.in_work, &ticket(&1, work))},
        {"closed_with_pulls", Size.part(closed, &closed/1)},
-       {"cycles", Size.part(Cycle.sources(board.tickets), &cycle/1)}
+       {"cycles", Size.part(Cycle.sources(board.tickets), &cycle/1)},
+       {"failed_reads", failed_reads([])}
      ]}
   end
 
@@ -51,7 +56,8 @@ defmodule Koba.Api.Pages.Boards do
     done = Cleanup.report(only)
     workspace = Workspace.report()
     # They belong to no repository, so a selection never has them.
-    unplaced = if only == [], do: Unplaced.report(report.tickets), else: %{count: 0, groups: []}
+    none = %{count: 0, in_cycle: 0, groups: []}
+    unplaced = if only == [], do: Unplaced.report(report.tickets), else: none
     rest = "read-tickets" |> Tasks.find() |> Tasks.rest()
 
     shown =
@@ -67,6 +73,7 @@ defmodule Koba.Api.Pages.Boards do
       hidden: Cycle.hidden(board.tickets, choice.show),
       unknown: only != [] and not Enum.any?(board.names, &Board.selected?(&1, only)),
       unplaced: unplaced.count,
+      unplaced_in_cycle: unplaced.in_cycle,
       closed_with_pulls: length(closed),
       done: %{
         tickets: length(done.tickets),
@@ -88,6 +95,7 @@ defmodule Koba.Api.Pages.Boards do
        {"repositories", Size.part(board.repositories, &repository/1)},
        {"cycles", Size.part(Cycle.sources(board.tickets), &cycle/1)},
        {"closed_with_pulls", Size.part(closed, &closed/1)},
+       {"failed_reads", failed_reads(only)},
        {"unplaced",
         Size.part(for(g <- unplaced.groups, t <- g.tickets, do: {g, t}), &unplaced/1)},
        {"unplaced_projects",
@@ -96,6 +104,13 @@ defmodule Koba.Api.Pages.Boards do
        {"done_other", Size.part(done.other, &left/1)},
        {"shared", Size.part(done.shared, &%{name: &1["name"], kb: &1["kb"]})}
      ]}
+  end
+
+  # The last good tickets of these repositories stay. The run of the task has the reason.
+  defp failed_reads(only) do
+    Observer.failures()
+    |> Enum.filter(&Board.selected?(&1.repository, only))
+    |> Size.part(&Map.take(&1, [:repository, :failed_at]))
   end
 
   # The defaults are those of the page.

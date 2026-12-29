@@ -9,14 +9,15 @@ defmodule KobaWeb.PagesRuleTest do
 
   alias Koba.Api.Pages
 
-  # Later parts of K52 empty this list.
-  @later ~w(/repositories /map /repository-tasks /tickets/:owner/:name/:number /plan /agents /steps /computers
-            /computers/:id /sessions /sessions/:id /sign-ins)
-
   # These components have no data of their own, or they are a part of the row of a card.
   @small ~w(button card_content card_description card_header card_title progress lucide link table table_body
             table_cell table_head table_header table_row badge alert alert_title alert_description
-            task_state state_badge step wait_label pulls local_work plan_line repository_name work_button)
+            task_state state_badge step wait_label pulls local_work plan_line repository_name work_button work_state
+            no_work_here breadcrumb breadcrumb_item breadcrumb_list breadcrumb_page breadcrumb_separator
+            form input textarea checkbox dialog dialog_content dialog_description dialog_footer dialog_header
+            dialog_title alert_dialog alert_dialog_action alert_dialog_cancel alert_dialog_content
+            alert_dialog_description alert_dialog_footer alert_dialog_header alert_dialog_title
+            alert_dialog_trigger)
 
   defp views do
     for %{
@@ -35,8 +36,11 @@ defmodule KobaWeb.PagesRuleTest do
   defp shown(code) do
     cards =
       for [tag] <- Regex.scan(~r/<\.card(?=[\s>])(?:[^>{]|\{[^}]*\})*>/, code) do
-        case Regex.run(~r/\sid="([^"]+)"/, tag) do
+        # `id="tasks"`, `id={"task-" <> id}`, `id={"task-#{id}"}`, and `id={@id}`.
+        case Regex.run(~r/\sid=(?:"([^"]+)"|\{"([^"#]+)|\{(@\w+)\})/, tag) do
           [_, id] -> id
+          [_, "", start] -> start <> "*"
+          [_, "", "", assign] -> assign
           nil -> "a card without an ID: " <> tag
         end
       end
@@ -54,15 +58,16 @@ defmodule KobaWeb.PagesRuleTest do
   test "K52-AC1 each page has an entry" do
     known = Pages.all() |> Enum.map(& &1.address) |> Enum.uniq()
     paths = views() |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
-    assert Enum.sort(paths -- known) == Enum.sort(@later)
+    assert paths -- known == []
     assert known -- paths == []
   end
 
   test "K52-AC1 each card of a page has a part with the same data" do
-    for {path, view} <- views(), path not in @later do
+    for {path, view} <- views() do
       entries = Enum.filter(Pages.all(), &(&1.address == path))
       shows = for entry <- entries, {name, part} <- entry.shows, do: {name, part, entry}
-      names = Enum.map(shows, &elem(&1, 0))
+      without = Enum.flat_map(entries, &Map.keys(&1[:without] || %{}))
+      names = Enum.map(shows, &elem(&1, 0)) ++ without
 
       assert Enum.sort(shown(code(view))) == Enum.sort(names),
              "#{inspect(view)} and the entries of #{path} in Koba.Api.Pages are not the same"
@@ -75,5 +80,8 @@ defmodule KobaWeb.PagesRuleTest do
   test "K52-AC1 the test sees a new card and a new component" do
     code = ~s(<.card id="new"><.new_list /></.card><.card :if={@a > 1} class="x"></.card>)
     assert ["new", "a card without an ID: " <> _, ".new_list"] = shown(code)
+
+    assert shown(~S(<.card id={"one-" <> @a}><.card id={"two-#{@b}"}><.card id={@id}>)) ==
+             ["one-*", "two-*", "@id"]
   end
 end
