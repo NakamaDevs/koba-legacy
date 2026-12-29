@@ -19,11 +19,12 @@ fast.
 3. **A ticket that a number found goes to the repositories with that work.**
 4. **`skip_folders` names folders that are not a part of the workspace.** Nothing below
    them is on a page.
-5. **Tickets shows the first 150 tickets,** with a link to all of them. Those that
-   nobody started are last.
+5. **Tickets shows the first 150 tickets,** with a link to all of them, in the
+   order of [K47](k47-current-cycle-first.md).
 
 ## Limits
 
+- K39 shows the tickets that have no repository in the file.
 - With `"active"`, a ticket that is not in the cycle, that nobody started, and that has
   no local work is not on a page.
 

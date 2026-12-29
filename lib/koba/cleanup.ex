@@ -62,6 +62,34 @@ defmodule Koba.Cleanup do
     }
   end
 
+  @doc """
+  The closed tickets that still have an open pull request, one time each. `shown` are the open
+  tickets, because an issue can open again after the read of the closed ones.
+  """
+  def open_pulls(only, shown) do
+    read = Repo.get(Read, @id) || %Read{}
+    index = Pulls.open_index()
+    again = MapSet.new(shown, & &1.url)
+
+    for ticket <- Enum.uniq_by(read.closed["tickets"], & &1["url"]),
+        Board.selected?(ticket["repository"], only),
+        ticket["url"] not in again,
+        pulls = pulls(ticket, index),
+        pulls != [] do
+      %{
+        repository: ticket["repository"],
+        number: ticket["number"],
+        title: ticket["title"],
+        url: ticket["url"],
+        pulls: pulls
+      }
+    end
+  end
+
+  defp pulls(ticket, index) do
+    Pulls.of(%{number: ticket["number"], aliases: [], links: []}, ticket["repository"], index)
+  end
+
   @doc "When a ticket was closed, or nil when the last read of the closed ones does not have it."
   def closed_at(repository, number) do
     read = Repo.get(Read, @id) || %Read{}
@@ -170,17 +198,26 @@ defmodule Koba.Cleanup do
     end)
   end
 
-  # Linear can have thousands of closed issues. Koba asks only for those on this disk.
-  defp closed_linear do
-    items = for item <- Repo.get(Read, @id).disk["items"], is_binary(item["number"]), do: item
-    numbers = items |> Enum.map(& &1["number"]) |> Enum.uniq()
+  @doc """
+  The Linear tickets whose end Koba must know, as `{repository, number}`: those on this disk, and
+  those that an open pull request names. Linear can have thousands of other closed issues.
+  """
+  def linear(teams) do
+    disk = for item <- Repo.get(Read, @id).disk["items"], is_binary(item["number"]), do: key(item)
+    Enum.uniq(disk ++ Pulls.open_numbers(teams))
+  end
 
-    case Trackers.closed(numbers, Workspace.config()) do
+  defp closed_linear do
+    config = Workspace.config()
+    pairs = linear(config["linear"]["teams"])
+    numbers = pairs |> Enum.map(&elem(&1, 1)) |> Enum.uniq()
+
+    case Trackers.closed(numbers, config) do
       {:ok, tickets} ->
         by_number = Map.new(tickets, &{&1["number"], &1})
 
         {:ok,
-         for {repository, number} <- items |> Enum.map(&key/1) |> Enum.uniq(),
+         for {repository, number} <- pairs,
              ticket = by_number[number] do
            Map.put(ticket, "repository", repository)
          end}

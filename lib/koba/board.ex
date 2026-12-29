@@ -5,7 +5,7 @@ defmodule Koba.Board do
   Names of repositories compare without case, as on GitHub.
   """
 
-  alias Koba.{Cleanup, Observer, Pulls, Work, Workspace}
+  alias Koba.{Cleanup, Cycle, Observer, Pulls, Work, Workspace}
   alias Koba.Tickets.{Finding, Progress}
 
   @doc """
@@ -22,7 +22,7 @@ defmodule Koba.Board do
         %{read | tickets: Workspace.with_progress(read.name, read.tickets, local, index)}
       end
 
-    tickets = Enum.flat_map(shown, & &1.tickets)
+    tickets = shown |> Enum.flat_map(& &1.tickets) |> Cycle.mark()
 
     %{
       names: Enum.map(all, & &1.name),
@@ -72,11 +72,32 @@ defmodule Koba.Board do
 
     Map.merge(board, %{
       tickets: tickets,
-      waiting: Enum.sort_by(waiting, & &1.finding.since, DateTime),
+      waiting: one_each(waiting),
       repositories:
         Enum.map(board.repositories, &Map.put(&1, :waiting, Map.get(counts, &1.name, 0)))
     })
   end
+
+  # A ticket of Linear can be in more than one repository. Mine are first, and then the priority decides.
+  defp one_each(waiting) do
+    repositories = Enum.group_by(waiting, & &1.url, & &1.repository)
+
+    waiting
+    |> Enum.map(
+      &Map.merge(&1, %{whose: whose(&1), repositories: Enum.sort(repositories[&1.url])})
+    )
+    |> Cycle.sort_waiting(:priority)
+    |> Enum.uniq_by(& &1.url)
+  end
+
+  # Only the owner of this Koba can answer its agents.
+  defp whose(%{finding: %{rule: "agent_" <> _}}), do: :agent
+  defp whose(ticket), do: ticket.assigned
+
+  @doc "The place of a group in \"Waiting for you\"."
+  def rank(whose) when whose in [:agent, :me], do: 0
+  def rank(:other), do: 2
+  def rank(_), do: 1
 
   @doc "The ticket with the state of its agent. A ticket that is done stays done."
   def with_agent(%{finding: %{state: :done}} = ticket, _work), do: ticket
@@ -109,10 +130,10 @@ defmodule Koba.Board do
           {"agent_done", :done, nil, "The agent says that it is done."}
 
         :works ->
-          {"agent_step", state(step), :agent, "The agent works at step #{step}."}
+          {"agent_step", Progress.state(step), :agent, "The agent works at step #{step}."}
 
         _ ->
-          {"agent_step", state(step), :person,
+          {"agent_step", Progress.state(step), :person,
            "The agent stopped at step #{step}, without a question."}
       end
 
@@ -124,12 +145,6 @@ defmodule Koba.Board do
       waiting_for: waiting_for
     }
   end
-
-  defp state(step) when step in 1..5, do: :clarifying
-  defp state(step) when step in 6..9, do: :building
-  defp state(step) when step in 10..14, do: :verifying
-  defp state(step) when step in 16..18, do: :releasing
-  defp state(_step), do: :accepting
 
   def selected?(_name, []), do: true
   def selected?(nil, _only), do: false
