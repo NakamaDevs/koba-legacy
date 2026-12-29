@@ -346,6 +346,9 @@ defmodule KobaWeb.StoryComponents do
             {@name}
           </.button>
           <span :if={!@works} class={["text-xs font-medium", @color]}>{@name}</span>
+          <span :if={model(@step.attempt)} data-model class="text-xs text-muted-foreground">
+            {model(@step.attempt)}
+          </span>
           <.button
             :if={@tab}
             id={@id <> "-tab"}
@@ -419,7 +422,8 @@ defmodule KobaWeb.StoryComponents do
               title="Tries"
               lines={
                 if tl(@step.tries) != [],
-                  do: for({label, try} <- @step.tries, do: "#{label}: #{word(try)}"),
+                  do:
+                    for({label, try} <- @step.tries, do: "#{label}: #{word(try)}#{model(try, ", ")}"),
                   else: []
               }
             />
@@ -466,6 +470,14 @@ defmodule KobaWeb.StoryComponents do
   defp word(attempt) do
     {name, _, _} = state(%{state: attempt.state, attempt: attempt})
     if attempt.old, do: "#{name}, and then started again by you", else: name
+  end
+
+  # The model of a try of Claude. An old try has none, and then the page says nothing.
+  defp model(attempt, before \\ "")
+  defp model(nil, _before), do: nil
+
+  defp model(attempt, before) do
+    if name = Work.Models.name(attempt), do: before <> name
   end
 
   defp more?(step, handoff, proof) do

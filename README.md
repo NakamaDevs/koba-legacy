@@ -180,6 +180,10 @@ it. See [the rules](docs/specs/k25-plan-page.md). The planner writes its drafts 
 `.koba/spec.md` and `.koba/plan.md`, and of the same files in a part. You can correct the parts of a
 draft before you add it. See [the rules](docs/specs/k24-planner-rules.md).
 
+Each step of an agent can use its own model of Claude: open "Agents", and then "Models". After a failure,
+the next try uses a better one. Without a setting, each step uses the default of Claude Code. The same page
+shows what each model costs in each step. See [the rules](docs/specs/k50-model-of-a-step.md).
+
 When the default place on the Agents page is Rex, each plan and each report of a review also runs in
 a Rex session of this computer, where you can watch it. See
 [the rules](docs/specs/k20-models-in-rex.md).
@@ -387,6 +391,7 @@ mise run git-hooks:install   # run it before each push
 - [K43: end a command that waits for an input, and go on with the step](docs/specs/k43-end-a-command-that-waits.md)
 - [K46: stay up on a busy computer](docs/specs/k46-stay-up-on-a-busy-computer.md)
 - [K47: show the current cycle first, by priority and date](docs/specs/k47-current-cycle-first.md)
+- [K50: a model for each step, and a better one after a failure](docs/specs/k50-model-of-a-step.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)
 - `lib/koba/tickets/rules.ex` holds the state rules. They do not use Jido.

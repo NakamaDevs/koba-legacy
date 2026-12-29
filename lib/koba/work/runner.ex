@@ -19,6 +19,7 @@ defmodule Koba.Work.Runner do
     Events,
     Evidence,
     Heavy,
+    Models,
     Next,
     Notice,
     Outcome,
@@ -253,7 +254,10 @@ defmodule Koba.Work.Runner do
 
     limit = if kind == "program", do: limit(run, step, instructions)
 
-    fields = [state: state, prompt: prompt || "", limit: limit]
+    model =
+      if kind != "program", do: Models.choose(Work.setting().models, attempts, step, kind)
+
+    fields = [state: state, prompt: prompt || "", limit: limit, asked_model: model]
     # Before the transaction, because this can take a second.
     measure = if Heavy.heavy?(step, kind), do: Heavy.measure()
 
@@ -999,6 +1003,7 @@ defmodule Koba.Work.Runner do
     if run && Repo.get(Attempt, attempt.id).seen == attempt.seen && changes.events != run.events do
       waits = if changes[:state] == "waits", do: waits(Map.merge(attempt, changes))
       Work.save(run, events: changes.events, message: waits)
+      if changes[:model], do: Attempts.update(attempt, model: changes.model)
       true
     end
   end

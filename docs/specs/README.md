@@ -48,6 +48,7 @@ earlier one then names it.
 | [K43](k43-end-a-command-that-waits.md) | End a command that waits for an input, and go on with the step | [#96](https://github.com/NakamaDevs/koba/issues/96) | `v0.29.0` |
 | [K46](k46-stay-up-on-a-busy-computer.md) | Stay up on a busy computer | [#78](https://github.com/NakamaDevs/koba/issues/78), [#105](https://github.com/NakamaDevs/koba/issues/105) | part 1: `v0.29.0` |
 | [K47](k47-current-cycle-first.md) | Show the current cycle first, by priority and date | [#92](https://github.com/NakamaDevs/koba/issues/92) | `v0.29.0` |
+| [K50](k50-model-of-a-step.md) | A model for each step, and a better one after a failure | [#103](https://github.com/NakamaDevs/koba/issues/103) | not released |
 
 ## Not written yet
 

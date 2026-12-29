@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- At most two heavy steps work at the same time on one computer: the checks, the push, the tests, and the release. The
+  others wait in order, also when the computer is too busy, and the page says for what. The page Agents has the settings.
+- The new page "Models" has a model for each step. After a failure, the next try uses a better one. Without a setting,
+  Koba works as before.
+- The page of a run shows the model of each try, and a report shows the tries, the corrections, the time, and the cost.
+- With a setting, a later review reads only what changed since the last one.
+
 ## [0.29.0] - 2026-12-28
 
 ### Added
