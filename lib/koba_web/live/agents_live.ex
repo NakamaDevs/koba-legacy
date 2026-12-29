@@ -2,15 +2,17 @@ defmodule KobaWeb.AgentsLive do
   @moduledoc "The agents, their default place, and the Rex servers."
   use KobaWeb, :live_view
 
+  import KobaWeb.QueueComponents
+
   alias Koba.Work
-  alias Koba.Work.Heavy
+  alias Koba.Work.{Heavy, Queue}
 
   @impl true
   def mount(_params, _session, socket) do
     socket =
       assign(socket, page_title: "Agents", last_runs: Work.last(), setting: Work.setting())
 
-    socket = heavy(socket)
+    socket = places(socket)
     if connected?(socket) and socket.assigns.heavy, do: send(self(), :load)
     load? = connected?(socket) and not socket.assigns.work.server?
     {:ok, if(load?, do: KobaWeb.WorkHook.load_servers(socket), else: socket)}
@@ -55,10 +57,43 @@ defmodule KobaWeb.AgentsLive do
       :ok = Work.save_setting(heavy_steps: places, load_limit: load)
 
       {:noreply,
-       socket |> assign(setting: Work.setting()) |> heavy() |> put_flash(:info, "Saved")}
+       socket |> assign(setting: Work.setting()) |> places() |> put_flash(:info, "Saved")}
     else
       _ ->
         {:noreply, put_flash(socket, :error, "Write whole numbers: 1 to 20, and 1 to 10,000")}
+    end
+  end
+
+  def handle_event("queue-start", _params, socket) do
+    :ok = Queue.start()
+    {:noreply, socket |> places() |> put_flash(:info, "The queue works")}
+  end
+
+  def handle_event("queue-pause", _params, socket) do
+    :ok = Queue.pause()
+    {:noreply, socket |> places() |> put_flash(:info, "The queue is paused")}
+  end
+
+  def handle_event("queue-move", %{"line" => id, "how" => how}, socket)
+      when how in ~w(up down next) do
+    # The button can turn off at the end of the list, and "Next" always stays.
+    queue(socket, Queue.move(id, String.to_existing_atom(how)), "queue-#{how}-#{id}")
+  end
+
+  def handle_event("queue-due", %{"line" => id, "due" => due}, socket),
+    do: queue(socket, Queue.due(id, due), "queue-due-#{id}")
+
+  def handle_event("queue-again", %{"line" => id}, socket),
+    do: queue(socket, Queue.again(id), "queue-next-#{id}")
+
+  def handle_event("queue-remove", %{"line" => id}, socket),
+    do: queue(socket, Queue.remove(id), "queue-state")
+
+  def handle_event("queue-cost", %{"cost" => text}, socket) do
+    case text |> String.trim() |> String.replace(",", ".") |> Float.parse() do
+      {cost, ""} when cost > 0 and cost <= 100_000 -> save_cost(socket, cost)
+      :error when text == "" -> save_cost(socket, nil)
+      _ -> {:noreply, put_flash(socket, :error, "Write a number of dollars, or nothing")}
     end
   end
 
@@ -76,18 +111,38 @@ defmodule KobaWeb.AgentsLive do
   end
 
   @doc false
-  def heavy(%{assigns: %{work: %{server?: true}}} = socket), do: assign(socket, heavy: nil)
+  def places(%{assigns: %{work: %{server?: true}}} = socket),
+    do: assign(socket, heavy: nil, queue: nil)
 
   # The load comes from a program, so a change of an agent does not read it again.
-  def heavy(socket) do
+  def places(socket) do
     load = socket.assigns[:heavy] && socket.assigns.heavy.load
-    assign(socket, heavy: %{working: Heavy.working(), waiting: Heavy.waiting(), load: load})
+
+    assign(socket,
+      heavy: %{working: Heavy.working(), waiting: Heavy.waiting(), load: load},
+      queue: Queue.view()
+    )
   end
 
   @impl true
   def handle_info(:load, socket) do
     Process.send_after(self(), :load, 15_000)
     {:noreply, assign(socket, heavy: %{socket.assigns.heavy | load: Heavy.load()})}
+  end
+
+  defp save_cost(socket, cost) do
+    :ok = Work.save_setting(day_cost: cost)
+    {:noreply, socket |> places() |> put_flash(:info, "Saved")}
+  end
+
+  # The line moves on the page, and the browser then drops the focus.
+  defp queue(socket, result, focus) do
+    socket = places(socket)
+
+    case result do
+      :ok -> {:noreply, socket |> clear_flash(:error) |> push_event("focus-on", %{id: focus})}
+      {:error, text} -> {:noreply, put_flash(socket, :error, text)}
+    end
   end
 
   # Only the agent that asks has the line, and not an earlier one of the same ticket.
@@ -168,6 +223,8 @@ defmodule KobaWeb.AgentsLive do
           </ul>
         </.card_content>
       </.card>
+
+      <.queue :if={@queue} queue={@queue} allowed?={@work.allowed?} />
 
       <.card :if={@heavy} id="heavy">
         <.card_header>

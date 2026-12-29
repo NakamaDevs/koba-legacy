@@ -22,6 +22,8 @@ defmodule KobaWeb.WorkHook do
       server?: ServerMode.on?(),
       active: Work.active(),
       asking: Work.asking(),
+      # The tickets that wait in the queue.
+      queue: Work.Queue.waiting(),
       start: nil,
       servers: nil,
       screens: %{},
@@ -74,7 +76,8 @@ defmodule KobaWeb.WorkHook do
   defp info(_message, socket), do: {:cont, socket}
 
   defp changed(socket) do
-    socket = put(socket, active: Work.active(), asking: Work.asking())
+    socket =
+      put(socket, active: Work.active(), asking: Work.asking(), queue: Work.Queue.waiting())
 
     socket =
       if ticket = socket.assigns[:ticket],
@@ -85,7 +88,7 @@ defmodule KobaWeb.WorkHook do
         else: socket
 
     if socket.assigns[:last_runs],
-      do: socket |> assign(:last_runs, Work.last()) |> KobaWeb.AgentsLive.heavy(),
+      do: socket |> assign(:last_runs, Work.last()) |> KobaWeb.AgentsLive.places(),
       else: socket
   end
 
@@ -126,6 +129,24 @@ defmodule KobaWeb.WorkHook do
   end
 
   defp event("work-close", _params, socket), do: {:halt, put(socket, start: nil)}
+
+  defp event(
+         "work-start",
+         %{"start" => form, "queue" => "true"},
+         %{assigns: %{work: %{start: %{}}}} = socket
+       ) do
+    start = socket.assigns.work.start
+    form = Map.merge(start.form, form)
+
+    case Work.Queue.add(start.ticket, form) do
+      {:ok, _line} ->
+        text = "The ticket is in the queue. See the page Agents"
+        {:halt, socket |> put(start: nil) |> changed() |> put_flash(:info, text)}
+
+      {:error, message} ->
+        {:halt, put(socket, start: %{start | form: form, error: message})}
+    end
+  end
 
   defp event("work-start", %{"start" => form}, %{assigns: %{work: %{start: %{}}}} = socket) do
     start = socket.assigns.work.start
