@@ -4,7 +4,7 @@ defmodule Koba.MixProject do
   def project do
     [
       app: :koba,
-      version: "0.31.1",
+      version: "0.32.0",
       elixir: "~> 1.17",
       elixirc_paths: elixirc_paths(Mix.env()),
       # When the application ends, the whole process ends, and something can start it again.
@@ -53,6 +53,7 @@ defmodule Koba.MixProject do
       {:postgrex, ">= 0.0.0"},
       {:phoenix_html, "~> 4.1"},
       {:phoenix_live_reload, "~> 1.2", only: :dev},
+      {:tidewave, "~> 0.9.2", only: :dev},
       {:phoenix_live_view, "~> 1.2.0"},
       {:lazy_html, ">= 0.1.0", only: :test},
       {:phoenix_live_dashboard, "~> 0.8.3"},
