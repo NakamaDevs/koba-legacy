@@ -120,13 +120,16 @@ defmodule KobaWeb.CycleComponents do
   attr :missing?, :boolean, required: true
 
   def no_linear_key(assigns) do
+    assigns = assign(assigns, server?: Koba.ServerMode.on?())
+
     ~H"""
     <.alert :if={@missing?} id="no-linear-key">
       <.lucide name="lucide-key-round" />
       <.alert_title>Koba has no key for Linear</.alert_title>
       <.alert_description>
         Tickets in Linear are not here. Set <code>LINEAR_API_KEY</code>
-        in <code>mise.local.toml</code>, then start Koba again.
+        <span :if={@server?}>in the <code>.env</code> file of the server, then deploy again.</span>
+        <span :if={!@server?}>in <code>mise.local.toml</code>, then start Koba again.</span>
       </.alert_description>
     </.alert>
     """

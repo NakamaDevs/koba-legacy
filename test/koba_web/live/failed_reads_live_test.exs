@@ -31,4 +31,17 @@ defmodule KobaWeb.FailedReadsLiveTest do
     {:ok, view, _html} = live(conn, ~p"/tasks/read-pulls")
     assert render(view) =~ text
   end
+
+  test "K53-AC3 the notice about the key names the place where the owner sets it" do
+    notice = fn ->
+      render_component(&KobaWeb.CycleComponents.no_linear_key/1, missing?: true)
+    end
+
+    assert notice.() =~ "mise.local.toml"
+    Application.put_env(:koba, :server_mode, %{})
+    on_exit(fn -> Application.delete_env(:koba, :server_mode) end)
+    assert notice.() =~ "LINEAR_API_KEY"
+    assert notice.() =~ ".env"
+    refute notice.() =~ "mise.local.toml"
+  end
 end
