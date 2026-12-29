@@ -95,12 +95,18 @@ defmodule KobaWeb.NoWorkTest do
   defp pages(data) do
     for %{metadata: %{phoenix_live_view: {module, _, _, _}}, path: path} <-
           KobaWeb.Router.__routes__(),
-        # The second one only goes to another page.
-        module not in [KobaWeb.SessionsLive, KobaWeb.SessionLive, KobaWeb.NoticeLive] and
+        # The third one only goes to another page. K45: the page about Jido has the status 404 on a server.
+        module not in [
+          KobaWeb.SessionsLive,
+          KobaWeb.SessionLive,
+          KobaWeb.NoticeLive,
+          KobaWeb.JidoLive
+        ] and
           inspect(module) =~ "KobaWeb" do
       path =
         case path do
           "/tasks/:id" -> "/tasks/read-tickets"
+          "/boards/:owner/:name" -> "/boards/example/repo"
           "/computers/:id" -> "/computers/#{data.computer}"
           "/tickets/" <> _ -> "/tickets/example/repo/7"
           path -> path
@@ -173,6 +179,10 @@ defmodule KobaWeb.NoWorkTest do
     sent = for {module, path} <- pages, name <- events(module), do: {path, name}
     assert {"/tasks", "run"} in sent
     assert {"/tasks/read-tickets", "dry-run"} in sent
+    # K44-AC20 the page of a board has no action there.
+    for name <- ~w(run accept rest take-back rules),
+        do: assert({"/boards/example/repo", name} in sent)
+
     assert {"/plan", "plan-start"} in sent
     assert {"/agents", "start-server"} in sent
     assert {"/tickets/example/repo/7", "work-start"} in sent
@@ -226,7 +236,8 @@ defmodule KobaWeb.NoWorkTest do
 
   test "K36-AC17 the pages have the text, and no button that they refuse", context do
     notice =
-      ~w(/plan /agents /tasks /tasks/read-tickets /steps /computers /tickets/example/repo/7)
+      ~w(/plan /agents /tasks /tasks/read-tickets /boards/example/repo /steps /computers
+         /tickets/example/repo/7)
 
     for {_module, path} <- pages(context.data) do
       {:ok, view, _html} = live(context.conn, path)
@@ -251,6 +262,40 @@ defmodule KobaWeb.NoWorkTest do
     refute has_element?(view, "[data-item-state=draft] button")
     {:ok, view, _html} = live(context.conn, "/tickets")
     assert has_element?(view, "button[phx-click=read_now]")
+  end
+
+  test "K44-AC20 a server has no task for a board, and refuses its actions", %{tmp_dir: root} do
+    config = %{schema_version: 1, repositories: [%{repository: "example/repo", board: %{}}]}
+    file = Path.join(root, "koba.json")
+    File.write!(file, Jason.encode!(config))
+    :ok = Koba.Workspace.read_config(file)
+    assert Koba.Tasks.boards() == []
+    assert Koba.Upkeep.task("example/repo") == nil
+    refusal = {:error, ServerMode.text()}
+
+    assert Koba.Upkeep.accept_rules("example/repo", ~s({"schema_version": 1}), "a person") ==
+             refusal
+
+    assert Koba.Upkeep.show_again("example/repo", "I1") == refusal
+
+    run = Koba.Tasks.open("board:example/repo", "manual")
+
+    preview = %Koba.Upkeep.Preview{
+      repository: "example/repo",
+      task_run_id: run.id,
+      state: "open",
+      rules: %{},
+      digest: "a",
+      counts: %{},
+      options: %{},
+      created_at: DateTime.utc_now(:second)
+    }
+
+    preview = Repo.insert!(preview)
+    assert Koba.Upkeep.accept(preview.id, %{}, "a person") == refusal
+    assert Koba.Upkeep.rest(preview.id, "a person") == refusal
+    assert Koba.Upkeep.take_back(preview.id, "a person") == refusal
+    assert Koba.Upkeep.leave_out(preview.id, "a person") == refusal
   end
 
   test "K36-AC17 the owner adds, reads, and removes a computer", %{conn: conn, data: data} do

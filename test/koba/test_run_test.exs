@@ -9,12 +9,16 @@ defmodule Koba.TestRunTest do
   @connections 97
   @koba 10
 
-  test "K30-AC6 the pool has a fixed size, and three runs leave connections for Koba" do
+  @default "test/koba/runner_test.exs"
+  @durable "test/koba/runner_durable_test.exs"
+
+  test "K30-AC6 K85-AC4 the pool has a fixed size, and three runs leave connections for Koba" do
     pool = Koba.Repo.config()[:pool_size]
 
     assert pool == 8
 
     # A complete `mise run verify` has some parts, and each part has its own pool. K32-AC3 has the same limit.
+    assert parts() == 3
     assert 3 * parts() * pool + @koba < @connections
   end
 
@@ -207,6 +211,26 @@ defmodule Koba.TestRunTest do
       end
     end
 
+    test "K32-AC4 the script waits without work and memory after the end of a part", %{root: root} do
+      docker!(root)
+
+      # Part 1 leaves a process that holds its output. Part 2 then reads the memory of the script in KB.
+      program!(root, "scripts/test_part.sh", """
+      if [ "$1" = 1 ]; then
+        perl -e 'setpgrp; open my $f, ">", "holds"; close $f; sleep 1' &
+        while [ ! -e holds ]; do sleep 0.05; done
+        echo "the last line"
+        exit 0
+      fi
+      sleep 4
+      ps -o rss= -p "${KOBA_TEST_DATABASE##*_}" > memory
+      """)
+
+      assert {output, 0} = run(root, 2)
+      assert output =~ "[1] the last line"
+      assert root |> read("memory") |> String.trim() |> String.to_integer() < 100_000
+    end
+
     test "K32-AC8 a database that stays is an error", %{root: root} do
       mix!(root)
       program!(root, "bin/docker", "exit 1")
@@ -324,6 +348,21 @@ defmodule Koba.TestRunTest do
     script = ["scripts/test_parts.exs", to_string(part), to_string(parts)]
     assert {output, 0} = Command.run(["elixir" | script], cd: root)
     String.split(output, "\n", trim: true)
+  end
+
+  # The real script divides these files into the real number of parts.
+  defp both_modes!(root, files) do
+    for file <- files, do: write!(root, file, "")
+    divided = for part <- 1..parts(), do: files_of(root, part, parts())
+
+    [default, durable] =
+      for file <- [@default, @durable] do
+        found = Enum.filter(divided, &(file in &1))
+        assert length(found) == 1, "#{file} is in #{length(found)} parts"
+        found
+      end
+
+    assert default != durable, "both modes are in the same part"
   end
 
   defp part(root, part, parts) do

@@ -44,6 +44,8 @@ defmodule Koba.Application do
       # The end of a session waits here, so it is there before the first request.
       {Task.Supervisor, name: Koba.Work.Programs},
       KobaWeb.Endpoint,
+      {Keeper, Koba.Service},
+      {Keeper, Koba.Observer.One},
       {Keeper, Koba.Observer.Poller},
       {Keeper, Koba.Pulls.Poller},
       {Keeper, Koba.Workspace.Poller}
@@ -67,7 +69,11 @@ defmodule Koba.Application do
         {DNSCluster, query: Application.get_env(:koba, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: Koba.PubSub}
       ] ++
-      if(start_jido?, do: [Koba.Api.Key, Koba.Computers.Connections], else: []) ++
+      Koba.Simulator.children() ++
+      if(start_jido?,
+        do: [Koba.Api.Key, Koba.Computers.Connections, {Keeper, Koba.Tickets.Activity}],
+        else: []
+      ) ++
       [KobaWeb.Endpoint] ++
       if(start_jido?,
         do: [
@@ -75,17 +81,30 @@ defmodule Koba.Application do
           {Task.Supervisor, name: Koba.Work.Programs},
           {Keeper, Koba.Work.Sampler},
           {Keeper, Koba.Analytics.Collector},
-          {Keeper, Koba.Workflow.Continuation},
+          # The checks of step 9 work here, and a stopped workflow goes on with the same worker (#140).
+          {Keeper, Koba.Workflow.CheckPool},
+          {Keeper, {Koba.Workflow.Continuation, workers: [Koba.Workflow.CheckWorker]}},
           {Keeper, Koba.Tasks.Supervisor},
           {Keeper, Koba.Tasks.Watcher},
+          # Before the server of the work, so the record of this start is there for its reconciliation.
+          {Keeper, Koba.Service},
           {Keeper, Koba.Work.Server},
           {Keeper, Koba.Work.QueueServer},
+          # A server has no queue, so it has no release task.
+          {Keeper, Koba.Releases.Server},
           {Keeper, Koba.Notices.Keeper},
-          {Keeper, Koba.Observer.Once},
+          # The writes to a tracker and the pushes that wait for their destination.
+          {Keeper, Koba.Outbox.Sender},
+          {Keeper, Koba.Observer.One},
           {Keeper, Koba.Observer.Poller},
           {Keeper, Koba.Cleanup.Poller},
           {Keeper, Koba.Pulls.Poller},
+          # The releases of the repositories, and what Koba sees at their destinations.
+          {Keeper, Koba.ReleaseHistory.Poller},
+          {Keeper, Koba.Delivery.Recheck},
           {Keeper, Koba.Tasks.CatalogPoller},
+          # The files of the projects, and the sources of the page Security.
+          {Keeper, Koba.Projects.Poller},
           {Keeper, Koba.Sessions.Readers},
           {Keeper, Koba.Sessions.Poller},
           {Keeper, Koba.Workspace.Poller}

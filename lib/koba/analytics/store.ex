@@ -6,17 +6,28 @@ defmodule Koba.Analytics.Store do
   @date_fields ~w(queued_at started_at finished_at observed_at)a
   @setup "SET threads=1; SET memory_limit='64MB'; SET max_temp_directory_size='0B'; SET enable_external_access=false; SET autoinstall_known_extensions=false; SET autoload_known_extensions=false; "
   @table "CREATE TABLE IF NOT EXISTS facts (workspace VARCHAR NOT NULL, repository VARCHAR NOT NULL, number VARCHAR NOT NULL, run VARCHAR NOT NULL, attempt VARCHAR NOT NULL, step INTEGER NOT NULL, attempt_number INTEGER NOT NULL, state VARCHAR NOT NULL, queued_at BIGINT, started_at BIGINT, finished_at BIGINT, observed_at BIGINT NOT NULL, PRIMARY KEY (workspace, repository, number, run, attempt)); "
-  @metadata "ALTER TABLE facts ADD COLUMN IF NOT EXISTS origin VARCHAR; ALTER TABLE facts ADD COLUMN IF NOT EXISTS revision VARCHAR; "
+  @metadata "ALTER TABLE facts ADD COLUMN IF NOT EXISTS origin VARCHAR; ALTER TABLE facts ADD COLUMN IF NOT EXISTS revision VARCHAR; " <>
+              "ALTER TABLE facts ADD COLUMN IF NOT EXISTS cost_micros BIGINT; ALTER TABLE facts ADD COLUMN IF NOT EXISTS tokens BIGINT; "
+  # What a measurement has more than the times. An export and an import keep these (K68, #148, #145).
+  @more ~w(origin revision cost_micros tokens)a
   @cols "workspace,repository,number,run,attempt,step,attempt_number,state,queued_at,started_at,finished_at,observed_at"
-  @select "workspace,repository,number,run,attempt,step,attempt_number AS try,state,queued_at,started_at,finished_at,observed_at"
+  @select "workspace,repository,number,run,attempt,step,attempt_number AS try,state,queued_at,started_at,finished_at,observed_at,origin,revision,cost_micros,tokens"
 
-  def record(config, facts) do
+  @doc """
+  `mode` says who has the facts. `:measured` is the collector of this Koba: its origin and revision win.
+  `:imported` is an export of another place: it fills an empty origin, and it never replaces one.
+  `:plain` has no origin.
+  """
+  def record(config, facts, mode \\ nil) do
+    mode =
+      mode || if(facts != [] and Map.has_key?(hd(facts), :origin), do: :measured, else: :plain)
+
     inserts =
       if Enum.uniq_by(facts, &{&1.workspace, &1.repository, &1.number, &1.run, &1.attempt}) ==
            facts do
-        insert(facts)
+        insert(facts, mode)
       else
-        Enum.map_join(facts, " ", &insert([&1]))
+        Enum.map_join(facts, " ", &insert([&1], mode))
       end
 
     sql = @table <> @metadata <> "BEGIN TRANSACTION; " <> inserts <> " COMMIT; SELECT 1 AS ok;"
@@ -44,7 +55,9 @@ defmodule Koba.Analytics.Store do
       count(duration) AS duration_sample, quantile_cont(duration, 0.5) AS duration_p50,
       quantile_cont(duration, 0.9) AS duration_p90, quantile_cont(duration, 0.95) AS duration_p95,
       count(queue) AS queue_sample, quantile_cont(queue, 0.5) AS queue_p50,
-      quantile_cont(queue, 0.9) AS queue_p90, quantile_cont(queue, 0.95) AS queue_p95
+      quantile_cont(queue, 0.9) AS queue_p90, quantile_cont(queue, 0.95) AS queue_p95,
+      count(cost_micros) AS cost_sample, sum(cost_micros)::BIGINT AS cost_micros,
+      count(tokens) AS tokens_sample, sum(tokens)::BIGINT AS tokens
     FROM (SELECT *, CASE WHEN finished_at >= started_at THEN (finished_at-started_at)::DOUBLE END AS duration,
       CASE WHEN started_at >= queued_at THEN (started_at-queued_at)::DOUBLE END AS queue
       FROM facts WHERE #{filter(scope)})
@@ -119,7 +132,10 @@ defmodule Koba.Analytics.Store do
       last_at: date(row["last_at"]),
       observed_at: date(row["observed_at"]),
       duration: metric(row, "duration"),
-      queue: metric(row, "queue")
+      queue: metric(row, "queue"),
+      # A sample of 0 says that the value is unknown, and not that it is 0.
+      cost: %{sample: row["cost_sample"] || 0, micros: row["cost_micros"]},
+      tokens: %{sample: row["tokens_sample"] || 0, total: row["tokens"]}
     }
   end
 
@@ -133,29 +149,61 @@ defmodule Koba.Analytics.Store do
 
   defp fact(row),
     do:
-      Map.new(@fields, fn key ->
+      Map.new(@fields ++ @more, fn key ->
         {key, if(key in @date_fields, do: date(row[to_string(key)]), else: row[to_string(key)])}
       end)
+
+  @doc "The workspaces that a file has, at most 100. An experiment file can have a name that Koba does not know."
+  def workspaces(config) do
+    sql = "SELECT DISTINCT workspace FROM facts ORDER BY workspace LIMIT 100;"
+
+    with {:ok, rows} <- execute(config, sql, true) do
+      {:ok, for(%{"workspace" => name} <- rows, is_binary(name), do: name)}
+    end
+  rescue
+    _ -> {:error, :database}
+  end
+
+  @doc "Adds the newer columns to an older file, so a read of it does not fail."
+  def prepare(config) do
+    with {:ok, _} <- execute(config, @table <> @metadata <> "SELECT 1 AS ok;", false), do: :ok
+  end
 
   defp date(nil), do: nil
   defp date(seconds), do: DateTime.from_unix!(seconds)
 
-  defp insert([]), do: ""
+  defp insert([], _mode), do: ""
 
-  defp insert(facts) do
-    fields = @fields ++ [:origin, :revision]
+  defp insert(facts, mode) do
+    fields = @fields ++ @more
 
     values =
       Enum.map_join(facts, "),(", fn fact -> Enum.map_join(fields, ",", &value(fact[&1])) end)
 
     # Collectors can supersede a result within one clock tick. Imported facts have no
     # authority over the collector's classification of a local execution.
-    measured? = Map.has_key?(hd(facts), :origin)
-    metadata = if measured?, do: "origin=excluded.origin, revision=excluded.revision, ", else: ""
-    change = if measured?, do: " OR facts.origin IS DISTINCT FROM excluded.origin", else: ""
+    metadata =
+      case mode do
+        :measured ->
+          "origin=excluded.origin, revision=excluded.revision, "
 
-    "INSERT INTO facts (#{@cols},origin,revision) VALUES (#{values}) ON CONFLICT (workspace,repository,number,run,attempt) DO UPDATE SET " <>
+        :imported ->
+          "origin=coalesce(facts.origin, excluded.origin), revision=coalesce(facts.revision, excluded.revision), "
+
+        :plain ->
+          ""
+      end
+
+    change =
+      if mode == :measured,
+        do:
+          " OR facts.origin IS DISTINCT FROM excluded.origin" <>
+            " OR (facts.cost_micros IS DISTINCT FROM excluded.cost_micros AND excluded.cost_micros IS NOT NULL)",
+        else: ""
+
+    "INSERT INTO facts (#{@cols},origin,revision,cost_micros,tokens) VALUES (#{values}) ON CONFLICT (workspace,repository,number,run,attempt) DO UPDATE SET " <>
       metadata <>
+      "cost_micros=coalesce(excluded.cost_micros, facts.cost_micros), tokens=coalesce(excluded.tokens, facts.tokens), " <>
       "step=excluded.step, attempt_number=excluded.attempt_number, state=excluded.state, queued_at=coalesce(excluded.queued_at, facts.queued_at), " <>
       "started_at=excluded.started_at, finished_at=excluded.finished_at, observed_at=excluded.observed_at " <>
       "WHERE (excluded.observed_at > facts.observed_at OR (excluded.observed_at = facts.observed_at AND ((facts.finished_at IS NULL AND excluded.finished_at IS NOT NULL) OR (facts.queued_at IS NULL AND excluded.queued_at IS NOT NULL)#{change}))) " <>

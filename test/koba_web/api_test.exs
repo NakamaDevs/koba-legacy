@@ -518,7 +518,7 @@ defmodule KobaWeb.ApiTest do
 
     capture_log(fn ->
       assert %{"error" => %{"code" => "error"}} =
-               good |> get("/api/tickets/example/repo/1") |> body(500)
+               good |> get("/api/tickets/example/repo/99") |> body(500)
     end)
   end
 

@@ -9,7 +9,7 @@ defmodule Koba.Work.Story do
   alias Koba.Repo
   alias Koba.Tickets.Progress
   alias Koba.Work
-  alias Koba.Work.{Attempts, Decision, Evidence, Questions}
+  alias Koba.Work.{Attempts, Decision, Evidence, Lines, Questions}
 
   @doc "The steps, the current attempt, and the open questions of a run with steps, or nil."
   def read(%{mode: "steps"} = run) do
@@ -55,6 +55,8 @@ defmodule Koba.Work.Story do
           tab: tab(attempts, number),
           summary: if(queued?, do: queued(run, current, answers), else: summary(current)),
           decisions: Enum.filter(decisions, &(&1.attempt_id in ids)),
+          # The seconds that this step waited for a person, in its questions.
+          waited: waited(questions, number),
           answers: if(number == 4, do: answers, else: [])
         }
       end
@@ -67,8 +69,19 @@ defmodule Koba.Work.Story do
       # The first step that needs an answer. The steps before it go on.
       needed_step:
         open |> Enum.map(& &1.needed_step) |> Enum.reject(&is_nil/1) |> Enum.min(fn -> nil end),
-      koba?: Enum.any?(open, &Evidence.koba?/1)
+      koba?: Enum.any?(open, &Evidence.koba?/1),
+      # The added and removed lines of the ticket, or nil without a count, and the reason of a large growth.
+      lines: Lines.of(attempts),
+      growth: Lines.reason(valid)
     }
+  end
+
+  defp waited(questions, number) do
+    now = DateTime.utc_now()
+
+    for %{step: ^number, asked_at: %DateTime{} = asked} = question <- questions, reduce: 0 do
+      sum -> sum + max(DateTime.diff(question.closed_at || now, asked), 0)
+    end
   end
 
   # The newest saved tab with its name. Rex can say that it is closed. See K38.

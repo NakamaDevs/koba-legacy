@@ -1,5 +1,5 @@
 # Goes to the worktree of a ticket, and makes it when it does not exist. Koba puts this text into
-# start.sh and program.sh. They give `fail`, `run`, `clone`, `folder`, `branch`, `default`, and `how`.
+# start.sh and program.sh. They give `fail`, `id`, `run`, `clone`, `folder`, `branch`, `default`, and `how`.
 case $clone in "~/"*) clone=$HOME/${clone#??} ;; esac
 [ -e "$clone/.git" ] || fail "No clone of the repository in $clone"
 cd "$clone"
@@ -22,7 +22,13 @@ case $folder in .worktrees/*)
 esac
 
 if [ ! -d "$folder" ]; then
+  # Each step writes where its worktree is, so only the first start of a run makes one.
+  for made in "$HOME/.koba/runs/$id/worktree" "$HOME/.koba/runs/$id"/*/worktree; do
+    [ ! -e "$made" ] || fail "The worktree $folder is gone"
+  done
   [ "$how" = start ] || fail "The worktree $folder is gone"
+  # Git still knows a worktree whose folder is gone, and then refuses a new one in this place.
+  git worktree remove "$folder" > /dev/null 2>&1 || :
   git fetch -q origin 2> "$run/fetch.log" ||
     perl "$run/event.pl" note "Git could not fetch, so the branch starts from the last known state"
   if git show-ref -q --verify "refs/heads/$branch"; then

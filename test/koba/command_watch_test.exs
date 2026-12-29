@@ -111,8 +111,12 @@ defmodule Koba.CommandWatchTest do
   end
 
   test "K43-AC5 a server does not end", %{root: root} do
+    # The start of the server can take longer than the limit on a busy computer. The new `sleep` programs show
+    # work until the server listens, and only then the time without work begins.
     command!(root, "bash", """
-    perl -MIO::Socket::INET -e '$s = IO::Socket::INET->new(Listen => 1, LocalAddr => "127.0.0.1"); sleep 7'
+    while [ ! -e '#{root}/listens' ]; do sleep 0.2; done &
+    perl -MIO::Socket::INET -e '$s = IO::Socket::INET->new(Listen => 1, LocalAddr => "127.0.0.1") or die;
+      open(my $file, ">", "#{root}/listens") or die; sleep 7'
     echo rest
     """)
 
@@ -153,6 +157,8 @@ defmodule Koba.CommandWatchTest do
     perl "$(cat '#{root}/run')/event.pl" slow "One command does nothing for 5 minutes."
     """)
 
+    rest!(root, 3)
+
     ticket = %{
       repository: "example/repo",
       number: 7,
@@ -169,6 +175,7 @@ defmodule Koba.CommandWatchTest do
     text = "Step 2: One command does nothing for 5 minutes."
     assert_receive {:notified, "Koba: example/repo 7", ^text}, 5_000
     refute_receive {:notified, _, ^text}, 500
-    Work.stop(Work.get(run.id))
+    rests!(root)
+    assert :ok = Work.stop(Work.get(run.id))
   end
 end

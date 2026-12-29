@@ -258,4 +258,10 @@ defmodule Koba.Setup.DraftTest do
     assert {:error, "The proposal is not valid: " <> _} = Proposal.ask(draft, "x", bad)
     assert Proposal.ask(draft, "x", fn _, _ -> {:error, "down"} end) == {:error, "down"}
   end
+
+  test "K44 a change of another field keeps the task for the board", %{clone: clone} do
+    board = %{"schedule" => %{"every" => "day", "at" => "08:30"}}
+    draft = draft(clone, config(%{"board" => board}))
+    assert entry(change!(draft, "worktrees", "trees"))["board"] == board
+  end
 end

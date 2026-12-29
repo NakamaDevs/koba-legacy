@@ -211,7 +211,7 @@ defmodule Koba.ConnectorTest do
 
   test "K34-AC5 the computer comes back after a new start of the server", context do
     endpoint = &KobaWeb.Endpoint.call(&1, [])
-    port = Koba.ApiFixture.server!(endpoint, :koba)
+    port = Koba.ApiFixture.server!(endpoint, :koba, Koba.ApiFixture.quiet_port!())
     one = computer!(context.tmp_dir, "one", port)
     id = add!(one)
     connector = connect!(one, id)

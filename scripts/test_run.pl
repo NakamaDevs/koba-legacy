@@ -203,6 +203,9 @@ while (keys %status < $parts) {
         # A process that the part left behind.
         kill 'TERM', -$part->{pid};
         syswrite($control, "-$part->{pid}\n");
+        # A process that the part left behind can hold the output open. Nothing reads it now, so `select` would
+        # come back at once each time, and this loop would fill the memory until the last part ends.
+        close delete $part->{out} if $part->{out};
         line($number, $part->{rest}) if length $part->{rest};
         $status{$number} = $status & 127 ? 128 + ($status & 127) : $status >> 8;
     }

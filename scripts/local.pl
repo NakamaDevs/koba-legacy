@@ -22,6 +22,16 @@ Usage:
   mise run local:back [--yes]               goes to the version before
   mise run local:status                     shows the versions
 
+  For a release of the queue (docs/specs/k86-release-in-the-queue.md), without a question:
+  perl scripts/local.pl build COMMIT        only builds this commit of this checkout
+  perl scripts/local.pl switch COMMIT       changes to its build, and never builds. Status 10: it cannot change
+                                            now. 11: the build is missing. Both changed nothing
+  perl scripts/local.pl running             prints only the number of the version that answers
+
+  For the action `update` of Koba (docs/specs/k87-pause-and-update.md):
+  perl scripts/local.pl update [VERSION] --release [--safe|--yes]   takes only a release that is not older
+  perl scripts/local.pl update-state        prints the state of the last update as one line of JSON
+
 VERSION is a release such as v0.29.0, or a commit. --yes agrees to the end of the work that the command shows.
 --safe requires a running release. It refuses to interrupt known work. It cannot be combined with --yes.
 The folder is ~/.koba/local, or the value of KOBA_LOCAL.
@@ -42,7 +52,16 @@ my $json = JSON::PP->new->canonical->utf8;
 my %lock;
 
 sub say_ { print "@_\n" }
-sub fail { print STDERR "koba: $_[0]\n"; exit 1 }
+# The update that works now: the version before, and the wanted one. See docs/specs/k87-pause-and-update.md.
+my %updating;
+
+sub fail {
+    my $text = $_[0];
+    # Only the process with the lock writes the state of an update.
+    if (%updating) { my %was = %updating; %updating = (); update_state('failed', %was, reason => $text) }
+    print STDERR "koba: $text\n";
+    exit 1;
+}
 
 ## Files
 
@@ -411,20 +430,36 @@ sub commit {
     fail("there is no version $wanted");
 }
 
-sub build {
-    my ($wanted) = @_;
+# The folder with the code, and the address of the server.
+sub source {
     my $source = path('source');
     my $origin = $ENV{KOBA_LOCAL_SOURCE} || output('git', '-C', $checkout, 'remote', 'get-url', 'origin');
     if (!-d "$source/.git") {
         run('git', 'clone', '--quiet', '--no-checkout', $origin, $source) or fail('could not get the code of Koba');
     }
+    return ($source, $origin);
+}
+
+# The name of the build of a commit. Another folder can have the same commit, so it is not from the folder.
+sub name_of {
+    my ($repository, $id) = @_;
+    my $mix = output('git', '-C', $repository, 'show', "$id:mix.exs");
+    my ($version) = $mix =~ /version: "([0-9A-Za-z.+-]+)"/ or fail('this commit has no version of Koba');
+    return "$version-" . substr($id, 0, 7);
+}
+
+sub build {
+    my ($wanted) = @_;
+    my ($source, $origin) = source();
     run('git', '-C', $source, 'remote', 'set-url', 'origin', $origin)
         && run('git', '-C', $source, 'fetch', '--quiet', '--tags', '--force', '--prune', 'origin')
         or fail('could not get the newest code of Koba. Nothing changed.');
-    my $id = commit($source, $wanted);
-    my $mix = output('git', '-C', $source, 'show', "$id:mix.exs");
-    my ($version) = $mix =~ /version: "([0-9A-Za-z.+-]+)"/ or fail('this commit has no version of Koba');
-    my $name = "$version-" . substr($id, 0, 7);
+    return build_commit($source, commit($source, $wanted));
+}
+
+sub build_commit {
+    my ($source, $id) = @_;
+    my $name = name_of($source, $id);
     return $name if -d path('versions', $name);
 
     say_("Building Koba $name. The present Koba goes on.");
@@ -520,13 +555,57 @@ sub change {
     say_(sprintf 'Koba %s works. The time without an answer was %.1f seconds.', $name, $at - $start);
 }
 
+# The state of an update as a file, so that the new Koba can read it: building, changing, done, or failed.
+sub update_state {
+    my ($state, %more) = @_;
+    return unless -d $folder;
+    put('update.json', $json->encode({ state => $state, at => time, %more }) . "\n");
+}
+
+# Prints the state of the last update as one line of JSON. An update that says that it works, but has no
+# lock, failed.
+sub update_json {
+    my $text = -d $folder ? slurp(path('update.json')) : undef;
+    my $state = $text ? eval { $json->decode($text) } : undef;
+    $state = { state => 'none' } unless ref $state eq 'HASH';
+    if (($state->{state} // '') =~ /\A(?:building|changing)\z/ && lock_('command', LOCK_SH | LOCK_NB)) {
+        unlock('command');
+        $state = { %$state, state => 'failed', reason => 'The update ended without a result.' };
+    }
+    else { unlock('command') if $lock{command} }
+    $state->{current} = -d $folder ? current() : undef;
+    $state->{works} = (-d $folder && keeper() && koba_pid()) ? JSON::PP::true : JSON::PP::false;
+    say_($json->encode($state));
+}
+
+# Only a release, and not one that is older than the version that works now.
+sub only_release {
+    my ($wanted) = @_;
+    return unless defined $wanted;
+    fail('this is not a release. A release has a name such as v0.33.0. Nothing changed.')
+        unless $wanted =~ /\Av(\d+)\.(\d+)\.(\d+)\z/;
+    my @new = ($1, $2, $3);
+    my $now = -d $folder ? current() : undef;
+    return unless defined $now && $now =~ /\A(\d+)\.(\d+)\.(\d+)/;
+    my @old = ($1, $2, $3);
+    for my $i (0 .. 2) {
+        return if $new[$i] > $old[$i];
+        fail("the release $wanted is older than Koba $now. To go back, use: mise run local:back. Nothing changed.")
+            if $new[$i] < $old[$i];
+    }
+}
+
 sub update {
-    my ($yes, $safe, $wanted) = @_;
+    my ($yes, $safe, $wanted, $release) = @_;
+    only_release($wanted) if $release;
     check() if $safe;
     prepare();
     one_at_a_time();
     settings();
+    %updating = (before => current(), wanted => $wanted);
+    update_state('building', %updating);
     my $name = build($wanted);
+    $updating{wanted} = $name;
     my $old = current();
     database_there();
     my $look = $safe ? checked_look($name) : look($name);
@@ -539,17 +618,70 @@ sub update {
         put('current', "$name\n");
         clean();
         say_("Koba $name is ready. It does not work yet. Stop the other Koba, and use: mise run local:start");
+        update_state('done', %updating);
+        %updating = ();
         return;
     }
-    if ($name eq $old && koba_pid()) { say_("Koba $name works already."); return }
+    if (defined $old && $name eq $old && koba_pid()) {
+        say_("Koba $name works already.");
+        update_state('done', %updating);
+        %updating = ();
+        return;
+    }
     say_(@{ $look->{new} } ? 'New migrations: ' . join(', ', @{ $look->{new} }) : 'There are no new migrations.');
     if (show_work($look)) {
         fail('A restart can interrupt work. The release did not change.') if $safe;
         agree($yes, "Change to Koba $name now?");
     }
     check() if $safe;
+    update_state('changing', %updating);
+    change($name, $look);
+    update_state('done', %updating);
+    %updating = ();
+    clean();
+}
+
+## A release of the queue. These commands ask nothing.
+
+# The commit is not on the server yet, so it comes from this checkout.
+sub build_here {
+    my $id = commit($checkout, $_[0]);
+    prepare();
+    one_at_a_time();
+    my ($source) = source();
+    run('git', '-C', $source, 'fetch', '--quiet', '--no-tags', $checkout, $id)
+        or fail('could not get this commit. Nothing changed.');
+    my $name = build_commit($source, $id);
+    say_("Koba $name is ready. The present Koba goes on.");
+}
+
+# Nothing changed, and a later try can be good.
+sub not_now { say_("$_[0] Nothing changed."); exit 10 }
+
+sub switch {
+    fail('Koba is not here yet. Use: mise run local:update') unless -d $folder;
+    lock_('command', LOCK_EX | LOCK_NB) or not_now('Another update or way back works now.');
+    my $name = name_of($checkout, commit($checkout, $_[0]));
+    if (!-x path('versions', $name, 'bin/koba')) { say_("There is no build of Koba $name. Nothing changed."); exit 11 }
+    my $old = current();
+    fail('Koba does not work, so nothing can answer after a change. Use: mise run local:start')
+        unless defined $old && keeper();
+    if ($name eq $old && koba_pid() && answers($name)) { say_("Koba $name works already."); return }
+    my $look = checked_look($name);
+    fail("the database is newer than Koba $name. Nothing changed.") if @{ $look->{unknown} };
+    not_now('This work is not done yet.') if show_work($look);
+    # The way back would refuse then. See decision 9 of K51.
+    not_now("$look->{flow} headless steps go on without Koba, and this version changes the database.")
+        if @{ $look->{new} } && $look->{flow};
     change($name, $look);
     clean();
+}
+
+# The number without the commit.
+sub running {
+    my $name = -d $folder ? current() : undef;
+    fail('no version answers') unless defined $name && koba_pid() && answers($name);
+    say_($name =~ s/-[0-9a-f]{7}\z//r);
 }
 
 sub restart {
@@ -721,13 +853,18 @@ sub keep {
 
 my $yes = grep { $_ eq '--yes' } @ARGV;
 my $safe = grep { $_ eq '--safe' } @ARGV;
-my ($command, @words) = grep { $_ ne '--yes' && $_ ne '--safe' } @ARGV;
+my $release = grep { $_ eq '--release' } @ARGV;
+my ($command, @words) = grep { $_ ne '--yes' && $_ ne '--safe' && $_ ne '--release' } @ARGV;
 $command //= '';
 if ($safe && ($yes || $command ne 'update')) { print STDERR $usage; exit 2 }
 if ($command eq 'check' && !@words && !$yes) { check() }
-elsif ($command eq 'update' && @words <= 1) { update($yes, $safe, @words) }
+elsif ($command eq 'update' && @words <= 1) { update($yes, $safe, $words[0], $release) }
+elsif ($command eq 'update-state' && !@words && !$yes) { update_json() }
 elsif ($command eq 'start' && !@words && !$yes) { start() }
 elsif ($command eq 'restart' && !@words) { restart($yes) }
 elsif ($command eq 'back' && !@words) { back($yes) }
 elsif ($command eq 'status' && !@words) { status() }
+elsif ($command eq 'build' && @words == 1 && !$yes) { build_here(@words) }
+elsif ($command eq 'switch' && @words == 1 && !$yes) { switch(@words) }
+elsif ($command eq 'running' && !@words && !$yes) { running() }
 else { print STDERR $usage; exit 2 }

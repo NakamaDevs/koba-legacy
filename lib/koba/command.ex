@@ -60,7 +60,9 @@ defmodule Koba.Command do
   defp find(program, env) do
     path = Map.new(env)["PATH"]
     found = path && :os.find_executable(to_charlist(program), to_charlist(path))
-    if found, do: to_string(found), else: System.find_executable(program)
+    found = if found, do: to_string(found), else: System.find_executable(program)
+    # In a pilot, an outside program is only its script of the simulator. See `Koba.Outside`.
+    if found && Koba.Outside.program?(found), do: found
   end
 
   defp environment(more) do

@@ -51,8 +51,11 @@ defmodule Koba.Api do
 
     tool :ticket, Koba.Api.Tools, :ticket do
       title "One ticket"
-      description "One ticket with its run, its steps, its decisions, and its questions."
-      annotations read_only_hint: true, open_world_hint: false
+
+      description "One ticket with its run, its steps, its open criteria, its decisions, and its questions. " <>
+                    "With now, Koba reads it from GitHub or Linear first."
+
+      annotations read_only_hint: true, open_world_hint: true
     end
 
     tool :questions, Koba.Api.Tools, :questions do

@@ -17,6 +17,9 @@ defmodule Koba.Work.Attempt do
     # "program", "claude", "fix" for the correction of a program, or "owner"
     field :kind, :string
 
+    # For a second session of step 10: "break" tries to break the change, and "verify" repeats what it found.
+    field :role, :string
+
     # "starting", "working", "waits" for another person, "done", "nothing_to_do", "changes_needed",
     # "failed", "returned" when the evidence is not complete, "base" when the branch needs the
     # newest base, "handed_over" when Claude must do the step of a program, "not_needed", or "stopped"
@@ -31,6 +34,21 @@ defmodule Koba.Work.Attempt do
     # The model that Koba asked for, or nil for the default, and the one that Claude Code said.
     field :asked_model, :string
     field :model, :string
+
+    # The workspace of the run, the program that ran the attempt ("claude-code" or "codex"), and its profile.
+    field :workspace_id, :string
+    field :adapter, :string
+    field :profile_id, :string
+    # The tokens that the program reported, or nil when it gave no number.
+    field :tokens_in, :integer
+    field :tokens_out, :integer
+
+    # The conversation that this attempt continues with a handoff, and why Koba could not resume it.
+    field :continues_id, :binary_id
+    field :continue_reason, :string
+    # The free memory and the free disk space at the start, in MiB. See `Koba.Work.Workload`.
+    field :start_memory, :integer
+    field :start_disk, :integer
     field :handoff, :map
     field :proof, :map
     field :old, :boolean, default: false

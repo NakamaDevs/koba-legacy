@@ -46,6 +46,8 @@ earlier one then names it.
 | [K39](k39-correct-ticket-states.md) | Show what the evidence says about each ticket | none | `v0.29.0` |
 | [K42](k42-no-loop.md) | Ask one time about what no test can prove, in plain words | [#97](https://github.com/NakamaDevs/koba/issues/97) | `v0.28.1` |
 | [K43](k43-end-a-command-that-waits.md) | End a command that waits for an input, and go on with the step | [#96](https://github.com/NakamaDevs/koba/issues/96) | `v0.29.0` |
+| [K45](k45-see-what-jido-does.md) | See what Jido does, with Jido Studio | [#99](https://github.com/NakamaDevs/koba/issues/99) | in work: `v0.32.0` |
+| [K44](k44-keep-the-board-current.md) | Keep the board of each project up to date, with a preview that the owner accepts | [#98](https://github.com/NakamaDevs/koba/issues/98) | not released |
 | [K46](k46-stay-up-on-a-busy-computer.md) | Stay up on a busy computer | [#78](https://github.com/NakamaDevs/koba/issues/78), [#105](https://github.com/NakamaDevs/koba/issues/105) | part 1: `v0.29.0`, part 2: `v0.30.0` |
 | [K47](k47-current-cycle-first.md) | Show the current cycle first, by priority and date | [#92](https://github.com/NakamaDevs/koba/issues/92) | part 1: `v0.29.0`, part 2: `v0.30.0` |
 | [K48](k48-durable-steps.md) | A step goes on when Koba stops | [#100](https://github.com/NakamaDevs/koba/issues/100) | `v0.31.0` |
@@ -63,11 +65,13 @@ earlier one then names it.
 | [K60](k60-cycle-overview.md) | Start on the current cycle | [#128](https://github.com/NakamaDevs/koba/issues/128) | `v0.32.0` |
 | [K83](k83-story-tools.md) | Check and format stories in Markdown | [#149](https://github.com/NakamaDevs/koba/issues/149) | `v0.32.0` |
 | [K84](k84-act-through-mcp.md) | Do all that the pages do through MCP, the API, and the command | [#53](https://github.com/NakamaDevs/koba/issues/53) | `v0.32.0` |
+| [K86](k86-release-in-the-queue.md) | Put a release in the queue, and update the local version | [#158](https://github.com/NakamaDevs/koba/issues/158) | Not decided |
+| [K90](k90-one-true-state.md) | Show one true state for each ticket | [#112](https://github.com/NakamaDevs/koba/issues/112), [#39](https://github.com/NakamaDevs/koba/issues/39) | Not decided |
 
 ## Not written yet
 
 These issues have the status `Needs spec` on the [board](../project-board.md). Work on [#119](https://github.com/NakamaDevs/koba/issues/119) reserves K55 through K82.
-The next free number is K85. Other branches have K40, K41, K44, K45 and K48.
+The next free number is K87. Other branches have K40, K41, K44, K45, K48 and K85.
 
 | Issue | What the spec must decide |
 |---|---|

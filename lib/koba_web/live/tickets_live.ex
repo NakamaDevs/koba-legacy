@@ -2,6 +2,7 @@ defmodule KobaWeb.TicketsLive do
   use KobaWeb, :live_view
 
   alias Koba.{Board, Cleanup, Observer, Pulls, Tasks, Trackers, Unplaced, Workspace}
+  alias Koba.Cleanup.Remover
 
   # The tickets of one project in the card of the tickets with no repository.
   @unplaced 20
@@ -19,7 +20,10 @@ defmodule KobaWeb.TicketsLive do
       Tasks.subscribe()
     end
 
-    {:ok, socket |> assign(page_title: "Tickets", rest_timer: nil) |> rest()}
+    {:ok,
+     socket
+     |> assign(page_title: "Tickets", rest_timer: nil, cleanup: nil, cleanup_report: nil)
+     |> rest()}
   end
 
   @impl true
@@ -41,6 +45,86 @@ defmodule KobaWeb.TicketsLive do
       end
 
     {:noreply, rest(socket)}
+  end
+
+  # The first press reads the items again and shows what can go. Nothing goes before the confirmation.
+  def handle_event("cleanup-preview", %{"repository" => repository} = params, socket) do
+    number = if params["number"] in [nil, ""], do: nil, else: params["number"]
+
+    {:noreply,
+     socket
+     |> assign(
+       cleanup: %{repository: repository, number: number, state: :reading},
+       cleanup_report: nil
+     )
+     |> start_async(:cleanup_preview, fn -> Remover.preview(repository, number) end)}
+  end
+
+  def handle_event("cleanup-cancel", _params, socket),
+    do: {:noreply, assign(socket, cleanup: nil)}
+
+  def handle_event(
+        "cleanup-remove",
+        params,
+        %{assigns: %{cleanup: %{plan: plan, state: :ready}}} = socket
+      ) do
+    mode = if params["mode"] == "build", do: :build, else: :all
+
+    names =
+      for entry <- plan.entries,
+          Remover.can?(entry, mode),
+          entry.name in List.wrap(params["items"]),
+          do: entry.name
+
+    if names == [] do
+      {:noreply, put_flash(socket, :error, "Select at least one item that can go in this way.")}
+    else
+      {:noreply,
+       socket
+       |> clear_flash()
+       |> assign(cleanup: Map.put(socket.assigns.cleanup, :state, :removing))
+       |> start_async(:cleanup_remove, fn -> Remover.remove(plan, names, mode) end)}
+    end
+  end
+
+  def handle_event("cleanup-remove", _params, socket), do: {:noreply, socket}
+
+  @impl true
+  def handle_async(:cleanup_preview, {:ok, result}, %{assigns: %{cleanup: %{}}} = socket) do
+    cleanup =
+      case result do
+        {:ok, plan} -> Map.merge(socket.assigns.cleanup, %{state: :ready, plan: plan})
+        {:error, text} -> Map.merge(socket.assigns.cleanup, %{state: :error, error: text})
+      end
+
+    {:noreply, assign(socket, cleanup: cleanup)}
+  end
+
+  def handle_async(:cleanup_remove, {:ok, {:ok, report}}, socket),
+    do: {:noreply, socket |> assign(cleanup: nil, cleanup_report: report) |> load()}
+
+  def handle_async(:cleanup_remove, {:ok, {:error, text}}, %{assigns: %{cleanup: %{}}} = socket) do
+    cleanup = Map.merge(socket.assigns.cleanup, %{state: :error, error: text})
+    {:noreply, assign(socket, cleanup: cleanup)}
+  end
+
+  # The owner closed the confirmation, or the work ended with an exception.
+  def handle_async(name, result, socket) when name in [:cleanup_preview, :cleanup_remove] do
+    socket =
+      case result do
+        {:exit, _reason} ->
+          socket
+          |> assign(cleanup: nil)
+          |> put_flash(
+            :error,
+            "The clean-up ended with an error. Read the result of the next read of the disk before you try again."
+          )
+
+        _ ->
+          socket
+      end
+
+    {:noreply, socket}
   end
 
   @impl true
@@ -88,7 +172,12 @@ defmodule KobaWeb.TicketsLive do
       unplaced: if(only == [], do: Unplaced.report(board.tickets)),
       failures: Enum.filter(Observer.failures(), &Board.selected?(&1.repository, only)),
       config_error: report.config_error,
-      key_missing?: Trackers.key_missing?(report.config)
+      key_missing?: Trackers.key_missing?(report.config),
+      no_trusted_list:
+        Koba.Trusted.without_list(
+          report.config,
+          for(%{name: name} <- board.repositories, do: name)
+        )
     )
   end
 
@@ -196,6 +285,8 @@ defmodule KobaWeb.TicketsLive do
         </details>
       </nav>
 
+      <KobaWeb.GroupComponents.picker page={~p"/tickets"} selected={@only} />
+
       <.cycle_filter
         page={~p"/tickets"}
         choice={@choice}
@@ -206,6 +297,7 @@ defmodule KobaWeb.TicketsLive do
       <.config_notice error={@config_error} />
 
       <.no_linear_key missing?={@key_missing?} />
+      <.no_trusted_list organizations={@no_trusted_list} />
       <.no_answer failures={@failures} />
 
       <.alert :if={@unknown != []} id="no-tickets">
@@ -297,6 +389,9 @@ defmodule KobaWeb.TicketsLive do
 
       <.unplaced_card :if={@unplaced && @unplaced.count > 0} report={@unplaced} />
 
+      <.cleanup_report :if={@cleanup_report} report={@cleanup_report} />
+      <.cleanup_confirm :if={@cleanup} cleanup={@cleanup} />
+
       <.card id="done">
         <.card_header>
           <.card_title class="text-lg">
@@ -305,7 +400,7 @@ defmodule KobaWeb.TicketsLive do
           <.card_description>
             {plural(length(@done.tickets), "closed ticket")} left worktrees or branches here: {size(
               @done.kb
-            )}, of which {size(@done.safe_kb)} is safe to clean. Koba removes nothing. Last read: {read_time(
+            )}, of which {size(@done.safe_kb)} is safe to clean. Koba removes an item only after you confirm it by its name. Last read: {read_time(
               @done.read_at
             )}
           </.card_description>
@@ -332,14 +427,14 @@ defmodule KobaWeb.TicketsLive do
                   </a>
                   <p class="text-xs text-muted-foreground">Closed {ticket.closed_on}</p>
                 </.table_cell>
-                <.leftovers group={ticket} />
+                <.leftovers group={ticket} busy?={@cleanup != nil} />
               </.table_row>
               <.table_row :for={other <- @done.other} id={"done-other-" <> slug(other.repository)}>
                 <.table_cell>
                   <p :if={@many?}><.repository_name repository={other.repository} /></p>
                   <p class="font-medium">No ticket number in the name</p>
                 </.table_cell>
-                <.leftovers group={other} />
+                <.leftovers group={other} busy?={@cleanup != nil} />
               </.table_row>
             </.table_body>
           </.table>
@@ -430,6 +525,7 @@ defmodule KobaWeb.TicketsLive do
   end
 
   attr :group, :map, required: true
+  attr :busy?, :boolean, default: false
 
   defp leftovers(assigns) do
     {verdict, reasons} = assigns.group.verdict
@@ -477,7 +573,210 @@ defmodule KobaWeb.TicketsLive do
         <.lucide name={verdict_icon(@verdict)} /> {verdict_text(@verdict)}
       </.badge>
       <p :for={reason <- @reasons} class="text-muted-foreground">{reason}</p>
+      <.button
+        type="button"
+        size="sm"
+        variant="outline"
+        class="gap-1.5"
+        data-cleanup-open
+        phx-click="cleanup-preview"
+        phx-value-repository={@group.repository}
+        phx-value-number={@group[:number]}
+        disabled={@busy?}
+      >
+        <.lucide name="lucide-trash" /> Clean up…
+      </.button>
     </.table_cell>
+    """
+  end
+
+  attr :cleanup, :map, required: true
+
+  # The confirmation names each item, what goes with it, and each ignored file that nothing can make again.
+  defp cleanup_confirm(assigns) do
+    entries = if assigns.cleanup[:plan], do: assigns.cleanup.plan.entries, else: []
+
+    assigns =
+      assign(assigns,
+        entries: entries,
+        all?: Enum.any?(entries, &Remover.can?(&1, :all)),
+        build?: Enum.any?(entries, &Remover.can?(&1, :build)),
+        form: to_form(%{}, as: :cleanup)
+      )
+
+    ~H"""
+    <.card id="cleanup-confirm" class="border-2 border-amber-500 dark:border-amber-500/70">
+      <.card_header>
+        <.card_title class="text-lg">
+          Remove from this computer: {@cleanup.repository} {if @cleanup.number,
+            do: number(@cleanup.number),
+            else: "(no ticket number in the name)"}
+        </.card_title>
+        <.card_description>
+          Koba removes only the items that you select here. It checks each one again directly before it
+          removes it, and it keeps an item that changed. A removed worktree does not come back. A removed
+          branch comes back with its commit while Git has it.
+        </.card_description>
+      </.card_header>
+      <.card_content class="space-y-3 text-sm">
+        <p :if={@cleanup.state == :reading} id="cleanup-reading" role="status">
+          Koba reads the remote and these items again…
+        </p>
+        <p :if={@cleanup.state == :removing} id="cleanup-removing" role="status">
+          Koba removes the selected items…
+        </p>
+        <p
+          :if={@cleanup.state == :error}
+          id="cleanup-error"
+          role="alert"
+          class="font-medium text-red-700 dark:text-red-400"
+        >
+          {@cleanup.error}
+        </p>
+        <.form
+          :if={@cleanup.state == :ready}
+          for={@form}
+          id="cleanup-form"
+          phx-submit="cleanup-remove"
+          class="space-y-3"
+        >
+          <ul class="divide-y">
+            <li
+              :for={{entry, index} <- Enum.with_index(@entries)}
+              id={"cleanup-item-#{index}"}
+              data-cleanup-can={entry.can}
+              class="space-y-1 py-3 first:pt-0"
+            >
+              <label class="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  id={"cleanup-select-#{index}"}
+                  name="items[]"
+                  value={entry.name}
+                  checked={entry.can == :all}
+                  disabled={entry.can == :nothing}
+                  class="mt-1"
+                />
+                <span class="min-w-0 space-y-1">
+                  <span class="block font-mono text-xs break-all">{entry.name}</span>
+                  <span :if={entry.can == :all} class="block">
+                    Can go: {Enum.join(Remover.parts(entry), " and ")} ({size(entry.kb)}). The remote
+                    has its commits.
+                  </span>
+                  <span :if={entry.can == :build} class="block">
+                    Only the build output can go ({size(entry.build_kb)}): {Enum.join(
+                      entry.build_names,
+                      ", "
+                    )}
+                  </span>
+                  <span :if={entry.can == :nothing} class="block">Stays.</span>
+                  <span
+                    :if={entry.reasons != []}
+                    class="block text-amber-800 dark:text-amber-300"
+                  >
+                    The worktree and the branch stay, because: {Enum.join(entry.reasons, ", ")}.
+                  </span>
+                  <span :if={entry.can == :all and entry.ignored != []} class="block">
+                    <span class="font-medium text-amber-800 dark:text-amber-300">
+                      These ignored files are not build output. They go with the worktree, and nothing
+                      makes them again:
+                    </span>
+                    <span class="block font-mono text-xs break-all">
+                      {Enum.join(Enum.take(entry.ignored, 40), ", ")}
+                      <span :if={length(entry.ignored) > 40}>
+                        and {length(entry.ignored) - 40} more
+                      </span>
+                    </span>
+                  </span>
+                  <span
+                    :if={entry.can == :all and entry.folder != nil and entry.ignored == []}
+                    class="block text-muted-foreground"
+                  >
+                    It has no ignored file that is not build output.
+                  </span>
+                </span>
+              </label>
+            </li>
+          </ul>
+          <div class="flex flex-wrap gap-2">
+            <.button
+              :if={@all?}
+              type="submit"
+              id="cleanup-remove-all"
+              name="mode"
+              value="all"
+              variant="destructive"
+              size="sm"
+            >
+              Remove the selected worktrees and branches
+            </.button>
+            <.button
+              :if={@build?}
+              type="submit"
+              id="cleanup-remove-build"
+              name="mode"
+              value="build"
+              variant="outline"
+              size="sm"
+            >
+              Remove only the build output of the selected items
+            </.button>
+            <.button
+              type="button"
+              id="cleanup-cancel"
+              variant="ghost"
+              size="sm"
+              phx-click="cleanup-cancel"
+            >
+              Cancel
+            </.button>
+          </div>
+          <p :if={!@all? and !@build?} id="cleanup-nothing">Nothing of this ticket can go now.</p>
+        </.form>
+        <.button
+          :if={@cleanup.state == :error}
+          type="button"
+          variant="outline"
+          size="sm"
+          phx-click="cleanup-cancel"
+        >
+          Close
+        </.button>
+      </.card_content>
+    </.card>
+    """
+  end
+
+  attr :report, :map, required: true
+
+  defp cleanup_report(assigns) do
+    ~H"""
+    <.card id="cleanup-report">
+      <.card_header>
+        <.card_title class="text-lg">
+          Result of the clean-up: {@report.repository} {@report.number && number(@report.number)}
+        </.card_title>
+        <.card_description>
+          {size(@report.freed_kb)} is free again. {read_time(@report.at)}. The sizes below are new after
+          the next read of the disk.
+        </.card_description>
+      </.card_header>
+      <.card_content>
+        <ul class="divide-y text-sm">
+          <li :for={line <- @report.lines} data-cleanup-result={line.name} class="space-y-1 py-2">
+            <p class="font-mono text-xs break-all">{line.name}</p>
+            <p :for={done <- line.done} class="flex items-start gap-1.5">
+              <.lucide name="lucide-check" class="mt-0.5 shrink-0" />
+              <span class="break-all">Koba {done}.</span>
+            </p>
+            <p :if={line.kept} class="flex items-start gap-1.5 text-amber-800 dark:text-amber-300">
+              <.lucide name="lucide-triangle-exclamation-point" class="mt-0.5 shrink-0" />
+              <span class="break-all">It stays, because {line.kept}.</span>
+            </p>
+          </li>
+        </ul>
+      </.card_content>
+    </.card>
     """
   end
 

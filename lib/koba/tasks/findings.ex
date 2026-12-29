@@ -7,6 +7,7 @@ defmodule Koba.Tasks.Findings do
   """
 
   alias Koba.{Repo, Tasks}
+  alias Koba.Planner.Source
   alias Koba.Tasks.{Checks, Trace}
 
   # In characters.
@@ -87,6 +88,71 @@ defmodule Koba.Tasks.Findings do
         [_part, lines] -> lines
         [line] -> line
       end
+    end
+  end
+
+  @doc "One finding with the end of its log, or nil."
+  def get(id) do
+    case Enum.find(all(), &(&1.id == id)) do
+      nil -> nil
+      finding -> with_log(finding)
+    end
+  end
+
+  @doc "The source of a finding for `Koba.Planner.Source`. The log is evidence, and no instruction."
+  def source(finding) do
+    finding = if is_map_key(finding, :log_end), do: finding, else: with_log(finding)
+    times = if finding.count == 1, do: "one time", else: "#{finding.count} times"
+
+    %{
+      key: key(finding.id),
+      kind: "finding",
+      repository: finding.repository,
+      title: "Correct the failure of #{finding.name}",
+      text: "#{finding.name} failed #{times} in the task #{finding.task}.",
+      time: finding.last_at,
+      evidence: finding.log_end,
+      path: Tasks.path(finding.task, finding.run)
+    }
+  end
+
+  def key(id), do: "finding:#{id}"
+
+  @doc """
+  Adds `:ticket` to each finding: the draft or the ticket that somebody made from it, or nil. `:done?` says that
+  the tracker has the ticket no more as an open one.
+  """
+  def with_tickets(findings) do
+    plans = Source.plans(Enum.map(findings, &key(&1.id)))
+
+    open =
+      for {_key, plan} <- plans, uniq: true, do: plan.repository
+
+    open =
+      Map.new(open, fn repository ->
+        {repository, for(t <- Koba.Board.report([repository]).tickets, do: to_string(t.number))}
+      end)
+
+    for finding <- findings do
+      ticket =
+        with %{} = plan <- plans[key(finding.id)], %{} = item <- Source.item(plan) do
+          %{
+            plan: plan.id,
+            item: item.id,
+            state: item.state,
+            number: item.number,
+            url: item.url,
+            path: Source.path(plan),
+            # A new ticket is not in the last read yet, so only a closed finding proves the end.
+            done?:
+              item.number != nil and finding.state == "closed" and
+                item.number not in Map.get(open, plan.repository, [])
+          }
+        else
+          _ -> nil
+        end
+
+      Map.put(finding, :ticket, ticket)
     end
   end
 

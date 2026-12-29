@@ -19,7 +19,9 @@ use Digest::SHA qw(sha1_hex);
 my $json = JSON::PP->new->ascii->canonical;
 my ($word, @rest) = @ARGV;
 if (($word // '') eq 'review' && @rest == 1) {
-    print $json->encode({ commit => one('rev-parse', 'HEAD'), files => digests(base(@rest)) }), "\n";
+    my $from = base(@rest);
+    print $json->encode({ commit => one('rev-parse', 'HEAD'), files => digests($from), lines => lines($from) }),
+        "\n";
     exit 0;
 }
 my ($input_file, $proof_file, $dash, @action) = @rest;
@@ -41,6 +43,7 @@ my %planned = map { $_ => 1 } @{ $input->{planned} // [] };
 my (@conditions, $control, $permitted, $results, $accepted, @by_hand);
 control();
 criteria();
+closes();
 checks();
 review();
 scope();
@@ -62,7 +65,7 @@ push @missing, { name => 'clean', ok => JSON::PP::false, step => 8,
 my %proof = (
     action => $input->{action}, commit => $commit, base => $base, at => time,
     conditions => \@conditions, missing => \@missing,
-    files => digests($base), $control ? (control => $control) : (),
+    files => digests($base), lines => lines($base), $control ? (control => $control) : (),
     $results ? (results => $results) : (),
     owner => $covered || $permitted || $accepted ? JSON::PP::true : JSON::PP::false,
     result => @missing ? 'missing' : 'started',
@@ -110,7 +113,9 @@ sub difference {
 # now, or a result of the owner. What a model checked by hand is only for the owner, in `results`.
 sub criteria {
     my @criteria = @{ $input->{criteria} // [] };
-    return missing('criteria', 3, 'Step 3 has no criterion') unless @criteria;
+    # The others wait for the released system, and step 19 looks at them.
+    return missing('criteria', 3, 'Step 3 has no criterion')
+        unless @criteria || @{ $input->{after_release} // [] };
     my $results = $input->{owner_results} // {};
     my (@proofs, @without);
     for my $criterion (@criteria) {
@@ -134,6 +139,19 @@ sub criteria {
     }
     return missing('criteria', 7, 'No evidence for ' . join(', ', @without)) if @without;
     return ok('criteria', \@proofs);
+}
+
+# While a criterion waits for the released system, no commit may close the ticket, because a push would then
+# say that it is done. GitHub knows these nine words, with a colon or without it. See decision 12 of
+# docs/specs/k90-one-true-state.md.
+sub closes {
+    return unless @{ $input->{after_release} // [] };
+    my $ticket = quotemeta(ref $input->{ticket} ? $input->{ticket}{number} : $input->{ticket});
+    my $name = $ticket =~ /\A\d+\z/ ? qr{(?:[\w./:-]*(?:\#|/issues/)|GH-)$ticket} : qr/$ticket/;
+    my $text = join "\n", git('log', '--format=%B', "$base..$commit");
+    return ok('closes', []) unless $text =~ /\b((?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+$name)(?![\w-])/i;
+    return missing('closes', 8, qq{A commit says "$1", but a criterion of the ticket waits for the release. }
+        . 'Use Refs');
 }
 
 # No test can prove these criteria, so only the owner can accept them. The yes is for exactly these
@@ -311,6 +329,20 @@ sub digests {
         }
         \%found;
     };
+}
+
+# The added and the removed lines of each changed file, for the same commit as the digests. A binary file
+# has no lines. See docs/specs/k88-look-for-what-can-go.md.
+sub lines {
+    my ($from) = @_;
+    my %found;
+    my @parts = git('diff', '--numstat', '--no-renames', '--no-ext-diff', '--no-textconv', '-z', "$from...HEAD");
+    for my $part (@parts) {
+        my ($added, $removed, $file) = split /\t/, $part, 3;
+        next unless defined $file && length $file;
+        $found{$file} = [map { /\A\d+\z/ ? $_ + 0 : 0 } $added, $removed];
+    }
+    return \%found;
 }
 
 sub base {

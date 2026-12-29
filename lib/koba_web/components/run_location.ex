@@ -6,6 +6,8 @@ defmodule KobaWeb.RunLocation do
   alias Phoenix.LiveView.JS
 
   attr :location, :map, required: true
+  attr :check, :map, default: nil, doc: "the result of `Koba.Inspection.Live.check/1`, or nil"
+  attr :checking?, :boolean, default: false
 
   def run_location(assigns) do
     ~H"""
@@ -27,6 +29,51 @@ defmodule KobaWeb.RunLocation do
             <dd id={"run-location-#{id}"} class="[overflow-wrap:anywhere]">{value || "Unknown"}</dd>
           </div>
         </dl>
+        <div id="run-location-live" class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-medium">Live check</h3>
+            <button
+              type="button"
+              id="run-location-check"
+              phx-click="check-location"
+              disabled={@checking?}
+              class="inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 font-medium transition-colors hover:bg-muted focus-visible:outline-ring disabled:opacity-60"
+            >
+              <span
+                class={["lucide-refresh-cw size-4", @checking? && "animate-spin"]}
+                aria-hidden="true"
+              ></span>
+              {if @checking?, do: "Checking", else: "Check now"}
+            </button>
+          </div>
+          <p class="text-muted-foreground">
+            Koba asks Rex for the session, the tab and the pane, and reads the last lines. It sends nothing to the pane.
+          </p>
+          <div :if={@check} id="run-location-check-result" data-state={@check.state} class="space-y-2">
+            <p role="status" class="flex flex-wrap gap-x-2">
+              <span class={["font-medium", check_tone(@check.state)]}>{check_state(@check.state)}</span>
+              <span class="text-muted-foreground">Checked {read_time(@check.at)}</span>
+            </p>
+            <p id="run-location-check-note">{@check.note}</p>
+            <p class="text-muted-foreground">
+              Session {@check.session} · Tab {@check.tab} · Pane {@check.pane}
+              <span :if={@check.attempt}> · {@check.attempt}</span>
+            </p>
+            <pre
+              :if={@check.text not in [nil, ""]}
+              id="run-location-pane"
+              aria-label="The last lines of the pane, as plain text"
+              tabindex="0"
+              class="max-h-96 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs leading-snug whitespace-pre"
+            >{@check.text}</pre>
+            <p
+              :if={@check.state == :confirmed and @check.text in [nil, ""]}
+              class="text-muted-foreground"
+            >
+              The pane shows no text, or Rex gave no text in time.
+            </p>
+          </div>
+        </div>
         <div>
           <h3 id="run-location-actions-title" class="font-medium">Actions</h3>
           <ul
@@ -69,6 +116,14 @@ defmodule KobaWeb.RunLocation do
   defp state(:confirmed), do: "Confirmed"
   defp state(:stale), do: "Stale"
   defp state(:unknown), do: "Unknown"
+
+  defp check_state(:confirmed), do: "Confirmed now"
+  defp check_state(:missing), do: "Not there now"
+  defp check_state(:unknown), do: "Not known"
+
+  defp check_tone(:confirmed), do: "text-emerald-700 dark:text-emerald-400"
+  defp check_tone(:missing), do: "text-rose-700 dark:text-rose-300"
+  defp check_tone(:unknown), do: "text-amber-700 dark:text-amber-400"
 
   defp allowed(:available), do: "Allowed by policy"
   defp allowed(:unavailable), do: "Not available"

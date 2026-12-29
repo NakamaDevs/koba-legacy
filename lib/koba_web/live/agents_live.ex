@@ -12,6 +12,8 @@ defmodule KobaWeb.AgentsLive do
     socket =
       assign(socket, page_title: "Agents", last_runs: Work.last(), setting: Work.setting())
 
+    socket = assign(socket, metrics: Koba.Work.Metrics.read(), service: Koba.Service.read())
+
     socket = places(socket)
     if connected?(socket) and socket.assigns.heavy, do: Process.send_after(self(), :load, 2_000)
     {:ok, socket}
@@ -100,6 +102,10 @@ defmodule KobaWeb.AgentsLive do
   def handle_event("queue-remove", %{"line" => id}, socket),
     do: queue(socket, Queue.remove(id), "queue-state")
 
+  # A release that waits has its own way out of the queue. See `Koba.Releases`.
+  def handle_event("release-remove", %{"line" => id}, socket),
+    do: queue(socket, Koba.Releases.remove(id), "queue-state")
+
   def handle_event("queue-cost", %{"cost" => text}, socket) do
     case text |> String.trim() |> String.replace(",", ".") |> Float.parse() do
       {cost, ""} when cost > 0 and cost <= 100_000 -> save_cost(socket, cost)
@@ -123,11 +129,16 @@ defmodule KobaWeb.AgentsLive do
 
   @doc false
   def places(%{assigns: %{work: %{server?: true}}} = socket),
-    do: assign(socket, heavy: nil, queue: nil)
+    do: assign(socket, heavy: nil, queue: nil, paused: [], aside: [])
 
   def places(socket) do
     heavy = %{working: Heavy.working(), waiting: Heavy.waiting()}
-    socket |> assign(heavy: heavy, queue: Queue.view()) |> capacity()
+
+    socket
+    |> assign(heavy: heavy, queue: Queue.view())
+    # The runs that are paused, and the tickets that are set aside. See `docs/specs/k87-pause-and-update.md`.
+    |> assign(paused: Koba.Work.Pause.list(), aside: Koba.Work.Aside.list())
+    |> capacity()
   end
 
   @impl true
@@ -232,6 +243,112 @@ defmodule KobaWeb.AgentsLive do
       <.no_work_here :if={@work.server?} />
 
       <.queue :if={@queue && !@work.settings?} queue={@queue} allowed?={@work.allowed?} />
+
+      <.card :if={@queue && !@work.settings?} id="pause-all">
+        <.card_header>
+          <.card_title class="text-lg">Pause and update</.card_title>
+          <.card_description>
+            A pause ends the programs of each step, and waits for no step. The files and the conversations
+            stay.
+          </.card_description>
+        </.card_header>
+        <.card_content class="space-y-4">
+          <div :if={@work.allowed?} class="flex flex-wrap gap-2">
+            <.button
+              id="pause-all-button"
+              variant="outline"
+              size="sm"
+              phx-click="work-pause-all"
+              data-confirm="Pause the queue and all agents that work on tickets?"
+            >
+              <.lucide name="lucide-circle-pause" class="mr-2" /> Pause all
+            </.button>
+            <.button
+              id="continue-all-button"
+              variant="outline"
+              size="sm"
+              phx-click="work-continue-all"
+            >
+              <.lucide name="lucide-play" class="mr-2" /> Continue all
+            </.button>
+          </div>
+          <ul :if={@paused != []} id="paused-runs" class="divide-y text-sm">
+            <li :for={run <- @paused} id={"paused-" <> run.id} class="space-y-1 py-2">
+              <.link
+                navigate={"/tickets/#{run.repository}/#{run.number}"}
+                class="font-medium underline"
+              >
+                {run.repository}#{run.number}
+              </.link>
+              <span class="text-muted-foreground">
+                step {run.step || 1} · {if run.pause == "pausing", do: "pauses", else: "paused"}
+              </span>
+              <p class="wrap-anywhere text-muted-foreground">{Koba.Work.Pause.text(run)}</p>
+            </li>
+          </ul>
+          <div :if={@aside != []} class="space-y-1">
+            <h3 class="text-sm font-semibold">Set aside</h3>
+            <ul id="aside-tickets" class="divide-y text-sm">
+              <li
+                :for={line <- @aside}
+                id={"aside-line-#{line.id}"}
+                class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2"
+              >
+                <.link
+                  navigate={"/tickets/#{line.repository}/#{line.number}"}
+                  class="font-medium underline"
+                >
+                  {line.repository}#{line.number}
+                </.link>
+                <span class="min-w-0 wrap-anywhere text-muted-foreground">
+                  {Koba.Work.Aside.text(line)}
+                </span>
+                <.button
+                  :if={@work.allowed?}
+                  variant="outline"
+                  size="sm"
+                  phx-click="work-back"
+                  phx-value-repository={line.repository}
+                  phx-value-number={line.number}
+                >
+                  <.lucide name="lucide-undo-2" class="mr-2" /> Bring back
+                </.button>
+              </li>
+            </ul>
+          </div>
+          <details :if={@work.allowed?} id="update-koba">
+            <summary class="cursor-pointer text-sm">Update Koba</summary>
+            <form id="update-koba-form" phx-submit="work-update" class="mt-3 space-y-2">
+              <label class="block w-72 max-w-full space-y-1 text-sm">
+                <span class="font-medium">Release</span>
+                <.input id="update-version" type="text" name="version" value="" placeholder="v0.33.0" />
+              </label>
+              <p class="text-xs text-muted-foreground">
+                Without a release, Koba takes the newest one. Koba builds it, makes a backup, and starts
+                again. The agents in Rex go on.
+              </p>
+              <label class="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  name="confirm"
+                  value="true"
+                  class="size-4 rounded border-input"
+                />
+                <span>Also when the restart ends work that Koba knows</span>
+              </label>
+              <.button type="submit" variant="outline" size="sm" phx-disable-with="Starts…">
+                <.lucide name="lucide-download" class="mr-2" /> Update Koba
+              </.button>
+            </form>
+          </details>
+        </.card_content>
+      </.card>
+
+      <KobaWeb.StallComponents.numbers
+        :if={!@work.settings? && !@work.server?}
+        metrics={@metrics}
+        service={@service}
+      />
 
       <.card :if={!@work.settings?} id="agents">
         <.card_header>

@@ -1,0 +1,51 @@
+defmodule Koba.Api.Pages.RunsReview do
+  @moduledoc "The review of the runs for `Koba.Api.Pages`: what repeats, its cause, and what Koba did."
+
+  alias Koba.Api.Size
+  alias Koba.RunsReview
+  alias Koba.RunsReview.Usage
+
+  def read(fields) do
+    view = RunsReview.view()
+    shown = Enum.filter(view.groups, &(fields["state"] in [nil, "all", &1.group.state]))
+    shown = Enum.filter(shown, &same?(fields["repository"], &1.group.repository))
+
+    summary = %{
+      groups: length(view.groups),
+      looked_at: view.looked_at,
+      every_minutes: view.minutes,
+      tickets_a_day: view.limit,
+      tickets_today: view.made_today,
+      payment: Usage.payment_text(view.usage),
+      extra_use: view.usage["extra_use"] || "not known"
+    }
+
+    {:ok, summary,
+     [{"groups", Size.part(shown, &group/1)}, {"limits", Size.part(view.usage["limits"] || [])}]}
+  end
+
+  defp same?(nil, _repository), do: true
+  defp same?(name, repository), do: String.downcase(name) == String.downcase(repository)
+
+  defp group(%{group: group, ticket: ticket}) do
+    %{
+      key: group.key,
+      kind: group.kind,
+      repository: group.repository,
+      step: group.step,
+      what: group.title,
+      state: group.state,
+      times: group.count,
+      tickets: group.data["tickets"] || [],
+      seconds: group.data["seconds"],
+      cost_in_usd: group.data["cost"],
+      cause: group.cause,
+      proof: group.proof,
+      sure: group.sure,
+      what_koba_did: group.note,
+      ticket: ticket,
+      first_at: group.first_at,
+      last_at: group.last_at
+    }
+  end
+end

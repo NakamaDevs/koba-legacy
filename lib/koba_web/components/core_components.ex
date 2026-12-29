@@ -74,6 +74,12 @@ defmodule KobaWeb.CoreComponents do
     verifying: "bg-cyan-100 text-cyan-900 dark:bg-cyan-950 dark:text-cyan-300",
     releasing: "bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-950 dark:text-fuchsia-300",
     accepting: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300",
+    # The three cases of `accepting`, see `Koba.Tickets.Finding.kind/1`.
+    to_test: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300",
+    checking: "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300",
+    to_close: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300",
+    run_ended_ticket_open:
+      "bg-orange-100 text-orange-900 dark:bg-orange-950 dark:text-orange-300",
     blocked: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300",
     done: "bg-green-700 text-white dark:bg-green-800 dark:text-green-50",
     stale: "bg-stone-300 text-stone-900 dark:bg-stone-600 dark:text-stone-50",
@@ -86,12 +92,20 @@ defmodule KobaWeb.CoreComponents do
   attr :board_status, :string, default: nil
 
   def state_badge(assigns) do
-    assigns = assign(assigns, :color, Map.fetch!(@state_colors, assigns.finding.state))
+    kind = Koba.Tickets.Finding.kind(assigns.finding)
+
+    assigns =
+      assign(assigns,
+        kind: kind,
+        color: Map.fetch!(@state_colors, kind),
+        text: Koba.Tickets.Finding.text(assigns.finding)
+      )
 
     ~H"""
     <.badge
       data-state-badge
       data-evidence-state={@finding.state}
+      data-state-kind={@kind}
       title={
         @finding.state == :unknown && @board_status == "In Progress" &&
           "Project status · Activity unknown"
@@ -101,7 +115,7 @@ defmodule KobaWeb.CoreComponents do
     >
       {if @finding.state == :unknown && @board_status == "In Progress",
         do: @board_status,
-        else: words(@finding.state)}
+        else: @text}
       <span :if={@finding.state == :unknown && @board_status == "In Progress"} class="sr-only">Activity unknown</span>
     </.badge>
     """
@@ -478,7 +492,8 @@ defmodule KobaWeb.CoreComponents do
   @alerts %{
     "slower" => {"Slower", "lucide-timer"},
     "worse" => {"Worse", "lucide-trending-down"},
-    "stuck" => {"Stuck", "lucide-hourglass"}
+    "stuck" => {"Stuck", "lucide-hourglass"},
+    "preview" => {"Board", "lucide-list-checks"}
   }
 
   @doc "What waits to start, and the places of each kind of work. The page handles `unqueue`."
@@ -555,10 +570,10 @@ defmodule KobaWeb.CoreComponents do
         </div>
         <div class="flex gap-2">
           <.link
-            navigate={"/tasks/#{alert.task_id}?run=#{alert.run_id}"}
+            navigate={task_path(alert.task_id, alert.run_id)}
             class="self-center font-medium underline-offset-4 hover:underline"
           >
-            See the run
+            {if alert.kind == "preview", do: "See the changes", else: "See the run"}
           </.link>
           <SaladUI.Button.button
             :if={@act?}
@@ -576,6 +591,8 @@ defmodule KobaWeb.CoreComponents do
     """
   end
 
+  defdelegate task_path(task_id, run_id \\ nil), to: Koba.Tasks, as: :path
+
   @doc "A time on the clock of this computer."
   def local_time(nil), do: "none"
 
@@ -590,6 +607,10 @@ defmodule KobaWeb.CoreComponents do
 
   @doc "Changes a state name to text: `:waiting_answer` gives \"waiting answer\"."
   def words(nil), do: ""
+
+  def words(name) when name in [:accepting, :waiting_answer, :run_ended_ticket_open],
+    do: Koba.Tickets.Finding.text(name)
+
   def words(name), do: name |> to_string() |> String.replace("_", " ")
 
   ## JS Commands

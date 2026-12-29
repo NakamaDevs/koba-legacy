@@ -295,7 +295,7 @@ defmodule KobaWeb.QuestionsLiveTest do
           {"interrupted", 7, "interrupted", "unplug", "interrupted", "Koba started again", nil},
           {"ended", 7, "ended", "circle-minus", "ended", "The session of the agent closed.", nil}
         ] do
-      Work.update(Work.get(run.id), state: state, step: step)
+      Work.update(Work.get(run.id), state: state, step: step, left_open: [])
       # The callout says it, and the card of the agent does not repeat it.
       state = if phase == "decision", do: "#decision", else: "#agent-state[role=status]"
       assert has_element?(view, "#agent-state") == (phase != "decision")

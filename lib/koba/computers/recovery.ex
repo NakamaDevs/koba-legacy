@@ -1,8 +1,8 @@
 defmodule Koba.Computers.Recovery do
   @moduledoc """
   Read the inventory of one computer and simulate recovery with fixed local examples.
-  See K78. No operation here changes a computer, a run or the inventory. Only `record/7` saves something:
-  the local record of an example.
+  See K78. No operation here changes a computer, a run or the inventory. Only `record/7` and `resolve/2`
+  save something: the local record of an example, and the end of a record that has no end.
   """
 
   alias Koba.LocalJournal
@@ -192,6 +192,108 @@ defmodule Koba.Computers.Recovery do
       error -> error
     end
   end
+
+  @doc """
+  End the record that has a start and no end. The result of that attempt stays unknown, and the record
+  says so. After this, the computer can get a new attempt. Without an open record, nothing changes.
+  """
+  def resolve(computer_id, now \\ DateTime.utc_now()) do
+    ended_at = DateTime.to_iso8601(now)
+
+    result =
+      LocalJournal.update(:recovery, computer_id, fn data ->
+        records = data["records"] || []
+
+        if Enum.any?(records, &(&1["state"] == "started")),
+          do: {:ok, %{"records" => Enum.map(records, &end_record(&1, ended_at))}},
+          else: {:error, :none}
+      end)
+
+    with {:ok, data} <- result,
+         do: {:ok, Enum.find(data["records"], &(&1["ended_at"] == ended_at))}
+  end
+
+  defp end_record(%{"state" => "started"} = record, ended_at),
+    do: record |> Map.put("state", "ended") |> Map.put("ended_at", ended_at)
+
+  defp end_record(record, _ended_at), do: record
+
+  @doc """
+  What a page shows for one computer: the status with its cause and its next check, the saved records with
+  the newest first, and the record that has no end. A journal that Koba cannot read gives `problem`.
+  """
+  def page(computer, connected, now \\ DateTime.utc_now()) do
+    report = summary(computer, connected, now)
+
+    {records, problem} =
+      case history(computer.id) do
+        {:ok, records} -> {records, nil}
+        _error -> {[], "Koba cannot read the saved records now."}
+      end
+
+    %{
+      status: report.status,
+      cause: cause(report.status),
+      next_step: report.next_step,
+      records: Enum.reverse(records),
+      open: unresolved(records),
+      problem: problem
+    }
+  end
+
+  @doc "The record that has a start and no end, or nil."
+  def unresolved(records), do: Enum.find(records, &(&1["state"] == "started"))
+
+  @causes %{
+    current: "All is current",
+    missing_telemetry: "No telemetry",
+    stale_telemetry: "Old telemetry",
+    rex_unavailable: "Rex does not work",
+    route_unreachable: "No route to the computer",
+    service_failed: "A service stopped",
+    runner_failed: "A runner failed",
+    unconfirmed_failure: "A failure that is not confirmed",
+    powered_off: "The computer is off",
+    power_unconfirmed: "The power state is not confirmed",
+    conflicting_evidence: "The checks do not agree"
+  }
+
+  @doc "The cause of a status in plain words. A saved record has the status as a text."
+  def cause(status) when is_atom(status), do: Map.get(@causes, status, "Not known")
+
+  def cause("" <> status) do
+    case Enum.find(@causes, fn {name, _text} -> Atom.to_string(name) == status end) do
+      {_name, text} -> text
+      nil -> "Not known"
+    end
+  end
+
+  def cause(_status), do: "Not known"
+
+  @results %{
+    "recovered" => "Recovered, and the check passed",
+    "unverified" => "Restarted, but the check failed",
+    "failed" => "Both attempts failed",
+    "blocked" => "No repair is possible for this cause",
+    "active_run" => "Not tried, because a run was active",
+    "unknown_runs" => "Not tried, because the runs were not known",
+    "policy_denied" => "Not tried, because the policy does not permit it",
+    "manual_review" => "A person must review the power",
+    "expired_evidence" => "Stopped, because the checks were too old",
+    "invalid_fixture" => "The example was not valid",
+    "read_only" => "Only read"
+  }
+
+  @doc "What a saved record says about its result, in plain words."
+  def result(%{"state" => "started"}),
+    do: "Started, and no end is saved. The result is not known"
+
+  def result(%{"state" => "ended"}), do: "Ended by a person. The result is not known"
+
+  def result(%{"report" => %{"result" => result}}),
+    do: Map.get(@results, to_string(result), "Not known")
+
+  def result(_record), do: "Not known"
 
   defp start(data, started) do
     records = data["records"] || []

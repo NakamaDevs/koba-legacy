@@ -7,8 +7,8 @@ defmodule Koba.Tasks.Server do
   use GenServer
   require Logger
 
-  alias Koba.{Database, Tasks}
-  alias Koba.Tasks.{Review, Schedule}
+  alias Koba.{Database, Tasks, Upkeep}
+  alias Koba.Tasks.{Program, Review, Schedule}
 
   @interval :timer.seconds(20)
   @at_a_time 3
@@ -16,7 +16,7 @@ defmodule Koba.Tasks.Server do
   def start_link(options), do: GenServer.start_link(__MODULE__, options, name: __MODULE__)
 
   @doc "Starts a run by hand, or puts it in the queue: `{:ok, :started | :queued}`."
-  def start(task), do: call({:start, task})
+  def start(task, choice \\ nil), do: call({:start, task, choice})
   def stop(run_id), do: call({:stop, run_id})
 
   @doc "Runs one step again in a run that ended, for some of its projects."
@@ -46,8 +46,8 @@ defmodule Koba.Tasks.Server do
     state = %{
       active: %{},
       queue: [],
-      work: options[:work] || (&Review.run/2),
-      step: options[:step] || (&Review.run_step/4),
+      work: options[:work] || (&run/2),
+      step: options[:step] || (&step/4),
       tick?: Keyword.get(options, :tick?, true)
     }
 
@@ -55,15 +55,33 @@ defmodule Koba.Tasks.Server do
     {:ok, state}
   end
 
+  # Each kind of task has its module. See `Koba.Tasks.programs/0` for a new kind.
+  defp run(run, task) do
+    cond do
+      Tasks.board?(task) -> Upkeep.preview(run, task)
+      Tasks.program?(task) -> Program.run(run, task)
+      true -> Review.run(run, task)
+    end
+  end
+
+  defp step(run, task, key, items) do
+    cond do
+      Tasks.board?(task) -> Upkeep.step(run, task, key, items)
+      Tasks.program?(task) -> Program.step(run, task, key, items)
+      true -> Review.run_step(run, task, key, items)
+    end
+  end
+
   # A job is a whole run, or a step by hand in a run that ended.
   @impl true
-  def handle_call({:start, task}, _from, state),
-    do: ask(%{id: {:start, task["id"]}, task: task, about: "a new run"}, state)
+  def handle_call({:start, task, choice}, _from, state),
+    do: ask(%{id: {:start, task["id"]}, task: task, about: "a new run", choice: choice}, state)
 
   def handle_call({:step, task, run_id, key, item_ids}, _from, state) do
     count = length(item_ids)
     projects = if count == 1, do: "1 project", else: "#{count} projects"
-    about = "#{Tasks.step_name(key)}, #{projects}"
+    name = Tasks.step_name(key)
+    about = if Tasks.review?(task), do: "#{name}, #{projects}", else: name
     ask(%{id: {:step, run_id, key, item_ids}, task: task, run_id: run_id, about: about}, state)
   end
 
@@ -81,8 +99,22 @@ defmodule Koba.Tasks.Server do
   def handle_call(:queue, _from, state), do: {:reply, state.queue, state}
 
   def handle_call({:remove, number}, _from, state) do
-    Tasks.broadcast(:queue)
-    {:reply, :ok, %{state | queue: Enum.reject(state.queue, &(&1.number == number))}}
+    {removed, queue} = Enum.split_with(state.queue, &(&1.number == number))
+
+    # The owner accepted these changes, and they do not start now.
+    closed =
+      Database.attempt(fn ->
+        for %{run_id: id} <- removed, do: Upkeep.close_run(id, "stopped")
+      end)
+
+    case closed do
+      {:ok, _} ->
+        Tasks.broadcast(:queue)
+        {:reply, :ok, %{state | queue: queue}}
+
+      {:error, :outage} ->
+        {:reply, {:error, Database.text()}, state}
+    end
   end
 
   defp ask(job, state) do
@@ -103,15 +135,19 @@ defmodule Koba.Tasks.Server do
     end
   end
 
-  # A run has one job at a time, and a task has one new run at a time.
+  # A run has one job at a time, and a task has one new run at a time. A board has only one job of each kind.
   defp free?(job, state) do
     active = Map.values(state.active)
 
     length(active) < @at_a_time and
       not Enum.any?(active, fn other ->
-        if job[:run_id],
-          do: other.run_id == job.run_id,
-          else: other.new? and other.task["id"] == job.task["id"]
+        same? = other.task["id"] == job.task["id"]
+
+        cond do
+          Tasks.board?(job.task) -> same?
+          job[:run_id] -> other.run_id == job.run_id
+          true -> other.new? and same?
+        end
       end)
   end
 
@@ -160,11 +196,18 @@ defmodule Koba.Tasks.Server do
     end)
   end
 
-  # All schedules get their first look, also while a run is active.
+  # While the server has the schedule, this computer starts only what a person asked for. See
+  # `Koba.History.Lease`.
   defp start_due(state, now) do
+    if Koba.History.Lease.here?(), do: start_due_here(state, now), else: start_queue(state)
+  end
+
+  # All schedules get their first look, also while a run is active.
+  defp start_due_here(state, now) do
     due =
       Database.attempt(fn ->
-        for task <- Tasks.reviews(),
+        for task <- Tasks.reviews() ++ Tasks.boards() ++ Tasks.programs(),
+            task["schedule"] || task["minutes"],
             setting = Tasks.setting(task, now),
             slot = due(task, setting, now),
             do: %{id: {:start, task["id"]}, task: task, slot: slot}
@@ -186,6 +229,11 @@ defmodule Koba.Tasks.Server do
 
   defp try_begin(job, state), do: Database.attempt(fn -> begin(job, state) end)
 
+  # A task with minutes runs again some time after the end of its last run.
+  defp due(%{"minutes" => _} = task, setting, now) do
+    if !setting.paused and Tasks.interval_due?(task, now), do: now
+  end
+
   defp due(task, setting, now) do
     slot = task["schedule"] |> Schedule.last(Schedule.to_local(now)) |> Schedule.to_utc()
 
@@ -203,7 +251,7 @@ defmodule Koba.Tasks.Server do
 
   defp begin(%{task: task} = job, state) do
     slot = job[:slot]
-    run = Tasks.open(task["id"], if(slot, do: "schedule", else: "manual"), slot)
+    run = Tasks.open(task["id"], if(slot, do: "schedule", else: "manual"), slot, job[:choice])
     work(run, task, true, fn -> state.work.(run, task) end, state)
   end
 

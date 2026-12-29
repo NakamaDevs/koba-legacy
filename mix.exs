@@ -4,7 +4,7 @@ defmodule Koba.MixProject do
   def project do
     [
       app: :koba,
-      version: "0.32.3",
+      version: "0.32.4",
       elixir: "~> 1.17",
       elixirc_paths: elixirc_paths(Mix.env()),
       # When the application ends, the whole process ends, and something can start it again.
@@ -42,9 +42,15 @@ defmodule Koba.MixProject do
   defp deps do
     [
       {:jido, "== 3.0.0-beta.3"},
+      # A page about the agents, only on your computer. Read the code of a new commit before you use it.
+      # See docs/specs/k45-see-what-jido-does.md.
+      {:jido_studio,
+       github: "agentjido/jido_studio",
+       ref: "63e2effd11ca226f0e01eddfcb90d909efab6d01",
+       only: [:dev, :test, :local]},
       # The API is a small layer of Ash above the functions of Koba. See docs/specs/k29-use-koba-from-outside.md.
-      {:ash, "== 3.42.1"},
-      {:ash_json_api, "== 1.8.0"},
+      {:ash, "== 3.43.0"},
+      {:ash_json_api, "== 1.9.0"},
       # Only its MCP server and its tools. See docs/specs/k33-use-koba-through-mcp.md.
       {:ash_ai, "== 1.5.6"},
       {:phoenix, "~> 1.8.13"},

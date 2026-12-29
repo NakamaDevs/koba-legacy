@@ -23,7 +23,7 @@ defmodule KobaWeb.McpTest do
     for name <- ~w(hold silent), do: File.write!(Path.join(root, name), "")
     Work.save_setting(place: "rex", server: nil, folders: %{})
     tracker!([issue(1), issue(2)])
-    start_supervised!(Observer.Once)
+    start_supervised!(Observer.One)
     observe!([issue(1), issue(2)])
     on_exit(fn -> File.rm_rf(Path.join(root, "hold")) end)
 
@@ -562,5 +562,23 @@ defmodule KobaWeb.McpTest do
     answer = conn |> send_message(tool("page", %{"name" => "home"})) |> json_response(401)
     assert answer["error"]["code"] == "no_key"
     assert actions() == []
+  end
+
+  test "K55-AC23 the tool ticket reads now, and MCP still has six tools", %{good: good} do
+    tools = good |> result(message("tools/list")) |> Map.fetch!("tools")
+    assert tools |> Enum.map(& &1["name"]) |> Enum.sort() == @names
+
+    tracker!([issue(1, title: "New title"), issue(9)])
+    assert %{"title" => "Synthetic 1"} = answer(good, "ticket", @ticket)
+    refute_received {:tracker, _}
+    now = Map.put(@ticket, "now", true)
+    assert %{"title" => "New title", "read_error" => nil} = answer(good, "ticket", now)
+    assert_received {:tracker, "example/repo"}
+    assert %{"read_error" => "Koba read this ticket a moment" <> _} = answer(good, "ticket", now)
+    refute_received {:tracker, _}
+
+    assert %{"title" => "Synthetic 9"} = answer(good, "ticket", %{now | "number" => "9"})
+    assert failure(good, "ticket", %{now | "number" => "8"}) =~ "not_found"
+    assert failure(good, "ticket", %{now | "now" => "true"}) =~ "wrong_arguments"
   end
 end

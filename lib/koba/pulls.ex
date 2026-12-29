@@ -178,7 +178,11 @@ defmodule Koba.Pulls do
 
   defp ticket_key(number, _repository), do: String.downcase(number)
 
-  defp keys(pull) do
+  @doc """
+  The tickets that a pull request names in its branch, its title, or its links, as `owner/name#7` or `app-7`,
+  and its address. All in lower case.
+  """
+  def keys(pull) do
     text = "#{pull["branch"]} #{pull["title"]}"
 
     named =

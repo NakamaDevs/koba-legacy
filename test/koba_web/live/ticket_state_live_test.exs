@@ -224,4 +224,20 @@ defmodule KobaWeb.TicketStateLiveTest do
     {:ok, view, _} = live(conn, @page)
     assert has_element?(view, "[data-state-badge]", "waiting answer")
   end
+
+  test "K55-AC9 a sentence about a feature is not a question", %{conn: conn} do
+    # The text of #38, where the words "open" and "owner" gave "waiting answer".
+    stored = "test/support/stored_runs.json" |> File.read!() |> Jason.decode!()
+    %{"title" => title, "body" => body} = stored["38"]["ticket"]
+    observe([issue(1, title: title, body: body, comments: [])])
+
+    {:ok, page, _} = live(conn, @page)
+    {:ok, tickets, _} = live(conn, "/tickets?cycle=all")
+    {:ok, home, _} = live(conn, "/")
+    assert has_element?(page, "[data-state-badge]")
+    assert has_element?(tickets, "#ticket-example-repo-1 [data-state-badge]")
+
+    for view <- [page, tickets, home],
+        do: refute(has_element?(view, "[data-state-badge]", "waiting"))
+  end
 end

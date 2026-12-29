@@ -3,7 +3,7 @@ defmodule KobaWeb.ComputersLive do
   use KobaWeb, :live_view
 
   alias Koba.Computers
-  alias Koba.Computers.{Connections, Inventory}
+  alias Koba.Computers.{Connections, Inventory, Recovery}
 
   @page 25
 
@@ -25,8 +25,12 @@ defmodule KobaWeb.ComputersLive do
   defp form, do: to_form(%{"name" => ""}, as: :computer)
 
   defp load(socket) do
+    computers = Computers.list()
+    connected = Connections.list()
+
     socket
-    |> assign(computers: Computers.list(), connected: Connections.list())
+    |> assign(computers: computers, connected: connected)
+    |> assign(recovery: Map.new(computers, &{&1.id, Recovery.page(&1, connected)}))
     |> inventory()
   end
 
@@ -67,7 +71,8 @@ defmodule KobaWeb.ComputersLive do
 
   def handle_info(:inventory_age, socket) do
     Process.send_after(self(), :inventory_age, :timer.minutes(1))
-    {:noreply, inventory(socket)}
+    # The cause of a recovery depends on the age of the last read, so it is read again too.
+    {:noreply, load(socket)}
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
@@ -183,6 +188,38 @@ defmodule KobaWeb.ComputersLive do
               </p>
               <.computer_rex state={computer.state} />
             </div>
+            <div
+              :if={@recovery[computer.id] && @recovery[computer.id].status != :current}
+              id={"recovery-#{computer.id}"}
+              data-status={@recovery[computer.id].status}
+              class="space-y-0.5 border-t pt-2"
+            >
+              <p class="font-medium text-amber-700 dark:text-amber-400">
+                <.lucide
+                  name="lucide-triangle-exclamation-point"
+                  class="mr-1 size-4 align-text-bottom"
+                />{@recovery[
+                  computer.id
+                ].cause}
+              </p>
+              <p class="text-muted-foreground">Next check: {@recovery[computer.id].next_step}</p>
+            </div>
+            <p
+              :if={@recovery[computer.id] && @recovery[computer.id].open}
+              id={"recovery-open-#{computer.id}"}
+              class="text-amber-700 dark:text-amber-400"
+            >
+              An attempt of recovery has no end.
+              <.link navigate={~p"/computers/#{computer.id}"} class="underline underline-offset-4">
+                See it
+              </.link>
+            </p>
+            <p
+              :if={@recovery[computer.id] && @recovery[computer.id].records != []}
+              class="text-muted-foreground"
+            >
+              {plural(length(@recovery[computer.id].records), "saved attempt")} of recovery
+            </p>
           </.card_content>
         </.card>
       </div>

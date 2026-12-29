@@ -1,6 +1,7 @@
 # The seconds of the slow test files, for scripts/test_parts.exs. A file that is not here counts as 3.
 # A parallel file (`async: true`) has a third of its seconds, because other files run at the same time.
 # `mix test --slowest-modules 90` shows the seconds.
+289 test/koba/runner_durable_test.exs
 200 test/koba/runner_test.exs
 106 test/koba/watch_test.exs
 45 test/koba/step_session_test.exs

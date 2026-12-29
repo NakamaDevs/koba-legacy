@@ -84,12 +84,21 @@ description = "Build the stylesheet and the script. A failed build stops the che
 wait_for = ["verify:static"]
 run = "perl scripts/verify_check.pl verify:assets"
 
+[tasks."pilot:local"]
+description = "Start a local pilot of Koba with a simulated outside world on http://127.0.0.1:4199"
+raw = true
+run = "sh scripts/pilot.sh start"
+
+[tasks."pilot:reset"]
+description = "Remove the folder and the database of the local pilot"
+run = "sh scripts/pilot.sh reset"
+
 [tasks."security:secrets"]
 description = "Look for secrets in the full Git history"
 run = "perl scripts/verify_check.pl security:secrets"
 
 [tasks."git-hooks:install"]
-description = "Run mise run verify before each push"
+description = "Run mise run verify:related before each push"
 run = "prek install"
 
 # Three parts at the same time. Each part of each run has its own new database. scripts/test_parts.exs
@@ -100,6 +109,12 @@ description = "Run all tests with the local PostgreSQL, in new databases"
 depends = ["db:start"]
 wait_for = ["verify:static", "verify:assets"]
 run = "perl scripts/verify_check.pl verify:test"
+
+# The check of a ticket. The complete check, `verify`, runs one time for each release.
+[tasks."verify:related"]
+description = "Run the secret scan, the format, the compiler, and only the tests of the changed code"
+depends = ["db:start"]
+run = "perl scripts/related.pl"
 
 [tasks.verify]
 description = "Run every local check"

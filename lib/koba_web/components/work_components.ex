@@ -7,6 +7,7 @@ defmodule KobaWeb.WorkComponents do
 
   alias Koba.Tickets.Progress
   alias Koba.Work
+  alias Koba.Work.Messages
 
   @select "h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
 
@@ -26,6 +27,18 @@ defmodule KobaWeb.WorkComponents do
     paused:
       {"paused", "lucide-circle-pause", @stone,
        "The queue is paused. Koba goes on when you start it on the page Agents."},
+    # The pause of one run. See `docs/specs/k87-pause-and-update.md`.
+    run_paused:
+      {"paused", "lucide-circle-pause", @stone,
+       "This agent is paused. Nothing of it works. Continue it when you want."},
+    pausing:
+      {"pauses", "lucide-circle-pause", @stone, "Koba ends the programs of this step now."},
+    set_aside:
+      {"set aside", "lucide-archive", @stone,
+       "This ticket is set aside. Bring it back when you want."},
+    ending:
+      {"ends its commands", "lucide-loader-circle motion-safe:animate-spin", @blue,
+       "The agent gave its result. Koba ends its commands."},
     files:
       {"waits for a ticket", "lucide-hourglass", @stone,
        "Koba goes on by itself when the other ticket is done. You have nothing to do."},
@@ -38,6 +51,12 @@ defmodule KobaWeb.WorkComponents do
     done:
       {"done", "lucide-circle-check", "text-emerald-700 dark:text-emerald-400",
        "The agent is done. Read its report."},
+    open:
+      {"run ended, ticket open", "lucide-circle-dashed", @amber,
+       "All steps ended. The ticket is still open."},
+    closed:
+      {"ended, ticket closed", "lucide-circle-check", @stone,
+       "The ticket closed, so Koba ended this agent."},
     failed:
       {"error", "lucide-circle-x", "text-red-700 dark:text-red-400",
        "The agent stopped with an error. Send a message to try again."},
@@ -59,7 +78,9 @@ defmodule KobaWeb.WorkComponents do
   def work_state(assigns) do
     phase = Work.phase(assigns.run, questions(assigns.asking, assigns.run))
     phase = if(phase == :works, do: Work.wait(assigns.run)) || phase
-    {name, icon, color, sentence} = Map.fetch!(@phases, phase)
+    # The pause of the queue has the same name as the pause of one run.
+    key = if phase == :paused and assigns.run.pause != nil, do: :run_paused, else: phase
+    {name, icon, color, sentence} = Map.fetch!(@phases, key)
 
     assigns =
       assign(assigns, phase: phase, name: name, icon: icon, color: color, sentence: sentence)
@@ -91,9 +112,166 @@ defmodule KobaWeb.WorkComponents do
     """
   end
 
+  @doc """
+  If the ticket waits for a test of the owner: its state says so, or its run is at step 15 and waits.
+  `asking` is the open question of the ticket, and `run` is its active run. Each one can be nil.
+  """
+  def owner_test?(ticket, asking, run) do
+    Koba.Tickets.Finding.kind(ticket.finding) == :to_test or test_question(asking) != nil or
+      match?(%{state: "waits", step: 15}, run)
+  end
+
+  # The question of step 15 of a run with steps. "Yes" goes on, and other words go back to step 7.
+  defp test_question(%{run: %{step: 15}, questions: questions}),
+    do: Enum.find(questions, &(&1.reason == "koba:owner"))
+
+  defp test_question(_asking), do: nil
+
+  @doc "If the test of the owner is the only open question. Then `owner_test/1` shows it, and not the callout."
+  def only_test?(%{questions: [_one]} = asking), do: test_question(asking) != nil
+  def only_test?(_asking), do: false
+
+  @doc """
+  What the owner must test, and the two buttons for the result (#75). "It works" goes to the next step.
+  "It does not work" needs a short text, and an agent gets it. Without a run, only the text is there.
+  """
+  attr :ticket, :map, required: true
+  attr :asking, :map, default: nil
+  attr :run, :map, default: nil
+  attr :work, :map, required: true
+
+  def owner_test(assigns) do
+    question = test_question(assigns.asking)
+    run = if(question, do: assigns.asking.run) || assigns.run
+    run = if match?(%{state: "waits", step: 15}, run), do: run
+    finding = assigns.ticket.finding
+
+    facts =
+      cond do
+        question -> for %{"text" => text} <- question.parts["facts"] || [], do: text
+        true -> []
+      end
+
+    assigns =
+      assign(assigns,
+        question: question,
+        run: run,
+        facts: facts,
+        message: !question && run && run.message,
+        sentence: if(Koba.Tickets.Finding.kind(finding) == :to_test, do: finding.quote),
+        source: finding.source_url,
+        acts?: (question != nil or run != nil) and assigns.work.allowed?
+      )
+
+    ~H"""
+    <.card
+      id="owner-test"
+      role="region"
+      aria-labelledby="owner-test-title"
+      tabindex="-1"
+      class="border-2 border-amber-500 outline-none dark:border-amber-500/70"
+    >
+      <.card_header class="rounded-t-xl bg-amber-50 px-4 py-3 sm:px-6 dark:bg-amber-950/40">
+        <.card_title
+          id="owner-test-title"
+          class="flex items-center gap-2 text-base text-amber-900 dark:text-amber-200"
+        >
+          <.lucide name="lucide-user" class="size-5 shrink-0" /> Ready for you to test
+        </.card_title>
+      </.card_header>
+      <.card_content class="space-y-4 p-4 sm:p-6">
+        <div id="owner-test-steps" class="space-y-2 text-sm">
+          <p class="font-medium">What to test</p>
+          <ul :if={@facts != []} class="list-disc space-y-1 pl-5">
+            <li :for={fact <- @facts} class="wrap-anywhere">{fact}</li>
+          </ul>
+          <div :if={@message} class="max-h-96 overflow-y-auto rounded-xl border p-4">
+            <.agent_text text={@message} />
+          </div>
+          <blockquote :if={@sentence} class="border-l-2 pl-3 wrap-anywhere">
+            {@sentence}
+            <a :if={@source} href={@source} class="ml-1 underline underline-offset-4">Source</a>
+          </blockquote>
+          <p
+            :if={@facts == [] and !@message and !@sentence}
+            id="owner-test-missing"
+            class="text-amber-800 dark:text-amber-300"
+          >
+            The steps of the test are missing. The ticket does not say what to test, on which device, or
+            which version. Open the issue to find them, or write them there.
+          </p>
+        </div>
+        <div :if={@acts?} class="space-y-3">
+          <.button
+            :if={@question}
+            id="test-works"
+            phx-click="work-answer"
+            phx-value-question={@question.id}
+            phx-value-answer="Yes"
+            phx-value-button="test-works"
+            phx-disable-with="Sending…"
+          >
+            <.lucide name="lucide-check" class="mr-2" /> It works
+          </.button>
+          <.button
+            :if={!@question}
+            id="test-works"
+            phx-click="work-say"
+            phx-value-run={@run.id}
+            phx-value-step="16"
+            phx-disable-with="Sending…"
+          >
+            <.lucide name="lucide-check" class="mr-2" /> It works
+          </.button>
+          <details id="test-fails" phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}>
+            <summary class={[
+              button_variant(%{variant: "outline", size: "default"}),
+              "cursor-pointer list-none"
+            ]}>
+              <.lucide name="lucide-x" class="mr-2" /> It does not work
+            </summary>
+            <form
+              id="test-fails-form"
+              phx-submit={if @question, do: "work-answer", else: "work-say"}
+              class="mt-3 space-y-2"
+            >
+              <input :if={@question} type="hidden" name="question" value={@question.id} />
+              <input :if={!@question} type="hidden" name="run" value={@run.id} />
+              <input :if={!@question} type="hidden" name="step" value="7" />
+              <label class="block space-y-1 text-sm">
+                <span class="font-medium">What does not work? An agent gets this text.</span>
+                <textarea
+                  id="test-fails-text"
+                  name={if @question, do: "answer", else: "text"}
+                  rows="3"
+                  required
+                  maxlength="4000"
+                  class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs focus-visible:ring-2 focus-visible:ring-ring"
+                ></textarea>
+              </label>
+              <.button type="submit" size="sm" variant="destructive" phx-disable-with="Sending…">
+                Send it back to an agent
+              </.button>
+            </form>
+          </details>
+        </div>
+        <p
+          :if={!@acts? and @work.allowed?}
+          id="owner-test-no-run"
+          class="text-sm text-muted-foreground"
+        >
+          No run of Koba waits at this test, so Koba has no button for the result. Write the result in
+          the issue.
+        </p>
+      </.card_content>
+    </.card>
+    """
+  end
+
   @doc "Starts an agent for the ticket, or shows the one that works on it."
   attr :ticket, :map, required: true
   attr :work, :map, required: true
+  attr :label, :string, default: "Start", doc: "the text of the button that starts an agent"
 
   def work_button(assigns) do
     assigns =
@@ -129,7 +307,7 @@ defmodule KobaWeb.WorkComponents do
       phx-value-number={@ticket.number}
       aria-label={"Start work on #{number(@ticket.number)}"}
     >
-      <.lucide name="lucide-bot" class="mr-2" /> Start
+      <.lucide name="lucide-bot" class="mr-2" /> {@label}
     </.button>
     """
   end
@@ -147,6 +325,9 @@ defmodule KobaWeb.WorkComponents do
           <.dialog_title>Start work on {number(@start.ticket.number)}</.dialog_title>
           <.dialog_description>
             {@start.ticket.title}
+            <span :if={@start[:again]} id="start-again-text" class="mt-2 block">
+              The old agent ends, and its history stays. The new one gets a new worktree from the branch <code>{@start.again.branch}</code>.
+            </span>
           </.dialog_description>
         </.dialog_header>
         <form id="start-work-form" phx-change="work-change" phx-submit="work-start" class="space-y-4">
@@ -214,7 +395,7 @@ defmodule KobaWeb.WorkComponents do
             <.textarea name="start[text]" value={@start.form["text"]} rows="3" />
           </label>
 
-          <fieldset class="grid gap-4 sm:grid-cols-2">
+          <fieldset :if={!@start[:again]} class="grid gap-4 sm:grid-cols-2">
             <legend class="sr-only">Only for the queue</legend>
             <label class="block space-y-1 text-sm">
               <span class="font-medium">In the queue for</span>
@@ -242,7 +423,13 @@ defmodule KobaWeb.WorkComponents do
             {@start.error}
           </p>
           <.dialog_footer class="gap-2">
-            <.button type="submit" name="queue" value="true" variant="outline">
+            <.button
+              :if={!@start[:again]}
+              type="submit"
+              name="queue"
+              value="true"
+              variant="outline"
+            >
               <.lucide name="lucide-list-ordered" class="mr-2" /> Add to the queue
             </.button>
             <.button type="submit" phx-disable-with="Starting…">
@@ -313,6 +500,7 @@ defmodule KobaWeb.WorkComponents do
   attr :run, :map, required: true
   attr :work, :map, required: true
   attr :asking, :map, default: nil
+  attr :messages, :list, default: []
 
   def work_run(assigns) do
     run = assigns.run
@@ -352,6 +540,17 @@ defmodule KobaWeb.WorkComponents do
             {question.parts["question"]} <span class="font-medium">{closed(question)}</span>,
             <span class="text-muted-foreground">{time(question.closed_at)}</span>
           </span>
+          <%!-- Until step 11 has its commit, the owner can decide about a control file again. --%>
+          <.button
+            :if={@work.allowed? and Work.can_change_answer?(question)}
+            id={"change-answer-#{question.id}"}
+            size="sm"
+            variant="outline"
+            phx-click="work-change-answer"
+            phx-value-question={question.id}
+          >
+            Change this answer
+          </.button>
         </li>
       </ul>
 
@@ -368,6 +567,11 @@ defmodule KobaWeb.WorkComponents do
           Rex session <code>{Work.label(@run)}</code> on {@run.server || "this computer"}
         </span>
         · <code>{@run.folder}</code>
+        <span :for={environment <- List.wrap(Koba.Work.Environment.show(@run))} data-environment>
+          · database <code>{environment.database}</code>
+          · ports <code>{environment.ports}</code>
+          · temporary folder <code>{environment.folder}</code>
+        </span>
         · started {local_time(@run.started_at)}
         <span :if={@run.cost > 0}>· ${:erlang.float_to_binary(@run.cost, decimals: 2)} at API prices</span>
       </p>
@@ -386,15 +590,154 @@ defmodule KobaWeb.WorkComponents do
         phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}
       >
         <summary class="cursor-pointer text-sm">More actions</summary>
-        <div class="mt-3 space-y-4"><.actions run={@run} work={@work} /></div>
+        <div class="mt-3 space-y-4">
+          <.actions run={@run} work={@work} messages={@messages} />
+        </div>
       </details>
-      <.actions :if={!@open? and @work.allowed?} run={@run} work={@work} />
+      <.actions
+        :if={!@open? and @work.allowed?}
+        run={@run}
+        work={@work}
+        messages={@messages}
+      />
 
       <details id={"events-" <> @run.id} phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}>
         <summary class="cursor-pointer text-sm">What the agent did</summary>
-        <div class="mt-2"><.agent_events run={@run} conversation={@run.id} /></div>
+        <div class="mt-2 space-y-3">
+          <.owner_words run={@run} messages={@messages} />
+          <.agent_events run={@run} conversation={@run.id} />
+        </div>
       </details>
     </div>
+    """
+  end
+
+  @doc "All words of the owner to this agent, and if the agent got them."
+  attr :run, :map, required: true
+  attr :messages, :list, required: true
+
+  def owner_words(assigns) do
+    ~H"""
+    <div :if={@messages != []} id={"words-" <> @run.id} class="space-y-1 text-xs">
+      <p class="font-medium">Your messages</p>
+      <ul class="space-y-1">
+        <li :for={message <- @messages} data-words={message.state} class="flex gap-3">
+          <time class="shrink-0 text-muted-foreground tabular-nums">{time(message.saved_at)}</time>
+          <span class="min-w-0 wrap-anywhere">
+            <span :if={message.author == "program"} class="font-medium">A program:</span>
+            <span :if={message.author == "koba"} class="font-medium">Koba:</span>
+            {message.text}
+            <span class="text-muted-foreground">
+              {case message.state do
+                "answered" -> "(the agent answered it at #{time(message.answered_at)})"
+                "got" -> "(the agent got it at #{time(message.got_at)})"
+                "saved" -> "(Koba has it, and the agent does not have it yet)"
+                _ -> "(the agent did not get it)"
+              end}
+              {if message.way == "interrupt", do: "It interrupted the command of the agent."}
+              {if message.moved_to, do: "Koba gave it to step #{message.moved_to}."}
+            </span>
+          </span>
+        </li>
+      </ul>
+    </div>
+    """
+  end
+
+  @doc "Where the newest message of the owner is. After an error, its words are in the text field again."
+  attr :run, :map, required: true
+  attr :messages, :list, required: true
+
+  def message_state(assigns) do
+    assigns =
+      assign(assigns,
+        message: List.last(assigns.messages),
+        lost?: Messages.words(assigns.run, assigns.messages) != ""
+      )
+
+    ~H"""
+    <p
+      :if={@message && @lost?}
+      id="message-problem"
+      role="alert"
+      class="text-sm wrap-anywhere text-red-700 dark:text-red-400"
+    >
+      The agent did not get this message. {@message.problem}
+    </p>
+    <p
+      :if={@message && !@lost?}
+      id="message-state"
+      role="status"
+      class="flex items-center gap-1.5 text-sm text-muted-foreground"
+    >
+      <.lucide
+        name={if @message.state in ~w(got answered), do: "lucide-check", else: "lucide-clock"}
+        class="shrink-0"
+      />
+      {case @message.state do
+        "answered" -> "The agent answered at #{time(@message.answered_at)}"
+        "got" -> "The agent has it since #{time(@message.got_at)}"
+        _ -> "Koba has it. The agent does not have it yet"
+      end}
+    </p>
+    """
+  end
+
+  @doc "The text field for a message. A new message gets a new field, so the browser cannot keep an old text."
+  attr :run, :map, required: true
+  attr :messages, :list, required: true
+
+  def message_field(assigns) do
+    last = List.last(assigns.messages)
+    words = Messages.words(assigns.run, assigns.messages)
+
+    id =
+      "text-#{assigns.run.id}" <>
+        if(last, do: "-#{last.id}#{if words != "", do: "-again"}", else: "")
+
+    assigns = assign(assigns, id: id, words: words)
+
+    ~H"""
+    <label class="block space-y-1 text-sm">
+      <span class="font-medium">Your message</span>
+      <.textarea id={@id} name="text" value={@words} rows="3" />
+    </label>
+    """
+  end
+
+  @doc "The worktree of the last agent is gone, or its computer does not say it."
+  attr :run, :map, required: true
+  attr :work, :map, required: true
+
+  def worktree_state(assigns) do
+    ~H"""
+    <.alert :if={@run.worktree == "gone"} id="worktree-gone">
+      <.lucide name="lucide-folder-x" />
+      <.alert_title>The worktree of this agent is gone</.alert_title>
+      <.alert_description class="space-y-3">
+        <p class="wrap-anywhere">
+          The folder <code>{@run.folder}</code>
+          is not on {@run.server || "this computer"} any more, so this agent cannot go on.
+        </p>
+        <.button
+          :if={@work.allowed?}
+          id="start-again"
+          size="sm"
+          phx-click="work-again"
+          phx-value-id={@run.id}
+        >
+          <.lucide name="lucide-bot" class="mr-2" /> Start again
+        </.button>
+      </.alert_description>
+    </.alert>
+    <p
+      :if={@run.worktree == "unknown" and @run.server != nil}
+      id="worktree-unknown"
+      class="text-sm text-muted-foreground"
+    >
+      The computer {@run.server} did not say if the worktree of this agent is there. Koba looks again before it
+      sends something.
+    </p>
     """
   end
 
@@ -428,6 +771,7 @@ defmodule KobaWeb.WorkComponents do
   defp closed(%{closed_by: "stop"}), do: "Closed, because you stopped the agent"
   defp closed(_question), do: "Closed without an answer"
 
+  defp time(nil), do: "a time that Koba does not know"
   defp time(at), do: at |> local_time() |> String.slice(-5, 5)
 
   @doc "The last words of the agent: an error, a test, a report, or a message."
@@ -464,7 +808,7 @@ defmodule KobaWeb.WorkComponents do
       <h4 id="agent-message-title" class="text-sm font-semibold">
         {case @phase do
           :test -> "Test for you"
-          :done -> "Report of the agent"
+          phase when phase in [:done, :open] -> "Report of the agent"
           _ -> "Message of the agent"
         end}
       </h4>
@@ -551,6 +895,7 @@ defmodule KobaWeb.WorkComponents do
 
   attr :run, :map, required: true
   attr :work, :map, required: true
+  attr :messages, :list, required: true
 
   defp actions(assigns) do
     run = assigns.run
@@ -561,17 +906,14 @@ defmodule KobaWeb.WorkComponents do
         new?: not Work.talked?(run),
         next: min((run.step || 0) + 1, 20),
         writes?:
-          run.state not in ["starting", "asks"] and
+          run.state not in ["starting", "asks"] and run.worktree != "gone" and
             not (run.state == "working" and run.place == "headless")
       )
 
     ~H"""
     <form :if={@writes?} id={"say-" <> @run.id} phx-submit="work-say" class="space-y-3">
       <input type="hidden" name="run" value={@run.id} />
-      <label class="block space-y-1 text-sm">
-        <span class="font-medium">Your message</span>
-        <.textarea id={"text-" <> @run.id} name="text" value="" rows="3" />
-      </label>
+      <.message_field run={@run} messages={@messages} />
       <div class="flex flex-wrap items-end gap-3">
         <label class="block w-72 max-w-full space-y-1 text-sm">
           <span class="font-medium">Go to step</span>
@@ -593,6 +935,7 @@ defmodule KobaWeb.WorkComponents do
         </.button>
       </div>
     </form>
+    <.message_state run={@run} messages={@messages} />
 
     <div class="flex flex-wrap items-center gap-2">
       <.button

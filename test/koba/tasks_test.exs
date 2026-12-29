@@ -386,7 +386,8 @@ defmodule Koba.TasksTest do
     poller = poller!()
 
     assert %{until: %DateTime{} = until, text: text} = Tasks.rest(task)
-    assert DateTime.diff(until, DateTime.utc_now()) in 50..60
+    assert [%{finished_at: finished}] = runs(@tickets)
+    assert DateTime.diff(until, finished) == 60
     assert text =~ Calendar.strftime(until, "%H:%M:%S UTC")
     for _ <- 1..3, do: assert(Tasks.start(task) == {:error, text})
 
@@ -395,7 +396,8 @@ defmodule Koba.TasksTest do
     _ = :sys.get_state(poller)
     refute_received {:tracker, _}
 
-    earlier!(59)
+    # Not near the limit: after 59 seconds, one new second on the clock before the check ends the wait.
+    earlier!(30)
     assert {:error, _} = Tasks.start(task)
     earlier!(60)
     assert Tasks.rest(task) == nil

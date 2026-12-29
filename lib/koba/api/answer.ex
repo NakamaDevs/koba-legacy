@@ -1,11 +1,11 @@
 defmodule Koba.Api.Answer do
   @moduledoc """
   The answers of the API as maps, from the same functions as the pages. Each map names its fields, so
-  a new column of a table stays in Koba. A read here starts no read of a tracker or of Git.
+  a new column of a table stays in Koba. Only `read_ticket/2` starts a read of a tracker, and none of Git.
   """
 
   alias Koba.{Board, Flow, Observer, Work}
-  alias Koba.Work.{Permission, Questions, Story}
+  alias Koba.Work.{Permission, Questions, Scope, Story}
 
   # A path of this computer, by the first folder of a full path. An address of a web page, such as
   # `/api/status`, is not one.
@@ -52,17 +52,30 @@ defmodule Koba.Api.Answer do
   @doc "One ticket with its newest run. `number` is a text, as in the address of its page."
   def ticket(repository, number) do
     with {:ok, ticket} <- Board.ticket(repository, number(number)) do
+      # The runs come first, so that a run at its end never has the state from before it.
+      runs = Work.runs(repository, ticket.number)
       work = work()
       ticket = Board.with_agent(ticket, work)
       step = Work.step(work.active, ticket)
-      runs = Work.runs(repository, ticket.number)
       story = Story.read(List.first(runs))
+      last = Observer.One.last(repository, ticket.number)
 
       {:ok,
        ticket
        |> about(step)
        |> Map.merge(%{
-         read_at: Observer.report(repository).last_good_read,
+         read_at: last.read_at,
+         read_error: last.problem && words(last.problem),
+         # Only the number and the accounts of the comments that Koba left out. See `Koba.Trusted`.
+         author: Map.get(ticket, :author),
+         omitted_comments: Map.get(ticket, :omitted),
+         # Who else is an assignee, and what Koba wrote or waits to write to the tracker.
+         other_assignees: Koba.TrackerWrites.others(ticket),
+         tracker_writes:
+           for(
+             line <- Koba.TrackerWrites.lines(repository, ticket.number),
+             do: Map.delete(line, :id)
+           ),
          step: step,
          rule: ticket.finding.rule,
          quote: ticket.finding.quote,
@@ -71,12 +84,35 @@ defmodule Koba.Api.Answer do
          missing_releases: ticket.finding.missing_releases,
          pulls: Enum.map(ticket.pulls, &pull/1),
          run: run(runs, story),
+         # The added and removed lines of each group, or nil when Koba did not count them. See K88.
+         lines: story && story.lines,
+         growth: story && story.growth,
+         open_criteria: open_criteria(Work.of(work.active, ticket), ticket),
          closed_questions: closed(repository, ticket.number),
          earlier_runs: runs |> Enum.drop(1) |> Enum.map(&short/1),
          questions: questions(Work.of(work.asking, ticket), runs, story)
        })}
     end
   end
+
+  @doc """
+  Reads this ticket from its tracker now, and gives the same answer. After a read that failed or that was too early,
+  `read_error` says why, and the rest is the old state. See `docs/specs/k90-one-true-state.md`.
+  """
+  def read_ticket(repository, number) do
+    name = Observer.known(repository)
+    result = if name, do: Observer.One.read(name, number), else: {:error, :not_found}
+
+    case {ticket(name || repository, number), result} do
+      {{:ok, answer}, :ok} -> {:ok, answer}
+      {{:ok, answer}, {:error, reason}} -> {:ok, %{answer | read_error: words(reason)}}
+      {_, {:error, reason}} when is_tuple(reason) -> {:error, "too_early", words(reason)}
+      {_, {:error, "" <> reason}} -> {:error, "tracker", words(reason)}
+      _ -> {:error, "not_found", "Koba does not know this ticket."}
+    end
+  end
+
+  defp words(reason), do: clean(Observer.One.text(reason))
 
   @doc "The questions that wait for the owner, in the order of Home."
   def questions do
@@ -116,6 +152,8 @@ defmodule Koba.Api.Answer do
       title: ticket.title,
       url: ticket.url,
       state: ticket.finding.state,
+      # The state keeps its name for programs. This text says the same as the pages (#75).
+      text: Koba.Tickets.Finding.text(ticket.finding),
       waiting_for: ticket.finding.waiting_for,
       step: step && Map.take(step, [:number, :name])
     }
@@ -150,6 +188,19 @@ defmodule Koba.Api.Answer do
       cost: tries |> Enum.map(& &1.cost) |> Enum.sum() |> Kernel.*(1.0)
     }
   end
+
+  # Only a run at its last step says what is open.
+  defp open_criteria(run, %{finding: %{state: :run_ended_ticket_open}} = ticket) do
+    for criterion <- Scope.open(run, ticket) do
+      %{
+        id: criterion["id"],
+        text: clean(criterion["text"]),
+        reason: clean(criterion["reason"])
+      }
+    end
+  end
+
+  defp open_criteria(_run, _ticket), do: []
 
   # A second answer is not the same as a wrong ID.
   defp closed(repository, number) do

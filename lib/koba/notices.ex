@@ -105,7 +105,7 @@ defmodule Koba.Notices do
       source: "Task",
       title: name,
       text: "The review is ready.",
-      path: "/tasks/#{run.task_id}?run=#{run.id}"
+      path: Tasks.path(run.task_id, run.id)
     })
   end
 
@@ -118,10 +118,37 @@ defmodule Koba.Notices do
         source: "Task",
         title: (Tasks.find(alert.task_id) || %{"name" => alert.task_id})["name"],
         text: alert.text,
-        path: "/tasks/#{alert.task_id}",
+        path: Tasks.path(alert.task_id),
         subject: to_string(alert.id)
       })
     end
+  end
+
+  @doc "Keeps a new serious finding of the page Security. See `Koba.Security`."
+  def security(finding) do
+    add(%{
+      key: "security:#{finding.repository}:#{finding.package}:#{finding.advisory}",
+      kind: "warning",
+      source: "Security",
+      title: finding.repository,
+      text:
+        "#{finding.package} #{finding.version} has the advisory #{finding.advisory} (#{finding.severity}).",
+      path: "/security?repo=#{URI.encode_www_form(finding.repository)}",
+      repository: finding.repository
+    })
+  end
+
+  @doc "Keeps what is new for the owner on the page People, as one notification for all items."
+  def people(text, subject) do
+    add(%{
+      key: "people",
+      kind: "warning",
+      source: "People",
+      title: "New for you",
+      text: text,
+      path: "/people",
+      subject: subject
+    })
   end
 
   @doc "Keeps that a computer disconnected. A computer that the owner removed gives nothing."
@@ -155,6 +182,7 @@ defmodule Koba.Notices do
       repository: run.repository,
       number: run.number,
       run_id: run.id,
+      workspace_id: Map.get(run, :workspace_id),
       rex: run.place == "rex"
     })
     |> add()

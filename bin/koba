@@ -4,6 +4,7 @@
 # See docs/specs/k29-use-koba-from-outside.md, docs/specs/k31-act-from-outside.md, and
 # docs/specs/k84-act-through-mcp.md.
 use strict;
+use IO::Handle;
 use warnings;
 
 use Encode ();
@@ -14,8 +15,9 @@ use Time::HiRes qw(sleep time);
 my $usage = <<'END';
 Usage:
   koba status [--json]     the open questions, the agents, and the repositories
-  koba show TICKET [--json]
-                           one ticket with its steps and its questions
+  koba show TICKET [--now] [--json]
+                           one ticket with its steps and its questions. With --now, Koba
+                           reads it from GitHub or Linear first
   koba start TICKET [--kind KIND] [--place headless|rex] [--step N] [--message TEXT] [--json]
                            starts a run, or gives the active run
   koba wait TICKET [--json]
@@ -26,6 +28,9 @@ Usage:
                            answers a question. Some questions need the page
   koba errors [--repository OWNER/NAME] [--check NAME] [--state open|closed|all] [--json]
                            what failed in the tasks of Koba, with the end of each log
+  koba fix FINDING [--repository OWNER/NAME] [--json]
+                           makes a ticket from a finding of koba errors, or takes the one that exists,
+                           and adds it to the queue. Two calls give one ticket
   koba page [NAME] [OPTIONS] [--json]
                            what a page of Koba shows. Without NAME, the names of the pages
                            and their options, such as --repository, --part, and --offset
@@ -43,20 +48,26 @@ KOBA_WAIT_LIMIT has the seconds that koba wait permits without an answer of Koba
 Exit status:
   0 good, 1 another error, 2 wrong arguments, 3 no Koba, 4 unknown ticket, 5 no access,
   6 the run is done, 7 the run failed, 8 the run needs a person, 9 no run works,
-  10 Koba did not do the action
+  10 Koba did not do the action, 11 the run ended and the ticket is still open
 END
 
 # The options of each command that have a value. The next word is the value, whatever it is.
 my @filters = qw(repository state check part offset);
 my %values = (
     start => [qw(kind place step message)], answer => ['question'], errors => \@filters,
+    fix => ['repository'],
     page => [@filters, qw(cycle order id run item number text)],
 );
-# The exit status of `koba wait` for each phase of a run. All others, such as stopped, give 9.
-my %ends = (done => 6, failed => 7, decision => 8, test => 8, message => 8);
+# The exit status of `koba wait` for each phase of a run. All others, such as stopped, paused, and set_aside,
+# give 9.
+my %ends = (done => 6, open => 11, failed => 7, decision => 8, test => 8, message => 8);
 
 binmode STDOUT, ':encoding(UTF-8)';
 binmode STDERR, ':encoding(UTF-8)';
+# A pipe or a file gets each line at once, as a terminal does (#64). Without this, Perl keeps the text
+# until the command ends, and a command that is killed loses it.
+STDOUT->autoflush(1);
+STDERR->autoflush(1);
 
 # An error has its exit status, and its text goes to the standard error.
 sub fail {
@@ -67,7 +78,7 @@ sub fail {
 
 sub wrong { print STDERR $usage; exit 2 }
 
-my ($json, $command, @words, %option);
+my ($json, $now, $command, @words, %option);
 while (@ARGV) {
     my $word = shift @ARGV;
     if ($word eq '--json') { $json = 1 }
@@ -77,6 +88,7 @@ while (@ARGV) {
         wrong() if !@ARGV || exists $option{$1};
         $option{$1} = shift @ARGV;
     }
+    elsif ($word eq '--now' && ($command // '') eq 'show') { $now = 1 }
     elsif ($word =~ /\A--/) {
         my ($name) = grep { "--$_" eq $word } @{$values{$command // ''} // []};
         wrong() if !defined $name || !@ARGV || exists $option{$name};
@@ -99,7 +111,7 @@ if ($command eq 'status') {
 }
 elsif ($command eq 'show') {
     wrong() unless @words == 1;
-    my $ticket = ask(address($words[0]), $words[0]);
+    my $ticket = $now ? read_now($words[0]) : ask(address($words[0]), $words[0]);
     exit print_raw($ticket) if $json;
     show(read_json($ticket));
 }
@@ -153,6 +165,18 @@ elsif ($command eq 'page' || $command eq 'errors') {
     exit print_raw($answer) if $json;
     $answer = read_json($answer);
     $command eq 'page' ? page($answer) : errors($answer);
+}
+elsif ($command eq 'fix') {
+    wrong() unless @words == 1 && $words[0] =~ /\A[1-9][0-9]{0,15}\z/;
+    my $body = {finding => 0 + $words[0]};
+    $body->{repository} = characters($option{repository}) if defined $option{repository};
+    # A tracker can be slow.
+    my $answer = act('/api/actions/fix', $body, "finding $words[0]", 120);
+    exit print_raw($answer) if $json;
+    $answer = read_json($answer);
+    delete $answer->{action};
+    print "Koba queued the correction of finding $words[0].\n";
+    fields($answer, '  ');
 }
 elsif ($command eq 'act') {
     wrong() if @words > 2 || !@words && %option;
@@ -234,6 +258,15 @@ sub request {
 }
 
 sub ask { my ($path, $ticket) = @_; return good(request('GET', $path, 30), $ticket) }
+
+# Koba reads the tracker first, so this waits longer. When Koba does not know the ticket, its text says why.
+sub read_now {
+    my ($ticket) = @_;
+    my $answer = request('GET', address($ticket) . '?now=true', 120);
+    my $error = eval { JSON::PP::decode_json($answer->{content})->{error} };
+    fail(10, safe($error->{text})) if ref $error eq 'HASH' && $answer->{status} == 409;
+    return good($answer, $ticket);
+}
 
 # A wrong option is an error of the caller, and the text of Koba says which one.
 sub read_page {
@@ -344,7 +377,8 @@ sub follow {
         my $now = step($answer->{step});
         print STDERR "$now\n" if $now ne $last;
         $last = $now;
-        finish($text, $ends{$phase} // 9) if $phase ne 'works';
+        # A run that pauses, or that ends the commands of its agent, has no end yet (#159).
+        finish($text, $ends{$phase} // 9) unless $phase =~ /\A(?:works|pausing|ending)\z/;
 
         sleep $every;
         $text = again($path, $ticket, $every, $limit);
@@ -372,6 +406,7 @@ sub finish {
     else {
         my $answer = read_json($text);
         run($answer->{run}) if $answer->{run};
+        left($answer) if $status == 11;
         print question($_) for $status == 8 ? @{need($answer, 'questions', 'ARRAY')} : ();
     }
     print STDERR "koba: $note\n" if $note;
@@ -401,7 +436,13 @@ sub need {
     return $map->{$name};
 }
 
-sub words { my ($text) = @_; $text = safe($text); $text =~ tr/_/ /; return $text }
+sub words {
+    my ($text) = @_;
+    $text = safe($text);
+    return 'run ended, ticket open' if $text eq 'run_ended_ticket_open';
+    $text =~ tr/_/ /;
+    return $text;
+}
 sub at { my ($time) = @_; $time = safe($time); $time =~ s/T(\d\d:\d\d):\d\dZ\z/ $1 UTC/; return $time }
 sub name { my ($ticket) = @_; return safe("$ticket->{repository}#$ticket->{number}") }
 sub dollars { my ($cost) = @_; return sprintf '$%.2f', $cost // 0 }
@@ -460,6 +501,9 @@ sub show {
     print name($ticket) . '  ' . safe(need($ticket, 'title')) . "\n" . safe($ticket->{url}) . "\n\n";
     print 'State: ' . words(need($ticket, 'state')) . $waits . "\n";
     print '       ' . safe($ticket->{quote}) . "\n" if $ticket->{quote};
+    left($ticket);
+    print 'Read:  ' . at($ticket->{read_at}) . "\n" if $ticket->{read_at};
+    print '       ' . safe($ticket->{read_error}) . "\n" if $ticket->{read_error};
     print 'Step:  ' . ($step ? "$step->{number} of 20, " . safe($step->{name}) : 'not known') . "\n";
 
     my $run = need($ticket, 'run');
@@ -475,6 +519,14 @@ sub show {
 
     my @steps = grep { $_->{tries} } @{$run->{steps} // []};
     list('Steps that started', [map { started($_) } @steps], 'This run has no separate steps.');
+}
+
+# What the ticket still needs after the last step of its run.
+sub left {
+    my ($ticket) = @_;
+    for my $criterion (@{$ticket->{open_criteria} // []}) {
+        print '       Open: ' . safe($criterion->{text}) . "\n             " . safe($criterion->{reason}) . "\n";
+    }
 }
 
 sub question {

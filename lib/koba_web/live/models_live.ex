@@ -3,7 +3,7 @@ defmodule KobaWeb.ModelsLive do
   use KobaWeb, :live_view
 
   alias Koba.Work
-  alias Koba.Work.{Models, Profiles}
+  alias Koba.Work.{Models, Profiles, Subscriptions, Workload}
   import KobaWeb.ProfileComponents
 
   @select "h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
@@ -19,8 +19,19 @@ defmodule KobaWeb.ModelsLive do
         rows: Models.report(),
         select: @select
       )
+      |> load_subscriptions()
 
     {:ok, if(socket.assigns.work.local?, do: profile_settings(socket), else: socket)}
+  end
+
+  defp load_subscriptions(socket) do
+    assign(socket,
+      setting: Work.setting(),
+      subscriptions: Subscriptions.view(),
+      paid_keys: Subscriptions.paid_keys(),
+      workload: Workload.view(),
+      profile_list: if(socket.assigns.work.local?, do: Profiles.list(), else: [])
+    )
   end
 
   defp profile_settings(socket) do
@@ -71,6 +82,23 @@ defmodule KobaWeb.ModelsLive do
 
       {:error, message} ->
         {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
+  def handle_event("paid-rules", %{"paid" => paid}, socket) do
+    :ok =
+      Work.save_setting(
+        paid_keys: paid["keys"] == "true",
+        paid_fallback: paid["fallback"] == "true"
+      )
+
+    {:noreply, socket |> load_subscriptions() |> put_flash(:info, "Saved")}
+  end
+
+  def handle_event("save-choice", %{"choice" => choice}, socket) do
+    case Subscriptions.choose(choice["use"], choice["first"], choice["second"]) do
+      :ok -> {:noreply, socket |> load_subscriptions() |> put_flash(:info, "Saved")}
+      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
     end
   end
 
@@ -127,7 +155,9 @@ defmodule KobaWeb.ModelsLive do
     do: {:noreply, put_flash(socket, :error, "Check the profile fields.")}
 
   defp saved(socket, :ok),
-    do: {:noreply, socket |> profile_settings() |> put_flash(:info, "Saved")}
+    do:
+      {:noreply,
+       socket |> profile_settings() |> load_subscriptions() |> put_flash(:info, "Saved")}
 
   defp saved(socket, {:error, message}), do: {:noreply, put_flash(socket, :error, message)}
 
@@ -185,6 +215,16 @@ defmodule KobaWeb.ModelsLive do
         selected_repository={@selected_repository}
         unknown_repository?={@unknown_repository?}
         repositories={@repositories}
+      />
+
+      <.subscriptions
+        :if={!@work.server?}
+        rows={@subscriptions}
+        setting={@setting}
+        profiles={@profile_list}
+        paid_keys={@paid_keys}
+        workload={@workload}
+        allowed?={@work.allowed?}
       />
 
       <.card :if={!@work.server?} id="models">

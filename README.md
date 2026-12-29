@@ -17,6 +17,8 @@ A review runs the checks in Koba's own copy of a repository.
 - **Repositories:** each repository of a workspace, with its children, its
   activity in 30 days, and its open issues and pull requests.
 - **Map:** the repositories that work together, and why.
+- **Jido:** why a save of a ticket failed, and the numbers of the Jido agents. "Open Jido Studio" shows each agent, its
+  state, and its last turns. Both only read, they are only in the memory of Koba, and a server does not have them.
 - **Computers:** the clones, the worktrees, and the Rex server of each computer that you add. Koba only reads them.
 - **Tasks:** what Koba does at fixed times. Start a task by hand, open its workflow, and
   see the step that it is at. A daily or weekly review runs the `mise` checks of each
@@ -185,6 +187,17 @@ always starts by hand. It sends a report through Oshaberi after you confirm it, 
 Koba then asks 1Password at each start, and no file has the token) and [the threads](docs/specs/k15-step-by-hand.md) in
 `koba.json`.
 
+A task can keep the board of a repository up to date. Write the rules in `.koba/board.json` of the repository, and turn
+the task on in `koba.json`:
+
+```json
+{"repository": "example/app", "board": {"schedule": {"every": "day", "at": "08:30"}}}
+```
+
+The page Tasks then has "Board of example/app". Koba shows each change first, and only your click changes GitHub. Without
+the file, Koba makes a draft of the rules. To write, the sign-in for GitHub needs the rights `repo` and `project`. See
+[the rules](docs/specs/k44-keep-the-board-current.md).
+
 The bell shows what waits for you: a question of an agent, a failed run, a warning, a review that is ready, or a
 computer that disconnected. Koba keeps each one until you act. On the page "Notifications", you can also turn on
 Discord for a repository. Koba then sends each question and each failed run to its thread, with the same token. It is
@@ -232,6 +245,7 @@ ln -s "$PWD/bin/koba" ~/.local/bin/koba
 koba status                   # the open questions, the agents, and the repositories
 koba show 'owner/name#7'      # one ticket with its steps, decisions, time, and cost
 koba show 'owner/name#APP-7'  # a Linear ticket
+koba show 'owner/name#7' --now  # read it from GitHub or Linear first
 koba status --json            # the answer of the API, for a program
 koba errors                   # what failed in the tasks, with the end of each log
 koba page                     # the pages that Koba can read to you
@@ -427,6 +441,8 @@ See [writing and formatting stories](docs/design/story-tools.md) for examples.
 - [K39: show what the evidence says about each ticket](docs/specs/k39-correct-ticket-states.md)
 - [K42: ask one time about what no test can prove, in plain words](docs/specs/k42-no-loop.md)
 - [K43: end a command that waits for an input, and go on with the step](docs/specs/k43-end-a-command-that-waits.md)
+- [K45: see what Jido does, with Jido Studio](docs/specs/k45-see-what-jido-does.md)
+- [K44: keep the board of each project up to date](docs/specs/k44-keep-the-board-current.md)
 - [K46: stay up on a busy computer](docs/specs/k46-stay-up-on-a-busy-computer.md)
 - [K47: show the current cycle first, by priority and date](docs/specs/k47-current-cycle-first.md)
 - [K48: keep a step across a restart](docs/specs/k48-durable-steps.md)
@@ -444,6 +460,8 @@ See [writing and formatting stories](docs/design/story-tools.md) for examples.
 - [K60: start on the current cycle](docs/specs/k60-cycle-overview.md)
 - [K83: check and format stories](docs/specs/k83-story-tools.md)
 - [K84: do all that the pages do through MCP, the API, and the command](docs/specs/k84-act-through-mcp.md)
+- [K86: put a release in the queue](docs/specs/k86-release-in-the-queue.md)
+- [K90: show one true state for each ticket](docs/specs/k90-one-true-state.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)
 - `lib/koba/tickets/rules.ex` holds the state rules. They do not use Jido.

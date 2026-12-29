@@ -26,7 +26,7 @@ defmodule Koba.ApplicationTest do
              Koba.Work.Server,
              Koba.Work.QueueServer,
              Koba.Notices.Keeper,
-             Koba.Observer.Once,
+             Koba.Observer.One,
              Koba.Observer.Poller,
              Koba.Cleanup.Poller,
              Koba.Pulls.Poller,
@@ -37,8 +37,19 @@ defmodule Koba.ApplicationTest do
            ]
   end
 
+  test "K45-AC9 an error of the memory of the failures does not end Koba" do
+    child =
+      Enum.find(Koba.Application.children(true), fn child ->
+        Supervisor.child_spec(child, []).id == Koba.Tickets.Activity
+      end)
+
+    assert {Koba.Keeper, :start_link, _} = Supervisor.child_spec(child, []).start
+  end
+
   test "K36-AC16 a server has only the readers of GitHub and Linear" do
     ids = Enum.map(Koba.Application.server(), &Supervisor.child_spec(&1, []).id)
+    # K45-AC6: a server has no page for it.
+    refute Koba.Tickets.Activity in ids
     others = ids -- Enum.map(Koba.Application.children(true), &Supervisor.child_spec(&1, []).id)
     assert others == []
 
@@ -46,6 +57,7 @@ defmodule Koba.ApplicationTest do
              Koba.Computers.Connections,
              Koba.Work.Programs,
              KobaWeb.Endpoint,
+             Koba.Observer.One,
              Koba.Observer.Poller,
              Koba.Pulls.Poller,
              Koba.Workspace.Poller

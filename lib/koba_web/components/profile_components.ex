@@ -32,7 +32,7 @@ defmodule KobaWeb.ProfileComponents do
         <.card_title class="text-lg">Agent profiles</.card_title>
         <.card_description>
           Only the workspace policy activates profiles. Koba checks recent results on the selected computer.
-          Only Claude Code with its default account can run a step here.
+          Claude Code and Codex can run a step here, each with its default account and its own sign-in.
         </.card_description>
       </.card_header>
       <.card_content class="space-y-5">
@@ -153,6 +153,12 @@ defmodule KobaWeb.ProfileComponents do
               label="Resume"
               options={[{"never", "Never"}, {"same", "Same profile and model"}]}
               value={@profile["resume"]}
+            />
+            <.options
+              name="profile[billing]"
+              label="Billing"
+              options={[{"subscription", "Subscription"}, {"paid", "Paid API key"}]}
+              value={@profile["billing"] || "subscription"}
             />
           </div>
           <p class="text-xs text-muted-foreground">
@@ -282,6 +288,187 @@ defmodule KobaWeb.ProfileComponents do
     """
   end
 
+  attr :rows, :list, required: true
+  attr :setting, :map, required: true
+  attr :profiles, :list, required: true
+  attr :paid_keys, :list, required: true
+  attr :workload, :list, required: true
+  attr :allowed?, :boolean, required: true
+
+  @doc "The subscriptions of the owner, the rule for paid keys, and the choice for each kind of step."
+  def subscriptions(assigns) do
+    assigns =
+      assign(assigns,
+        uses: [{"claude", "Work of a step"}, {"fix", "Correction"}, {"review", "Review"}],
+        ids: Enum.map(assigns.profiles, &{&1["id"], &1["id"]})
+      )
+
+    ~H"""
+    <.card id="subscriptions">
+      <.card_header>
+        <.card_title class="text-lg">Subscriptions</.card_title>
+        <.card_description>
+          What each subscription said about its limit, and the steps of the last 7 days. Koba reads only the
+          words of the programs, and never a sign-in. "Not known" means that the program gave no number.
+        </.card_description>
+      </.card_header>
+      <.card_content class="space-y-5">
+        <p
+          :if={@paid_keys != [] and not @setting.paid_keys}
+          id="paid-keys-found"
+          role="status"
+          class="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950"
+        >
+          Koba has {Enum.join(@paid_keys, ", ")} in its environment. No step uses a paid key: Koba takes these
+          names out before each step starts.
+        </p>
+        <div class="overflow-x-auto">
+          <.table>
+            <.table_header>
+              <.table_row>
+                <.table_head>Subscription</.table_head>
+                <.table_head>Limit</.table_head>
+                <.table_head class="text-right">Used</.table_head>
+                <.table_head class="text-right">Left</.table_head>
+                <.table_head>Next reset</.table_head>
+                <.table_head class="text-right">Steps</.table_head>
+                <.table_head class="text-right">Tokens in / out</.table_head>
+              </.table_row>
+            </.table_header>
+            <.table_body>
+              <.table_row
+                :for={row <- @rows}
+                id={"subscription-" <> sub_dom(row.id)}
+                class="tabular-nums"
+              >
+                <.table_cell class="min-w-40">
+                  <p class="font-medium">{adapter(row.adapter)}</p>
+                  <p class="text-xs text-muted-foreground">{row.account} · {row.node}</p>
+                </.table_cell>
+                <.table_cell>{limit_text(row)}</.table_cell>
+                <.table_cell class="text-right">{sub_percent(row.used_percent)}</.table_cell>
+                <.table_cell class="text-right">{sub_percent(row.left_percent)}</.table_cell>
+                <.table_cell class="whitespace-nowrap">
+                  {if row.resets_at, do: Koba.Tasks.clock(row.resets_at), else: "Not known"}
+                </.table_cell>
+                <.table_cell class="text-right">
+                  <span title={steps_title(row.by_step)}>{row.steps}</span>
+                </.table_cell>
+                <.table_cell class="text-right whitespace-nowrap">
+                  {sub_number(row.tokens_in)} / {sub_number(row.tokens_out)}
+                </.table_cell>
+              </.table_row>
+            </.table_body>
+          </.table>
+        </div>
+
+        <form id="paid-rules" phx-change="paid-rules" class="space-y-2 text-sm">
+          <label class="flex items-start gap-2">
+            <input type="hidden" name="paid[keys]" value="false" />
+            <input
+              type="checkbox"
+              name="paid[keys]"
+              value="true"
+              checked={@setting.paid_keys}
+              disabled={!@allowed?}
+              class="mt-1"
+            />
+            <span>
+              Permit paid API keys
+              <span class="block text-xs text-muted-foreground">
+                Off: a step never uses ANTHROPIC_API_KEY or OPENAI_API_KEY, and a profile with a paid key
+                does not start. On: each token of such a step has a price.
+              </span>
+            </span>
+          </label>
+          <label class="flex items-start gap-2">
+            <input type="hidden" name="paid[fallback]" value="false" />
+            <input
+              type="checkbox"
+              name="paid[fallback]"
+              value="true"
+              checked={@setting.paid_fallback}
+              disabled={!@allowed?}
+              class="mt-1"
+            />
+            <span>
+              Use a paid profile when a subscription is at its limit
+              <span class="block text-xs text-muted-foreground">
+                Off: at a limit, Koba uses only another subscription, or it waits for the reset.
+              </span>
+            </span>
+          </label>
+        </form>
+
+        <div :if={@profiles != []} class="space-y-3 border-t pt-4">
+          <h3 class="font-medium">Choice for each kind of step</h3>
+          <p class="text-sm text-muted-foreground">
+            The first choice does the step. At a limit, the second choice takes the step with a handoff, or
+            the step waits for the reset. The review can use another profile than the work.
+          </p>
+          <form
+            :for={{use, label} <- @uses}
+            id={"choice-" <> use}
+            phx-submit="save-choice"
+            class="grid items-end gap-3 sm:grid-cols-[1fr_1fr_1fr_auto]"
+          >
+            <input type="hidden" name="choice[use]" value={use} />
+            <p class="text-sm font-medium">{label}</p>
+            <.options
+              name="choice[first]"
+              label="First choice"
+              options={[{"", "Order of the policy"} | @ids]}
+              value={(@setting.choices[use] || %{})["first"] || ""}
+            />
+            <.options
+              name="choice[second]"
+              label="Second choice"
+              options={[{"", "Order of the policy"}, {"wait", "Wait for the reset"} | @ids]}
+              value={(@setting.choices[use] || %{})["second"] || ""}
+            />
+            <.button :if={@allowed?} type="submit" size="sm" variant="outline">Save</.button>
+          </form>
+        </div>
+
+        <details :if={@workload != []} id="workload" class="space-y-2 border-t pt-4 text-sm">
+          <summary class="cursor-pointer font-medium">What each kind of step usually takes</summary>
+          <p class="text-muted-foreground">
+            From the newest attempts on this computer. Koba reserves this memory and disk space before one
+            more heavy step starts.
+          </p>
+          <ul class="space-y-1 tabular-nums">
+            <li :for={row <- @workload} id={"workload-#{row.step}-#{row.kind}"}>
+              Step {row.step} ({row.kind}): {sub_span(row.seconds)}, memory {sub_mib(row.memory)}, disk {sub_mib(
+                row.disk
+              )}, from {row.samples} attempts
+            </li>
+          </ul>
+        </details>
+      </.card_content>
+    </.card>
+    """
+  end
+
+  defp sub_dom(id), do: String.replace(id, ~r/[^A-Za-z0-9_-]/, "-")
+  defp sub_percent(nil), do: "Not known"
+  defp sub_percent(value), do: "#{value}%"
+  defp sub_number(nil), do: "Not known"
+  defp sub_number(value), do: Integer.to_string(value)
+  defp sub_mib(nil), do: "not known"
+  defp sub_mib(value), do: "#{value} MiB"
+  defp sub_span(seconds) when seconds >= 120, do: "#{div(seconds, 60)} min"
+  defp sub_span(seconds), do: "#{seconds} s"
+
+  defp limit_text(%{limited: true}), do: "At its limit"
+  defp limit_text(%{status: nil}), do: "Not known"
+  defp limit_text(%{status: "allowed"}), do: "Not at a limit"
+  defp limit_text(%{status: "allowed_warning"}), do: "Near its limit"
+  defp limit_text(%{status: "rejected"}), do: "Was at its limit. The reset time is past"
+  defp limit_text(%{status: status}), do: status
+
+  defp steps_title(by_step),
+    do: Enum.map_join(by_step, ", ", &"step #{&1.step}: #{&1.attempts}")
+
   attr :label, :string, required: true
   attr :name, :string, required: true
   attr :options, :list, required: true
@@ -323,6 +510,7 @@ defmodule KobaWeb.ProfileComponents do
   defp status(:manual), do: "Manual editor"
   defp status(:missing_access), do: "Missing access"
   defp status(:unknown), do: "Unknown support"
+  defp status(:paid), do: "Paid API key"
   defp pairs(values), do: Enum.map(values, &{&1, &1})
   defp adapter(id), do: List.keyfind(Profile.adapters(), id, 0) |> elem(1)
 

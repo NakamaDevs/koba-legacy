@@ -29,7 +29,8 @@ defmodule Koba.Tasks.Review do
 
     case found do
       {:ok, projects, issues} ->
-        projects = select(projects, issues, task)
+        # The choice of this run, or the saved one, or `koba.json`.
+        projects = select(projects, issues, task, run.choice || Tasks.choice(task["id"]))
         items = Tasks.add_items(run, projects)
         count = length(projects)
         text = if count == 1, do: "1 project", else: "#{count} projects"
@@ -167,6 +168,10 @@ defmodule Koba.Tasks.Review do
       case result do
         {:ok, link} ->
           Tasks.step(item, "publish", "done", link)
+          # The owner saw a delivered post, so the pilot is done.
+          if Tasks.option(task["id"], "pilot", "open") != "done",
+            do: Tasks.put_option(task["id"], "pilot", "done")
+
           "done"
 
         {:dry, text} ->
@@ -198,7 +203,7 @@ defmodule Koba.Tasks.Review do
             {item, result} = write(item, project, issues, item.checks, since, task, parts)
 
             if result == :ok and Tasks.can_run?(item, "publish"),
-              do: Tasks.step(item, "publish", "skipped", "Publish it by hand")
+              do: publish_after(item, task, config, parts)
 
             if result == :ok, do: "done", else: "failed"
         end
@@ -227,8 +232,32 @@ defmodule Koba.Tasks.Review do
     DateTime.compare(time, since) == :gt
   end
 
-  @doc "The projects that the task reviews, by name."
-  def select(projects, issues, task) do
+  @doc """
+  The projects that the task reviews, by name. A choice of the page comes before `koba.json`. A project of a
+  list that Linear does not have now is not there, and the others run.
+  """
+  def select(projects, issues, task, choice \\ nil)
+
+  def select(_projects, _issues, _task, %{"mode" => "none"}), do: []
+
+  def select(projects, issues, task, %{"mode" => "focus"}),
+    do: select(projects, issues, task, %{"mode" => "list", "projects" => Tasks.focus()})
+
+  def select(projects, _issues, _task, %{"mode" => "list", "projects" => names}) do
+    names = Enum.map(names, &String.downcase/1)
+
+    projects
+    |> Enum.filter(
+      &(&1["status"]["type"] not in @closed and String.downcase(&1["name"]) in names)
+    )
+    |> Enum.sort_by(&String.downcase(&1["name"]))
+  end
+
+  # The rule, and not a copy: a new started project is in the next run.
+  def select(projects, issues, task, %{"mode" => "started"}),
+    do: select(projects, issues, %{task | "projects" => "started", "skip_projects" => []}, nil)
+
+  def select(projects, issues, task, _choice) do
     changed = for %{"changed" => true} = issue <- issues, uniq: true, do: issue["project"]["id"]
     skipped = Enum.map(task["skip_projects"], &String.downcase/1)
 
@@ -265,9 +294,51 @@ defmodule Koba.Tasks.Review do
         write(item, project, issues, results, since, task, parts)
       end
 
-    text = if item.report, do: "Publish it by hand", else: "There is no report"
-    Tasks.step(item, "publish", "skipped", text)
+    publish_after(item, task, config, parts)
     result
+  end
+
+  # The publication without a person. It is off until the owner turns it on for the task, and the first post
+  # is a pilot: the owner publishes it by hand. A project without a thread, or with "never", gets no post.
+  defp publish_after(item, task, config, parts) do
+    id = task["id"]
+
+    cond do
+      item.report == nil ->
+        Tasks.step(item, "publish", "skipped", "There is no report")
+
+      String.downcase(item.name) in Enum.map(
+        Tasks.option(id, "never_publish", []),
+        &String.downcase/1
+      ) ->
+        Tasks.step(item, "publish", "skipped", "You marked this project: never publish")
+
+      Tasks.option(id, "publish", "off") != "on" ->
+        Tasks.step(item, "publish", "skipped", "Publish it by hand")
+
+      Publisher.thread(config, item.name) == nil ->
+        Tasks.step(item, "publish", "skipped", "This project has no thread in koba.json")
+
+      Tasks.option(id, "pilot", "open") != "done" ->
+        Tasks.step(
+          item,
+          "publish",
+          "skipped",
+          "The first post waits for your yes. Publish it by hand"
+        )
+
+      true ->
+        result =
+          Lanes.run("discord", fn ->
+            item = Tasks.step(item, "publish", "running")
+            parts.publish.(config, item.run_id, task["name"], item, [])
+          end)
+
+        case result do
+          {:ok, link} -> Tasks.step(item, "publish", "done", link)
+          {:error, message} -> Tasks.step(item, "publish", "failed", message)
+        end
+    end
   end
 
   defp check(item, project, since, task, config, parts) do

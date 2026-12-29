@@ -29,13 +29,19 @@ defmodule Koba.Api.State do
       argument :owner, :string, allow_nil?: false, constraints: @as_it_is
       argument :name, :string, allow_nil?: false, constraints: @as_it_is
       argument :number, :string, allow_nil?: false, constraints: @as_it_is
+      # `KobaWeb.Api` calls the action itself then, so the caller gets the reason of an error.
+      argument :now, :boolean, default: false, public?: false
 
-      run fn %{arguments: ticket}, _context ->
-        case Answer.ticket("#{ticket.owner}/#{ticket.name}", ticket.number) do
-          {:ok, answer} -> {:ok, answer}
-          {:error, :not_found} -> {:error, Ash.Error.Query.NotFound.exception([])}
-          {:error, reason} -> raise "Koba could not read the ticket: #{inspect(reason)}"
-        end
+      run fn
+        %{arguments: %{now: true} = ticket}, _context ->
+          done(Answer.read_ticket("#{ticket.owner}/#{ticket.name}", ticket.number))
+
+        %{arguments: ticket}, _context ->
+          case Answer.ticket("#{ticket.owner}/#{ticket.name}", ticket.number) do
+            {:ok, answer} -> {:ok, answer}
+            {:error, :not_found} -> {:error, Ash.Error.Query.NotFound.exception([])}
+            {:error, reason} -> raise "Koba could not read the ticket: #{inspect(reason)}"
+          end
       end
     end
 

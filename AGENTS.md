@@ -9,8 +9,13 @@ Koba uses the delivery model of [Atode](https://github.com/NakamaDevs/atode).
 - Keep the [project board](docs/project-board.md) current: the status, the assignee,
   the milestone, and the release.
 - Commit and push to `main`. No pull requests, and no CI on each push.
-- `mise run verify` is the gate. The `pre-push` hook runs it. Install the hook
-  with `mise run git-hooks:install`.
+- `mise run verify:related` is the gate of a ticket: the secret scan, the format, the compiler, and the tests of
+  the changed code (#155). The `pre-push` hook runs it. Install the hook with `mise run git-hooks:install`.
+  `mise run verify` is the complete check. It runs one time for each release, on the commit of the release.
+- **The end of work (K85):** The failing test comes first. Work is done only after the complete `mise run verify` is
+  green on the exact files. A setting is ready for use only when `mise run verify` tests it. A defect that somebody
+  finds after a ticket passed its checks gets its own ticket. It adds no work to the finished ticket. A red
+  `mise run verify` still stops a release.
 - The rules for a spec, for a plan, and for each step are in `.koba/spec.md`, `.koba/plan.md`, and
   `.koba/steps/`. A part of a repository can have the same files, for example
   `apps/web/.koba/steps/07.md`. The later text wins, and the file of a part applies only to it.
@@ -22,19 +27,12 @@ Koba uses the delivery model of [Atode](https://github.com/NakamaDevs/atode).
   real browser before you report.
 - Koba reads, runs the checks of a review in its own copies (K12), and starts an agent
   in the worktree of a ticket when the owner presses the button (K17). It makes a ticket
-  from a draft when the owner adds it (K18). An agent must not press that button in a real
-  tracker without the yes of the owner. The same rule is for `koba start`, `koba stop`, and `koba answer`, and
-  for their addresses in the API (K31), and for the tool `start` of MCP (K33). It is also the same
-  for `koba act NAME`, `/api/actions/NAME`, and the tool `act` of MCP (K84), which do what the buttons do. `koba status`, `koba show`,
-  `koba page`, `koba errors`, `koba wait`, and the other tools of MCP only read. On the page Computers (K34), an agent must not press
-  "Add a computer" or "Remove" in a real Koba, or use `mix koba.connector --add` for one, without the yes of
-  the owner. An agent must not deploy to a real server, run `deploy/back.sh` there, push an image to a registry,
-  or start the workflow `image.yml` without the yes of the owner (K37). Another change
-  that writes to GitHub, to a repository, or to Discord needs a decision of the owner
-  first. Koba never answers a question of Claude Code about trust or permission by itself. A person can publish a report to Discord by hand,
-  after a confirmation in the page (K15). An agent must not press that button without the
-  yes of the owner. On the page Notifications (K49), an agent must not press "Turn on" or "Try again" in a real Koba
-  without the yes of the owner, because Koba then sends messages to Discord.
+  from a draft when the owner adds it (K18). `koba start`, `koba stop`, `koba answer`, their addresses in
+  the API (K31), the tool `start` of MCP (K33), `koba act NAME`, `/api/actions/NAME`, and the tool `act` of
+  MCP (K84) do what the buttons do. `koba status`, `koba show`, `koba page`, `koba errors`, `koba wait`, and
+  the other tools of MCP only read. "Read now", `koba show TICKET --now`, and `now` of the tool `ticket` read
+  one ticket from GitHub or Linear at once, and they write nothing there (K90). Koba never answers a question
+  of Claude Code about trust or permission by itself.
 - In a run with steps (K23), a program of Koba checks the evidence, and then it pushes, merges,
   releases, or deploys without a question. Only this program acts. An agent never does these
   actions in place of it.

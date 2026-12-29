@@ -116,4 +116,5 @@ Scenario: K48-AC7 One notification
 ## Proof
 
 The tests have the identifiers. `KOBA_TEST_DURABLE=1` runs the tests of the runner with durable steps.
+[K85](k91-durable-tests.md) runs them in each complete `mise run verify`.
 `evidence/k48/` has the stop and the start of a real Koba.

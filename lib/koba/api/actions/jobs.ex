@@ -3,16 +3,25 @@ defmodule Koba.Api.Actions.Jobs do
 
   alias Koba.Api.Answer
   alias Koba.{Repo, Tasks, Workspace}
-  alias Koba.Tasks.{Alert, Publisher, Watch}
+  alias Koba.Planner.Source
+  alias Koba.Tasks.{Alert, Fix, Publisher, Watch}
 
   def read_tickets(_fields), do: run(%{"task" => "read-tickets"})
 
   def run(%{"task" => id}) do
-    with {:ok, task} <- task(id) do
+    with {:ok, task} <- task(id),
+         :ok <- not_of_the_owner(task) do
       case Tasks.start(task) do
         {:ok, state} -> {:ok, %{task: id, state: state}}
         {:error, text} -> {:error, "not_done", Answer.clean(text)}
       end
+    end
+  end
+
+  def review_now(%{"repository" => repository}) do
+    case Tasks.review_now(repository) do
+      {:ok, state} -> {:ok, %{repository: repository, state: state}}
+      {:error, text} -> {:error, "not_done", Answer.clean(text)}
     end
   end
 
@@ -101,6 +110,47 @@ defmodule Koba.Api.Actions.Jobs do
     end
   end
 
+  @doc "Makes the ticket of a finding, and adds it to the queue of tickets."
+  def fix(%{"finding" => id} = fields), do: Fix.run(id, fields["repository"])
+
+  def draft(%{"finding" => id} = fields) do
+    with {:ok, plan, new} <- Fix.draft_only(id, fields["repository"]),
+         do: {:ok, drafted(plan, new)}
+  end
+
+  def notice_draft(%{"notification" => id} = fields) do
+    with %{} = notice <-
+           Koba.Notices.get(id) || {:error, "not_found", "Koba does not know this ID."},
+         {:ok, plan, new} <- Source.draft(Source.of_notice(notice), fields["repository"]) do
+      {:ok, drafted(plan, new)}
+    else
+      {:error, text} -> {:error, "not_done", text}
+      error -> error
+    end
+  end
+
+  defp drafted(plan, new) do
+    item = Source.item(plan)
+
+    %{
+      plan: plan.id,
+      item: item && item.id,
+      repository: plan.repository,
+      new: new == :new,
+      state: item && item.state,
+      number: item && item.number
+    }
+  end
+
+  # Only a person starts a task that has the sign-ins of the owner. See `Koba.Tasks.Owner`.
+  defp not_of_the_owner(task) do
+    if task["kind"] == "owner",
+      do:
+        {:error, "only_page",
+         "This task runs with the sign-ins of the owner. Only a person can start it, on the page."},
+      else: :ok
+  end
+
   defp task(id) do
     case Tasks.find(id) do
       nil -> {:error, "not_found", "Koba does not know this task."}
@@ -110,9 +160,16 @@ defmodule Koba.Api.Actions.Jobs do
 
   defp review(id) do
     with {:ok, task} <- task(id) do
-      if Tasks.read?(task),
-        do: {:error, "not_done", "This is a regular read, and only a review can do this."},
-        else: {:ok, task}
+      cond do
+        Tasks.read?(task) ->
+          {:error, "not_done", "This is a regular read, and only a review can do this."}
+
+        task["kind"] == "owner" ->
+          not_of_the_owner(task)
+
+        true ->
+          {:ok, task}
+      end
     end
   end
 

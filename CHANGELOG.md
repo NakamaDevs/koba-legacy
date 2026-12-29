@@ -2,6 +2,122 @@
 
 ## [Unreleased]
 
+### Added
+
+- Koba can keep the board of a repository up to date. The rules are in `.koba/board.json` of the repository, and `board`
+  in `koba.json` turns the task on. Koba shows each change before it makes it: the milestone, the label, the status, and
+  the assignee. The labels decide what is sure, and a model proposes the rest. Only your click changes GitHub. After a
+  stop, "Do the rest" goes on, and "Take back" gives each field its value of before. The task can also make the preview
+  at a fixed time. MCP, the API, and `koba page board` read the board, and none of them can change it.
+- The new page "Jido" shows why a save of a ticket failed, and how many turns and saves the Jido agents made and how long
+  they took. It opens Jido Studio, which shows each agent, its state, and its last turns. Both pages only read, and they
+  are only on your computer, not on a server. An agent without work now stays in memory for 1 hour there, and not for
+  5 minutes. MCP, the API, and `koba page jido` read the same data as the page.
+- "Read now" on the page of a ticket reads only this ticket at once, also when Koba does not know it yet. The page shows
+  the time of the last read, and why a read failed. `koba show TICKET --now`, `?now=true` in the API, and `now` of the
+  tool `ticket` do the same.
+- The page of a ticket shows your messages, and if each one arrived at the agent.
+- `koba wait` ends with the status 11 when all steps ended and the ticket is still open.
+- Koba tells the agent all that the gate misses in one message, and goes back one time (#79).
+- The last report says first what is true now, shows each result of step 19, and Koba writes it to the ticket (#117).
+- The question about a control file says what the file does, its rights and the result of the review, and the owner can change the answer before the commit (#95).
+- The first review also looks for what can go away, and the page shows the lines that a ticket added and removed (#156).
+- A session accepts the work in step 15 with evidence for the tested commit, and the owner tests only what stays (#81).
+- After a good review, a second session that can only read tries to break the change, and another session repeats each fault before it returns work (#83).
+- `koba wait` shows each step at once, also when its output is a pipe or a file (#64).
+- `mix koba.connector --add` says before it asks when the terminal shows the code (#73).
+- Each text of a step that waits says that the step is in the queue (#114).
+- A ticket says in plain words who must do what, a ticket that is ready to test has the buttons It works and It does not work, and Home shows the tickets that wait for you first (#75).
+- Home shows first what changed since your last visit, with the time of that visit (#128, #120).
+- The page Tickets and the action `cleanup_remove` remove the worktrees, the branches, or only the build output of a ticket, after a confirmation that names each item and each ignored file (#5).
+- The evidence of a ticket shows a failure and its correction side by side, the Rex location of each attempt, and the attempts that worked at the same time (#139).
+- The work timing shows each step, and an export of the measurements has a seal and keeps the origin, the revision, the cost, and the tokens (#148).
+- A repair has a budget and stops when the budget is used or the cause comes again, and Work shows what the repairs saved (#145).
+- The pages of the computers show the cause, the next check and the history of a recovery, and a person or a program can end a record that has no end (#144).
+- The page of a ticket has the button Check now, which asks Rex for the session, the tab and the pane and shows the last lines as plain text (#146).
+- A page without a connection to Koba shows a clear mark Stale data with the time of the last good read (#135).
+- A browser that you allow shows the notifications of Koba while a page is open, a click opens the ticket, and one setting selects AppleScript or the browser (#87).
+- `docs/local.md` says how to start, check and stop the development preview with Tidewave, and a request with a `Via` header does not get the development tools (#138, #147).
+- The page Projects shows what each project has, what is missing, and what the owner does not want (#93).
+- The page Projects sets up a new project or fills a gap, with a preview and one confirmation for each action (#94).
+- A group saves a list of repositories under a name, and opens the pages with this filter (#9).
+- The page Dependencies shows what each repository needs and what needs it (#46).
+- The page Security shows the known vulnerabilities of the packages of each repository, with the source and the time of each read (#89).
+- The page Projects shows what Koba can know about each part of a project when it runs (#51).
+- The page Day shows what shipped, what was not proven, and at most three decisions (#82).
+- The page Settings has all settings in one place, and `mix koba.history` moves the history one time (#111).
+- Koba repairs the agent of a ticket after the database refused a write, and the page names each ticket with old data (#110).
+- Agents get only the texts of the trusted accounts of an organization, and a ticket of another account does not start (#69).
+- Koba assigns the owner and sets In Progress when a run starts, and closes the issue and sets Done and the release at the end (#50).
+- A new page fills in the missing type of an issue and the assignee of a finished issue (#49).
+- The page People shows what is assigned to each person, what is new, and what waits too long (#48).
+- Writes to a tracker wait in an outbox when the tracker does not answer, and a page shows what is pending, blocked and delivered (#141).
+- One button makes the draft of a ticket from a finding or a notification, and a second click opens the same draft (#88).
+- `koba fix FINDING` makes one ticket from a finding and adds it to the queue (#108).
+- You choose the projects of a review on its page, for each scheduled run or for one run (#52).
+- An owner task runs a mise task of a repository with your sign-ins, and only you can start it (#85).
+- A review can publish each report to Discord by itself, after a first post that you approve (#23).
+- Koba reviews the runs of the tickets each hour, finds what fails again and again, and makes one ticket for each cause in the first place of the queue (#152).
+- Koba finds failed GitHub Actions runs, failed checks and new issues of all repositories, triages at most 5 of them in each run, and shows a draft for each one on the page Triage (#12).
+- A Dependabot task makes all updates of a repository on one branch, finds the one that breaks the checks, and delivers one pull request (#47).
+- The queue takes a release of a repository as a task, and Koba can add it by itself for a project without users (#158).
+- The page Releases shows what went out on each day, with the tickets, the kind and the area of each change (#151).
+- Koba saves the destinations of a release from .koba/delivery.json, looks at each one again by itself, and shows what it saw (#142).
+- A ticket runs only the tests of the changed code, and the complete check runs one time for each release (#155).
+- Two tickets of one repository work together until step 11, and only one integrates at a time (#154).
+- The page Releases shows for each week the time that tickets waited for a person, the faults after a release, and the reverts (#84).
+- The name of each Rex session starts with its project (#70).
+- Each step keeps one Rex tab, and Koba closes the session only after all steps ended well (#72).
+- You can write to an agent while it works, and the page shows when the agent got and answered each message (#157).
+- You and a program can pause, continue, set aside, and bring back a ticket, pause all agents, and update Koba, without a wait for a step (#159).
+- A step starts a server or a long command in a named tab, and the next steps use it again (#34).
+- The ticket page shows the time and the cost of each step, lets you reverse a decision, and shows and closes the other tabs (#35).
+- Koba groups the failures of a ticket by cause, stops a correction that repeats the same cause, and shows the current problem on the ticket (#126).
+- A new step says how it continues earlier work, and Koba marks a checkpoint as not valid when the revision changed (#125).
+- A profile can use Codex as its runner, with the same steps, handoff and evidence as Claude Code (#101).
+- The page Models shows the use of each subscription, lets you set the order of profiles, and uses a paid key only when you allow it (#130).
+- Koba learns the memory and disk that each kind of step uses, and it reserves them before it starts one more ticket (#136).
+- Each run, attempt, queue line and notice keeps its workspace, and a step uses the budget and the model of that workspace (#122).
+- The preview of a repository reuses its saved entry and selects the clone by origin, branch and use, and it says why (#123).
+- Each worktree of a ticket gets its own database name, its own ports, and its own temporary folder (#118).
+- Step 9 runs the independent checks of a repository at the same time, and runs only a failed check again for the same commit (#140).
+- A step saves short facts about its repository, the next steps of the same repository get them, and the page Memory lets you correct and delete each one (#102).
+- Home shows each stall with its cause, its next actor and its deadline, a stale draft can stay or go, and Queue & runs shows the interruptions, the recoveries without you and the oldest wait (#132).
+- The synthetic trial has a killed worker and a disconnected coordinator, and it gives the time of each path (#134).
+- Koba refuses work for a connector with an incompatible version and says why on Computers, and it records the time without service and the time of the reconciliation after each start (#127).
+- `mise run pilot:local` starts a Koba with a simulated GitHub, Linear, Discord and agent, on its own port and database. It makes no request to a real service.
+- Koba uses ash 3.43.0, ash_json_api 1.9.0 and mint 1.12.2, and the check of the versions permits no advisory (#80).
+
+### Changed
+
+- "Done" now means that the complete ticket is done. When the steps ended and a criterion is open, Home, Tickets, the
+  page of the ticket, the queue, and the notification say so, with the list of what is missing.
+- An agent must give the state of each criterion of the ticket. The gate stops a step that leaves one out, and it asks
+  you before an agent makes the ticket smaller.
+- In the queue, a ticket that waits for another one starts only when the other one is really done.
+
+### Fixed
+
+- A ticket that closes ends its waiting run and closes its questions. A step that works goes on until it ends.
+- When the worktree of a run is gone, the page says so and offers a new start. Before, a message had no effect.
+- A message that cannot start an agent stays on the page with the reason. "Sent to the agent" comes only after it arrived.
+- Koba does not end a command whose server or other program stopped at the moment when Koba looked at it.
+- The script that runs all tests no longer fills the memory. After the end of its first part it used about 1 GB more each
+  second, until the computer was slow, correct tests failed, and macOS ended the script (#98).
+
+## [0.32.4] - 2026-12-29
+
+### Changed
+
+- The free processors do not limit how many agents work, because an agent uses almost no processor. Low memory, a full
+  disk, and a saturated processor still stop new starts. The checks keep their own places (#136).
+- Two tickets that change the same file work at the same time, each in its worktree. The integration joins the changes,
+  and Claude corrects a conflict (#53, #154).
+
+### Fixed
+
+- The queue does not start more tickets while the tickets that it started wait for a place on the computer (#53, #136).
+
 ## [0.32.3] - 2026-12-29
 
 ### Changed

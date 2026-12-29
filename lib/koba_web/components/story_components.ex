@@ -16,7 +16,10 @@ defmodule KobaWeb.StoryComponents do
       agent_events: 1,
       terminal: 1,
       step_options: 1,
-      step_name: 1
+      step_name: 1,
+      message_field: 1,
+      message_state: 1,
+      owner_words: 1
     ]
 
   alias Koba.Work
@@ -35,6 +38,7 @@ defmodule KobaWeb.StoryComponents do
     "working" => {"works now", "lucide-loader-circle motion-safe:animate-spin", @blue},
     "queued" => {"in the queue", "lucide-clock", @blue},
     "waits" => {"waits for another person", "lucide-clock", @amber},
+    "paused" => {"paused", "lucide-circle-pause", @grey},
     "done" => {"done", "lucide-circle-check", @green},
     "answered" => {"you answered", "lucide-circle-check", @green},
     "nothing_to_do" => {"nothing to do", "lucide-circle-check", @green},
@@ -42,6 +46,7 @@ defmodule KobaWeb.StoryComponents do
     "returned" => {"sent back", "lucide-circle-x", @amber},
     "base" => {"needs the newest main branch", "lucide-circle-x", @amber},
     "handed_over" => {"given to Claude", "lucide-bot", @grey},
+    "switched" => {"given to another profile", "lucide-repeat", @grey},
     "failed" => {"error", "lucide-circle-x", @red},
     "stopped" => {"stopped", "lucide-circle-stop", @grey},
     "not_needed" => {"not needed", "lucide-circle-minus", @grey}
@@ -50,7 +55,9 @@ defmodule KobaWeb.StoryComponents do
   @conditions %{
     "control" => "Each control file is in the plan, or you permitted it",
     "criteria" => "Each criterion has evidence",
-    "checks" => "All checks passed on this commit",
+    # Step 9 runs the tests of the changed code. The release runs the complete check.
+    "checks" => "The related tests passed on this commit",
+    "closes" => "No commit closes the ticket before its last proof",
     "clean" => "All changes are in the commit",
     "review" => "The review has no open finding",
     "scope" => "All files are in the plan",
@@ -63,6 +70,7 @@ defmodule KobaWeb.StoryComponents do
   attr :story, :map, required: true
   attr :work, :map, required: true
   attr :asking, :map, default: nil
+  attr :messages, :list, default: []
 
   def story_run(assigns) do
     %{run: run, story: story} = assigns
@@ -77,7 +85,15 @@ defmodule KobaWeb.StoryComponents do
         before: Enum.filter(story.steps, &(&1.state == "before")),
         later: Enum.filter(story.steps, &(&1.state == "later")),
         # The terminal asks, so its callout has this button, also when a question is open.
-        app?: tab? and run.state != "asks"
+        app?: tab? and run.state != "asks",
+        gone?: run.worktree == "gone",
+        # A message without a step goes to the session of the agent that works now (#157).
+        live?: live_agent?(run, story.current),
+        program?: match?(%{kind: "program", state: "working"}, story.current),
+        others: Enum.reject(run.tabs || [], &(&1["state"] == "closed")),
+        tabs?: run.place == "rex" and run.session != nil,
+        # The words that the agent did not get must be on the page without a click.
+        words: Work.Messages.words(run, assigns.messages)
       )
 
     ~H"""
@@ -90,8 +106,47 @@ defmodule KobaWeb.StoryComponents do
         class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md outline-offset-4"
       >
         <.work_state run={@run} asking={@asking} />
-        <span class="text-sm">{sentence(Work.wait(@run) || @phase, @until)}</span>
+        <span class="text-sm">{sentence(state(@run, @phase), @until)}</span>
       </div>
+
+      <.alert :if={@run.pause && !@run.finished_at} id="run-paused">
+        <.lucide name="lucide-circle-pause" />
+        <.alert_title>
+          {cond do
+            @run.pause_by == "aside" -> "This ticket is set aside"
+            @run.pause == "pausing" -> "This agent pauses"
+            true -> "This agent is paused"
+          end}
+        </.alert_title>
+        <.alert_description class="space-y-3">
+          <p class="wrap-anywhere">{Work.Pause.text(@run)}</p>
+          <form
+            :if={@run.pause_by != "aside" and @work.allowed?}
+            id={"continue-" <> @run.id}
+            phx-submit="work-continue"
+            class="space-y-2"
+          >
+            <input type="hidden" name="run" value={@run.id} />
+            <label class="block space-y-1 text-sm">
+              <span class="font-medium">A message for the agent (not necessary)</span>
+              <.textarea id={"continue-text-" <> @run.id} name="text" value="" rows="2" />
+            </label>
+            <.button type="submit" size="sm" phx-disable-with="Continues…">
+              <.lucide name="lucide-play" class="mr-2" /> Continue
+            </.button>
+          </form>
+          <.button
+            :if={@run.pause_by == "aside" and @work.allowed?}
+            id="bring-back"
+            size="sm"
+            phx-click="work-back"
+            phx-value-repository={@run.repository}
+            phx-value-number={@run.number}
+          >
+            <.lucide name="lucide-undo-2" class="mr-2" /> Bring back
+          </.button>
+        </.alert_description>
+      </.alert>
 
       <.alert :if={@story.current && Runner.unanswered?(@story.current)} id="rex-silent">
         <.lucide name="lucide-unplug" />
@@ -102,10 +157,34 @@ defmodule KobaWeb.StoryComponents do
         </.alert_description>
       </.alert>
 
-      <.no_checks :if={@run.unchecked && @phase != :done && (@run.step || 1) < 12} id="no-checks" />
+      <.no_checks
+        :if={@run.unchecked && @phase not in [:done, :open] && (@run.step || 1) < 12}
+        id="no-checks"
+      />
 
+      <%!-- What the ticket added and removed. See `docs/specs/k88-look-for-what-can-go.md`. --%>
+      <div id="ticket-lines" class="space-y-1 text-sm wrap-anywhere">
+        <p>
+          <span class="font-medium">Lines of this ticket:</span>
+          <span :if={@story.lines == nil} data-lines="none">Not counted</span>
+          <span
+            :for={group <- Koba.Work.Lines.groups()}
+            :if={@story.lines}
+            data-lines={group}
+            class="mr-3"
+          >
+            {group}
+            <span class="text-emerald-700 dark:text-emerald-400">+{@story.lines[group].added}</span>
+            <span class="text-red-700 dark:text-red-400">-{@story.lines[group].removed}</span>
+          </span>
+        </p>
+        <p :if={Koba.Work.Lines.large(@story.lines) != [] or @story.growth} data-growth>
+          <span class="font-medium">The reason of the growth, from the review:</span>
+          {@story.growth || "The review gave no reason yet."}
+        </p>
+      </div>
       <section
-        :if={@run.step && @phase != :done}
+        :if={@run.step && @phase not in [:done, :open]}
         id="current-step"
         aria-label="Current step"
         class="space-y-2 rounded-xl border bg-muted/40 p-4"
@@ -137,7 +216,7 @@ defmodule KobaWeb.StoryComponents do
       />
 
       <.button
-        :if={@phase in [:failed, :stopped, :ended, :interrupted] and @work.allowed?}
+        :if={@phase in [:failed, :stopped, :ended, :interrupted] and @work.allowed? and !@gone?}
         id="go-on"
         phx-click="work-say"
         phx-value-run={@run.id}
@@ -156,6 +235,7 @@ defmodule KobaWeb.StoryComponents do
             run={@run}
             works={works(step, @story, @work)}
             tab={open_tab(step, @work)}
+            allowed={@work.allowed? and !@gone?}
           />
         </ol>
         <p :if={@later != []} id="later-steps" class="text-sm text-muted-foreground">
@@ -173,18 +253,89 @@ defmodule KobaWeb.StoryComponents do
         app?={@app?}
       />
 
+      <section
+        :if={@others != [] or @tabs? or @run.tabs_problem}
+        id="other-tabs"
+        aria-labelledby="other-tabs-title"
+        class="space-y-2"
+      >
+        <h3 id="other-tabs-title" class="text-sm font-semibold">Tabs and servers of this ticket</h3>
+        <ul :if={@others != []} class="divide-y text-sm">
+          <li
+            :for={tab <- @others}
+            id={"other-tab-" <> tab["name"]}
+            data-tab-state={tab["state"]}
+            class="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5"
+          >
+            <code class="font-medium">{tab["name"]}</code>
+            <span class="text-muted-foreground">{tab_state(tab)}</span>
+            <.button
+              :if={tab["kind"] == "rex" and @work.allowed?}
+              variant="outline"
+              size="sm"
+              phx-click="work-tab-show"
+              phx-value-id={@run.id}
+              phx-value-name={tab["name"]}
+            >
+              <.lucide name="lucide-app-window" class="mr-2" /> Open
+            </.button>
+            <.button
+              :if={tab["state"] in ~w(works not_known) and @work.allowed?}
+              variant="outline"
+              size="sm"
+              phx-click="work-tab-stop"
+              phx-value-id={@run.id}
+              phx-value-name={tab["name"]}
+              data-confirm={"Stop the tab #{tab["name"]}? Its command ends."}
+            >
+              <.lucide name="lucide-circle-stop" class="mr-2" /> Stop
+            </.button>
+          </li>
+        </ul>
+        <p
+          :if={@run.tabs_problem}
+          id="tabs-problem"
+          role="alert"
+          class={"text-sm wrap-anywhere #{red()}"}
+        >
+          {@run.tabs_problem}
+        </p>
+        <.button
+          :if={@work.allowed? and (@others != [] or @tabs?)}
+          id="close-tabs"
+          variant="outline"
+          size="sm"
+          phx-click="work-tabs-close"
+          phx-value-id={@run.id}
+          data-confirm="Close the tabs and the servers that Koba opened for this ticket? Your own tabs stay."
+        >
+          <.lucide name="lucide-panel-top-close" class="mr-2" /> Close the tabs
+        </.button>
+      </section>
+
+      <.message_state run={@run} messages={@messages} />
+
       <details
-        :if={@work.allowed?}
-        id={"actions-" <> @run.id}
+        :if={@work.allowed? and !@gone?}
+        id={"actions-" <> @run.id <> if(@words != "", do: "-again", else: "")}
+        open={@words != ""}
         phx-mounted={JS.ignore_attributes("open")}
       >
         <summary class="cursor-pointer text-sm">Write to Koba, or start a step again</summary>
         <form id={"say-" <> @run.id} phx-submit="work-say" class="mt-3 space-y-3">
           <input type="hidden" name="run" value={@run.id} />
-          <label class="block space-y-1 text-sm">
-            <span class="font-medium">Your message</span>
-            <.textarea id={"text-" <> @run.id} name="text" value="" rows="3" />
+          <.message_field run={@run} messages={@messages} />
+          <p :if={@live?} id={"live-" <> @run.id} class="text-xs text-muted-foreground">
+            The agent works now. A message without a step goes to it at once, and it reads it after its
+            present command.
+          </p>
+          <label :if={@live?} class="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="interrupt" value="true" class="size-4 rounded border-input" />
+            <span>Interrupt the command that the agent does now</span>
           </label>
+          <p :if={@program?} id={"program-" <> @run.id} class="text-xs text-muted-foreground">
+            This step is a program and takes no message. You can start a step again.
+          </p>
           <label class="block w-72 max-w-full space-y-1 text-sm">
             <span class="font-medium">Start this step again</span>
             <select
@@ -204,8 +355,9 @@ defmodule KobaWeb.StoryComponents do
       </details>
 
       <details id={"events-" <> @run.id} phx-mounted={JS.ignore_attributes("open")}>
-        <summary class="cursor-pointer text-sm">Details of this run</summary>
+        <summary class="cursor-pointer text-sm">What the agent did</summary>
         <div class="mt-3 space-y-3">
+          <.owner_words run={@run} messages={@messages} />
           <p class="text-sm wrap-anywhere text-muted-foreground">
             <span :if={@run.place == "headless"}>Headless on this computer</span>
             <span :if={@run.place == "rex"}>
@@ -226,19 +378,212 @@ defmodule KobaWeb.StoryComponents do
         </div>
       </details>
 
-      <.button
-        :if={!@run.finished_at and @work.allowed?}
-        variant="outline"
-        size="sm"
-        phx-click="work-stop"
-        phx-value-id={@run.id}
+      <div class="flex flex-wrap items-start gap-2">
+        <.button
+          :if={!@run.finished_at and !@run.pause and @work.allowed? and @phase not in [:done, :open]}
+          id="pause-agent"
+          variant="outline"
+          size="sm"
+          phx-click="work-pause"
+          phx-value-id={@run.id}
+        >
+          <.lucide name="lucide-circle-pause" class="mr-2" /> Pause
+        </.button>
+        <.button
+          :if={!@run.finished_at and @work.allowed?}
+          variant="outline"
+          size="sm"
+          phx-click="work-stop"
+          phx-value-id={@run.id}
+        >
+          <.lucide name="lucide-circle-stop" class="mr-2" />
+          {if @phase in [:done, :open], do: "Close this agent", else: "Stop the agent"}
+        </.button>
+      </div>
+
+      <details
+        :if={
+          !@run.finished_at and @run.pause_by != "aside" and @work.allowed? and
+            @phase not in [:done, :open]
+        }
+        id={"aside-" <> @run.id}
+        phx-mounted={JS.ignore_attributes("open")}
       >
-        <.lucide name="lucide-circle-stop" class="mr-2" />
-        {if @phase == :done, do: "Close this agent", else: "Stop the agent"}
-      </.button>
+        <summary class="cursor-pointer text-sm">Set this ticket aside</summary>
+        <form id={"aside-form-" <> @run.id} phx-submit="work-aside" class="mt-3 space-y-2">
+          <input type="hidden" name="repository" value={@run.repository} />
+          <input type="hidden" name="number" value={@run.number} />
+          <label class="block space-y-1 text-sm">
+            <span class="font-medium">Why</span>
+            <.input
+              id={"aside-why-" <> @run.id}
+              type="text"
+              name="why"
+              value=""
+              maxlength="300"
+              required
+            />
+          </label>
+          <p class="text-xs text-muted-foreground">
+            Koba pauses this ticket and takes it out of the queue, so the next ticket starts. Its worktree
+            stays.
+          </p>
+          <.button type="submit" variant="outline" size="sm" phx-disable-with="Sets aside…">
+            <.lucide name="lucide-archive" class="mr-2" /> Set aside
+          </.button>
+        </form>
+      </details>
     </div>
     """
   end
+
+  @doc """
+  The runs of a ticket that has no agent now, because the ticket closed. `story` has the steps of the first one.
+  """
+  attr :runs, :list, required: true
+  attr :story, :map, default: nil
+  attr :messages, :list, default: []
+
+  def run_history(assigns) do
+    ~H"""
+    <ul id="agent-history" class="divide-y text-sm">
+      <li :for={{run, index} <- Enum.with_index(@runs)} data-run={run.id} class="py-2">
+        <details id={"history-" <> run.id} phx-mounted={JS.ignore_attributes("open")}>
+          <summary class="cursor-pointer">
+            <span class="inline-flex flex-wrap gap-x-3 align-middle">
+              <.work_state run={run} />
+              <span class="text-muted-foreground">{local_time(run.started_at)}</span>
+            </span>
+          </summary>
+          <div class="mt-2 space-y-3 pl-4">
+            <p :if={run.ticket_closed_at} class="text-muted-foreground">
+              The ticket closed on {local_time(run.ticket_closed_at)}.
+            </p>
+            <p class="wrap-anywhere text-muted-foreground">
+              Last step: {run.step || "none"} · <code>{run.folder}</code>
+            </p>
+            <div :if={run.message} data-history-message class="max-h-96 overflow-y-auto">
+              {KobaWeb.Markdown.html(run.message)}
+            </div>
+            <.owner_words :if={index == 0} run={run} messages={@messages} />
+            <ul :if={index == 0 and @story != nil} class="space-y-1">
+              <li :for={step <- @story.steps} :if={step.tries != []} class="wrap-anywhere">
+                <span class="font-medium">{step.number}. {step.name}:</span>
+                {step |> state() |> elem(0)}
+                <span :if={step.summary} class="text-muted-foreground">
+                  {KobaWeb.Markdown.plain(step.summary)}
+                </span>
+              </li>
+            </ul>
+          </div>
+        </details>
+      </li>
+    </ul>
+    """
+  end
+
+  @doc "What the ticket still needs after the last step of its run."
+  attr :criteria, :list, required: true
+  attr :story, :map, default: nil
+
+  def open_criteria(assigns) do
+    look =
+      assigns.story && Enum.find_value(assigns.story.steps, &(&1.number == 19 && &1.summary))
+
+    assigns = assign(assigns, :look, look)
+
+    ~H"""
+    <section
+      id="open-criteria"
+      aria-labelledby="open-criteria-title"
+      class="space-y-3 rounded-xl border border-amber-300 p-4 dark:border-amber-800"
+    >
+      <h3 id="open-criteria-title" class="text-base font-semibold">
+        {if length(@criteria) == 1,
+          do: "1 criterion is open",
+          else: "#{length(@criteria)} criteria are open"}
+      </h3>
+      <ul class="space-y-3 text-sm">
+        <li
+          :for={criterion <- @criteria}
+          data-open-criterion={criterion["id"]}
+          class="flex gap-2 wrap-anywhere"
+        >
+          <.lucide name="lucide-circle-dashed" class={"mt-0.5 shrink-0 #{amber()}"} />
+          <div class="min-w-0">
+            <p>{KobaWeb.Markdown.plain(criterion["text"])}</p>
+            <p class="text-muted-foreground">{criterion["reason"]}.</p>
+          </div>
+        </li>
+      </ul>
+      <p :if={@look} id="last-look" class="text-sm wrap-anywhere">
+        <span class="font-medium">Step 19 said:</span> {KobaWeb.Markdown.plain(@look)}
+      </p>
+    </section>
+    """
+  end
+
+  defp amber, do: @amber
+  defp red, do: @red
+
+  # An agent of a step that works takes a message in its session.
+  defp live_agent?(%{pause: nil, finished_at: nil}, %{kind: kind, state: state})
+       when kind in ~w(claude fix) and state in ~w(starting working),
+       do: true
+
+  defp live_agent?(_run, _attempt), do: false
+
+  defp tab_state(%{"state" => "works"}), do: "works"
+  defp tab_state(%{"state" => "ended"}), do: "its command ended"
+  defp tab_state(_tab), do: "Koba does not know its state"
+
+  # Who did the step, its time, and its cost, as the sum of all tries. A program has no model, and an old
+  # try of an agent has no cost that Koba knows.
+  defp facts(%{tries: []}), do: nil
+
+  defp facts(step) do
+    tries = Enum.map(step.tries, &elem(&1, 1))
+    agents = Enum.filter(tries, &(&1.kind in ~w(claude fix)))
+    now = DateTime.utc_now()
+
+    seconds =
+      for try <- tries, try.kind != "owner", reduce: 0 do
+        sum -> sum + max(DateTime.diff(try.finished_at || now, try.started_at), 0)
+      end
+
+    cost = agents |> Enum.map(&(&1.cost || 0.0)) |> Enum.sum()
+
+    [
+      doer(tries),
+      if(seconds > 0, do: "worked #{duration(seconds)}"),
+      cond do
+        agents == [] -> "no model"
+        cost > 0 -> "$#{:erlang.float_to_binary(cost, decimals: 2)} at API prices"
+        true -> "cost not known"
+      end,
+      if(length(tries) > 1, do: "#{length(tries)} tries"),
+      if(step.waited > 0, do: "waited #{duration(step.waited)} for a person")
+    ]
+    |> Enum.filter(& &1)
+    |> Enum.join(" · ")
+  end
+
+  defp doer(tries) do
+    kinds = tries |> Enum.map(& &1.kind) |> Enum.uniq()
+
+    cond do
+      kinds == ["program"] -> "A program"
+      kinds == ["owner"] -> "You"
+      "program" in kinds and Enum.any?(kinds, &(&1 in ~w(claude fix))) -> "A program and an agent"
+      true -> "An agent"
+    end
+  end
+
+  defp duration(seconds) when seconds >= 3600,
+    do: "#{div(seconds, 3600)} h #{div(rem(seconds, 3600), 60)} min"
+
+  defp duration(seconds) when seconds >= 60, do: "#{div(seconds, 60)} min"
+  defp duration(seconds), do: "#{seconds} s"
 
   # The line `program` is the end of a program. When it waits for a person, a headless attempt still
   # has the state `working`, and the program looks again later.
@@ -246,6 +591,15 @@ defmodule KobaWeb.StoryComponents do
     do: List.last(run.events)["event"] != "program"
 
   defp live?(_run, attempt), do: attempt != nil and attempt.kind in ~w(claude fix)
+
+  # Without its worktree, the page offers no "Go on".
+  defp state(%{worktree: "gone"}, phase) when phase not in [:done, :open, :works],
+    do: :gone
+
+  # The pause of one run is not the pause of the queue.
+  defp state(_run, :paused), do: :run_paused
+  defp state(_run, phase) when phase in [:pausing, :set_aside, :ending], do: phase
+  defp state(run, phase), do: Work.wait(run) || phase
 
   defp sentence(:works, step) when is_integer(step),
     do: "Koba goes on without your answer until step #{step}."
@@ -256,8 +610,16 @@ defmodule KobaWeb.StoryComponents do
   defp sentence(:paused, _),
     do: "The queue is paused. Koba goes on when you start it on the page Agents."
 
-  defp sentence(:files, _), do: "Koba goes on by itself when the other ticket is done."
-  defp sentence(:done, _), do: "All steps are done. You have nothing to do."
+  defp sentence(:run_paused, _), do: "This agent is paused. Nothing of it works."
+  defp sentence(:pausing, _), do: "Koba ends the programs of this step now."
+  defp sentence(:set_aside, _), do: "This ticket is set aside. Nothing of it works."
+  defp sentence(:ending, _), do: "The agent gave its result. Koba ends its commands."
+
+  defp sentence(:done, _),
+    do: "All steps are done, and each criterion has a proof. You can close the issue."
+
+  defp sentence(:open, _), do: "All steps ended. The ticket is still open."
+  defp sentence(:gone, _), do: "The agent stopped, and it cannot go on."
   defp sentence(:failed, _), do: "A step has an error. Go on to try it again."
   defp sentence(:stopped, _), do: "You stopped the agent. Its worktree is still there."
   defp sentence(_, _), do: "The agent stopped. Go on to continue."
@@ -309,6 +671,7 @@ defmodule KobaWeb.StoryComponents do
   attr :run, :map, required: true
   attr :works, :string, required: true
   attr :tab, :string, required: true
+  attr :allowed, :boolean, default: false
 
   defp step(assigns) do
     step = assigns.step
@@ -323,6 +686,7 @@ defmodule KobaWeb.StoryComponents do
         color: color,
         first: first,
         more: more,
+        facts: facts(step),
         handoff: (step.attempt && step.attempt.handoff) || %{},
         proof: proof(step.attempt)
       )
@@ -370,6 +734,7 @@ defmodule KobaWeb.StoryComponents do
             <.lucide name="lucide-app-window" />
           </.button>
         </p>
+        <p :if={@facts} data-step-facts class="text-xs text-muted-foreground">{@facts}</p>
         <%!-- A summary has at most 400 bytes, so only a long error is cut. --%>
         <p
           :if={@step.summary}
@@ -381,7 +746,13 @@ defmodule KobaWeb.StoryComponents do
         <div :if={@step.decisions != [] or @step.answers != []} class="border-l-2 pl-3">
           <p class="text-xs font-medium text-muted-foreground">Decided</p>
           <ul data-decisions class="space-y-1">
-            <li :for={decision <- @first} class="wrap-anywhere">{decision.text}</li>
+            <li :for={decision <- @first} class="wrap-anywhere">
+              <span class={decision.state == "reversed" && "line-through"}>{decision.text}</span>
+              <span :if={decision.state == "reversed"} data-reversed class={["font-medium", amber()]}>
+                reversed
+              </span>
+              <span :if={decision.state == "owner"} class="font-medium">your decision</span>
+            </li>
             <li :for={question <- @step.answers} class="wrap-anywhere">
               {question.parts["question"]}
               <span class="font-medium">{from(question)}: {question.answer}</span>
@@ -407,13 +778,48 @@ defmodule KobaWeb.StoryComponents do
           </summary>
           <div class="mt-2 space-y-3 text-xs wrap-anywhere">
             <ul :if={@step.decisions != []} class="space-y-2">
-              <li :for={decision <- @step.decisions}>
-                <p class="font-medium">{decision.text}</p>
+              <li :for={decision <- @step.decisions} id={"decision-#{decision.id}"}>
+                <p class="font-medium">
+                  {decision.text}
+                  <span :if={decision.state == "reversed"} class={amber()}>(reversed)</span>
+                </p>
                 <p :if={decision.reason}>Why: {decision.reason}</p>
                 <p :if={decision.options != []}>
                   Other options: {Enum.join(decision.options, "; ")}
                 </p>
                 <p :if={decision.evidence != []}>Evidence: {Enum.join(decision.evidence, ", ")}</p>
+                <details
+                  :if={@allowed and decision.state not in ~w(reversed owner)}
+                  id={"reverse-#{decision.id}"}
+                  phx-mounted={JS.ignore_attributes("open")}
+                  class="mt-1"
+                >
+                  <summary class="cursor-pointer underline">Reverse this decision</summary>
+                  <form
+                    id={"reverse-form-#{decision.id}"}
+                    phx-submit="work-reverse"
+                    class="mt-2 space-y-2"
+                  >
+                    <input type="hidden" name="decision" value={decision.id} />
+                    <label class="block space-y-1">
+                      <span class="font-medium">What must be true in its place</span>
+                      <.textarea id={"reverse-text-#{decision.id}"} name="text" value="" rows="2" />
+                    </label>
+                    <p>
+                      Koba then does step {@step.number} and all later steps again, without their earlier
+                      results. What is pushed, released, or deployed stays, and the new change goes
+                      through the same steps.
+                    </p>
+                    <.button
+                      type="submit"
+                      variant="outline"
+                      size="sm"
+                      data-confirm={"Reverse this decision? Koba does step #{@step.number} and all later steps again. What is pushed, released, or deployed stays."}
+                    >
+                      Reverse
+                    </.button>
+                  </form>
+                </details>
               </li>
             </ul>
             <.lines

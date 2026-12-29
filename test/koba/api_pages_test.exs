@@ -535,4 +535,104 @@ defmodule Koba.ApiPagesTest do
     assert Enum.map(pages, & &1["name"]) == Pages.names()
     assert Enum.all?(pages, &(&1["about"] != "" and &1["parts"] != []))
   end
+
+  describe "the page of a board" do
+    alias Koba.{BoardFixture, Upkeep}
+
+    setup do
+      BoardFixture.server!()
+
+      github =
+        BoardFixture.github!([
+          BoardFixture.issue(1, labels: ["component:server"]),
+          BoardFixture.issue(2, labels: ["component:tooling"])
+        ])
+
+      %{github: github}
+    end
+
+    test "K44-AC6 MCP reads a board, and a read changes nothing", %{github: github} do
+      preview = BoardFixture.preview!()
+      BoardFixture.forget(github)
+
+      answer = page("board", %{"repository" => "Example/Repo"})
+      assert %{"repository" => "example/repo", "schedule" => "Only by hand"} = answer["summary"]
+      assert %{"state" => "open", "id" => id, "changes" => 2} = answer["summary"]["preview"]
+      assert id == preview.id
+
+      assert [
+               %{
+                 "number" => 1,
+                 "field" => "milestone",
+                 "before" => [],
+                 "after" => ["Server v1"],
+                 "sure" => true,
+                 "state" => "proposed"
+               },
+               %{"number" => 2, "after" => ["Tooling"]}
+             ] = answer["parts"]["changes"]
+
+      assert %{"field" => "milestone", "value" => "Server v1", "now" => 0, "after" => 1} in answer[
+               "parts"
+             ]["counts"]
+
+      assert answer["parts"]["rules"]
+             |> Enum.join("\n")
+             |> Jason.decode!()
+             |> Map.has_key?("milestones")
+
+      assert Upkeep.current("example/repo") == preview
+      assert BoardFixture.requests(github) == []
+    end
+
+    test "K44-AC6 MCP reads an earlier run, what is left out, and the draft" do
+      first = BoardFixture.preview!()
+      BoardFixture.accept!(first, ["I1"])
+      second = BoardFixture.preview!()
+      assert second.id != first.id
+
+      answer = page("board", %{"repository" => "example/repo"})
+      assert [%{"id" => id, "state" => "done", "results" => results}] = answer["parts"]["runs"]
+      assert id == first.id
+      assert results == %{"changed" => 1, "left_out" => 1}
+      assert [%{"number" => 2, "after" => ["Tooling"]}] = answer["parts"]["left_out"]
+
+      earlier = page("board", %{"repository" => "example/repo", "run" => first.id})
+
+      assert [%{"state" => "changed", "chosen" => ["Server v1"]}, %{"state" => "left_out"}] =
+               earlier["parts"]["changes"]
+
+      assert [%{"what" => "Change", "from" => "this computer"}] =
+               earlier["summary"]["preview"]["clicks"]
+
+      assert {:error, "not_found", _} =
+               Pages.read(%{"name" => "board", "repository" => "example/repo", "run" => 999_999})
+    end
+
+    test "K44-AC6 a board is not a review, and its task has no details" do
+      BoardFixture.preview!()
+      answer = page("tasks")
+
+      assert [%{"id" => "board:example/repo", "run" => %{"state" => "done"}}] =
+               answer["parts"]["boards"]
+
+      assert answer["parts"]["reviews"] == []
+
+      assert {:error, "not_found", _} =
+               Pages.read(%{"name" => "task", "id" => "board:example/repo"})
+
+      assert {:error, "not_found", _} =
+               Pages.read(%{"name" => "board", "repository" => "example/none"})
+    end
+
+    test "K44-AC20 a server has no board" do
+      before = Application.get_env(:koba, :server_mode)
+      BoardFixture.preview!()
+      Application.put_env(:koba, :server_mode, Koba.ServerFixture.settings())
+      on_exit(fn -> Application.put_env(:koba, :server_mode, before) end)
+
+      assert {:error, "not_found", _} =
+               Pages.read(%{"name" => "board", "repository" => "example/repo"})
+    end
+  end
 end

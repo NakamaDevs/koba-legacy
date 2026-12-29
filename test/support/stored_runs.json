@@ -1,0 +1,167 @@
+{
+  "about": "The runs of #58 and #38 as the Koba of the owner gave them on 2026-12-29 with `koba show --json`, without paths, IDs, costs, and decisions. The issues are public. `rex` has answers of the real Rex, from the correction of #76.",
+  "58": {
+    "repository": "NakamaDevs/koba",
+    "ticket": {
+      "number": 58,
+      "title": "Run Koba on the home server, with a settings page",
+      "url": "https://github.com/NakamaDevs/koba/issues/58",
+      "closed_at": "2026-12-29T05:48:35Z",
+      "body": "## Problem\n\nKoba runs on one computer. When this computer sleeps, no page is available, and the scheduled tasks do not run.\n\n## Goal\n\nKoba runs on the server of the owner, in Dokploy, as the other private sites there, and works with the Rex servers and the projects on the computers of the owner.\n\n## Needs\n\n- #56, the connector for many computers.\n- #74, the sign-in of the owner. The server does not work without it.\n\n## Scope\n\nOn 2026-12-28 the owner asked to separate the second part. This ticket is only the deploy. The settings page, the names of the computers on each page, the move of the history, and one schedule are in #111. The start of work from the server is in #68.\n\n- **The deploy:** the image with a `mix release`, the Compose file, the migration at the start, the check of health, the backup, and the command to go back. The server shows the computers and the tickets, with a new database. The token for GitHub can only read. The server starts no agent, publishes nothing, and has no scheduled task that writes.\n- **The image comes from a manual GitHub workflow** (owner, 2026-12-28): `gh workflow run image.yml -f tag=vX.Y.Z`. It works on a runner of GitHub for ARM64, which is free for a public repository, and it never uses a runner of the owner. It accepts only a release tag on `main`, builds the image, tests that it starts, and publishes it to `ghcr.io` with the token that GitHub gives to each run. No personal token is necessary. The summary shows the digest.\n- **The deploy is a second manual workflow in a private repository,** because its runner is on the server, and this repository is public. It takes a version, checks the origin of the image, and deploys its exact digest.\n\n## Decisions\n\n1. **The server, in Dokploy** (decision of the owner on 2026-12-28, in place of exe.dev). Koba has its own Compose project, network, database, and limits of memory and CPU, so a defect does not reach the other sites.\n2. **The same form as the other sites there:** an image with a fixed version and digest for `linux/arm64`, Docker Compose, PostgreSQL, HTTPS from Traefik, a check of its health, a backup before each release, and a command to go back.\n5. **No private data in the image or in this repository.** The names of the projects and the keys are only on the server, in files that only Koba can read.\n6. **No code on the server.** The clones, the Claude login, and the keys of the owner stay on the computers.\n9. **Only the private network of the owner can reach the address.** It has no public address. The name is not in this repository. A public address is a new decision of the owner, and it needs all of #57 first.\n10. **This ticket comes before #68.** Until #68 is ready, the local Koba starts the work.\n11. The container gets no access to Docker of the server, to its folders, or to its keys.\n12. The first deploy, the DNS record, and each change of the server need the yes of the owner. There is no new monthly cost.\n\n## Criteria\n\n- [x] The images come from the manual workflow, and the server runs the exact digests of a release. v0.31.0 runs since 2026-12-29 05:38 UTC.\n- [x] Each deploy makes a backup before the migration.\n- [x] The owner signs in on the real server, and a request without a session gets only the sign-in.\n\nThe last checks on the real server are in #113.\n\n"
+    },
+    "run": {
+      "mode": "steps",
+      "place": "rex",
+      "state": "waits",
+      "step": 20,
+      "started_at": "2026-12-28T08:05:01Z",
+      "finished_at": null
+    },
+    "steps": [
+      {
+        "number": 1,
+        "state": "done",
+        "summary": "Ticket #58 has a text, and no other open ticket has almost the same title.",
+        "tries": 1
+      },
+      {
+        "number": 2,
+        "state": "done",
+        "summary": "Triage: a feature (packaging and operations), not a defect, so nothing to reproduce. Size: medium code, large proof. Only part 1: image, release, Compose, migration, backup and way back, guide, project list. Spec K37, version v0.28.0. Blocked for the long proof by #74. Main risk: the pinned Erlang 28.4.1 has open critical advisories. No file changed.",
+        "tries": 1
+      },
+      {
+        "number": 3,
+        "state": "done",
+        "summary": "Wrote spec K37 (docs/specs/k37-run-on-a-server.md) for part 1 of #58, release v0.28.0: 23 decisions, limits, and 19 criteria. Added it to both README tables. No code yet. The long proof still waits for #74 on main.",
+        "tries": 1
+      },
+      {
+        "number": 4,
+        "state": "answered",
+        "summary": null,
+        "tries": 0
+      },
+      {
+        "number": 5,
+        "state": "done",
+        "summary": "Wrote evidence/k37/PLAN.md: 8 changes in order, the test of each, base images with digests, and risks. Corrected spec K37: the database needs an own image, KOBA_DB_IMAGE, to have no open advisory. No code yet. Rebase on main after #74 is released, before change 5.",
+        "tries": 1
+      },
+      {
+        "number": 6,
+        "state": "done",
+        "summary": "The branch is on origin/main at 3c0d6b7.",
+        "tries": 1
+      },
+      {
+        "number": 7,
+        "state": "done",
+        "summary": "Rebased on main 5bbcc2b. Notes: Koba reaches none of the 7 advisories; ticket #80 made for the update. Added .github/workflows/image.yml and its script, with tests. verify passes: 1,087 tests. The workflow has never run on GitHub. The control gate will ask the owner about .github/ and mise.toml if the plan of step 5 does not name them. Nothing was published.",
+        "tries": 2
+      },
+      {
+        "number": 8,
+        "state": "done",
+        "summary": "Commit af7be449cd has 3 files.",
+        "tries": 9
+      },
+      {
+        "number": 9,
+        "state": "done",
+        "summary": "mise run verify ended with status 0.",
+        "tries": 13
+      },
+      {
+        "number": 10,
+        "state": "done",
+        "summary": "Read the full difference v0.27.1..af7be44 as a reviewer: no open defect. Both findings of the last review are closed. All 1,080 tests pass in new databases, and the static check and the secret scan pass. No file changed.",
+        "tries": 9
+      },
+      {
+        "number": 11,
+        "state": "done",
+        "summary": "Closed both open findings of step 10. The plan now lists the three missing files and evidence/k32/NOTES.md. Both notes tell about commit 2dc507b. The notes for K37-AC3 name the HTTP/2 function of mint and why Koba does not use it. Only documents changed. mise run verify passes: 1,080 tests, 0 failures.",
+        "tries": 8
+      },
+      {
+        "number": 12,
+        "state": "done",
+        "summary": "koba:push-main ended with status 0.",
+        "tries": 6
+      },
+      {
+        "number": 13,
+        "state": "done",
+        "summary": "The server has af7be449cd on main.",
+        "tries": 2
+      },
+      {
+        "number": 14,
+        "state": "done",
+        "summary": "These checks passed in a clean copy of af7be449cd: checks:setup, checks:secrets, checks:static, checks:assets, checks:test",
+        "tries": 2
+      },
+      {
+        "number": 15,
+        "state": "not_needed",
+        "summary": null,
+        "tries": 0
+      },
+      {
+        "number": 16,
+        "state": "done",
+        "summary": "koba:release ended with status 0.",
+        "tries": 4
+      },
+      {
+        "number": 17,
+        "state": "not_needed",
+        "summary": null,
+        "tries": 0
+      },
+      {
+        "number": 18,
+        "state": "not_needed",
+        "summary": null,
+        "tries": 0
+      },
+      {
+        "number": 19,
+        "state": "done",
+        "summary": "Release v0.28.0 is correct on GitHub (tag = main = af7be44). verify:server passes on this commit: 144 good checks, 0 failures, 1 skipped line of K37-AC8. No Koba runs on the home server yet, so the real server is not checked. NOTES.md has the result and the open points. #58 must stay open.",
+        "tries": 1
+      },
+      {
+        "number": 20,
+        "state": "done",
+        "summary": "The report is ready. Open questions: 0.",
+        "tries": 1
+      }
+    ]
+  },
+  "38": {
+    "repository": "NakamaDevs/koba",
+    "ticket": {
+      "number": 38,
+      "title": "Show \"waiting answer\" only for a real open question",
+      "url": "https://github.com/NakamaDevs/koba/issues/38",
+      "closed_at": "2026-12-26T12:37:16Z",
+      "body": "## Goal\n\nThe badge of a ticket never says \"waiting answer\" when nobody waits for an answer of the owner.\n\nKoba finds this state in the text of the issue. In #32, a sentence about a feature had the words \"open\" and \"owner\", so the badge said \"waiting answer\", also after the agent had finished and the release was done.\n\n## Criteria\n\n```gherkin\nScenario: An agent works on the ticket\n  Given a ticket with an active agent\n  Then the state of the agent decides the badge\n  And \"waiting answer\" shows only when the agent has an open question\n\nScenario: The work is released\n  Given an issue that is closed, or that is \"Done\" on the board\n  When the last step of its agent is an earlier one, for example 11\n  Then the ticket shows \"done\"\n\nScenario: A sentence about a feature\n  Given a ticket without an agent\n  And its text has a requirement such as \"a message closes open questions with the words of the owner\"\n  Then the badge is not \"waiting answer\"\n\nScenario: A real question in a ticket without an agent\n  Given a comment that asks the owner for a decision, and no later answer\n  Then the badge is \"waiting answer\", as before\n```\n\n## Not included\n\n- A change of the 30 minutes between two reads of GitHub.\n\n"
+    },
+    "run": {
+      "mode": "single",
+      "place": "rex",
+      "state": "failed",
+      "step": 11,
+      "started_at": "2026-12-26T12:19:07Z",
+      "finished_at": "2026-12-29T06:01:34Z",
+      "message": "The worktree .worktrees/GH-38-show-waiting-answer-only-for is gone"
+    },
+    "steps": []
+  },
+  "rex": {
+    "tab_gone": "Error: block target \"block:t2\" not found",
+    "session_gone": "Error: session target \"session:1\" not found"
+  }
+}

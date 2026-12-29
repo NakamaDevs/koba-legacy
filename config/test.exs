@@ -59,8 +59,14 @@ config :koba, :work_quiet, 0
 # Koba looks often at the session of a model: for its answer, and if it is still open.
 config :koba, :model_look, {20, 100}
 
+# The task of a board never asks the real GitHub in a test, and it does not wait between two changes.
+config :koba, upkeep_closed: true, upkeep_pause: 0
+
 # KOBA_TEST_DURABLE=1 runs the tests of the runner with durable steps. See docs/specs/k48-durable-steps.md.
 config :koba, durable_steps: System.get_env("KOBA_TEST_DURABLE") == "1"
+
+# A test writes nothing to a tracker, and the outbox sends nothing by itself.
+config :koba, tracker_writes: false, outbox_sender: false, people_notice: false
 
 # A busy computer must not change what the tests see.
 config :koba, :work_measure, %{load: 0.0, processor: 0}

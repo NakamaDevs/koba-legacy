@@ -13,6 +13,8 @@ defmodule Koba.Tickets.Finding do
     :verifying,
     :releasing,
     :accepting,
+    # The run did all its steps, and a criterion of the ticket has no proof.
+    :run_ended_ticket_open,
     :blocked,
     :stale,
     :done,
@@ -35,4 +37,30 @@ defmodule Koba.Tickets.Finding do
 
   def states, do: @states
   def waits, do: @waits
+
+  @doc """
+  What a state means for a person. The state `:accepting` has three cases, and each one has its own text
+  and its own color (#75). The other states give their own name.
+  """
+  def kind(%{state: :accepting, waiting_for: :person}), do: :to_test
+  def kind(%{state: :accepting, waiting_for: :check}), do: :checking
+  def kind(%{state: :accepting}), do: :to_close
+  def kind(%{state: state}), do: state
+
+  @doc "Says in plain words who must do what. The pages, the API, and the messages use this text."
+  def text(%{state: _} = finding), do: finding |> kind() |> text()
+  def text(:to_test), do: "Ready for you to test"
+  def text(:checking), do: "Checking the release"
+  def text(:to_close), do: "Done, ready to close"
+  def text(:accepting), do: "In acceptance"
+  def text(:waiting_answer), do: "Needs your answer"
+  def text(:run_ended_ticket_open), do: "run ended, ticket open"
+  def text(nil), do: ""
+  def text(state), do: state |> to_string() |> String.replace("_", " ")
+
+  @doc "If the next action is of the owner: a test, an answer, or another action of a person."
+  def for_owner?(%{state: :done}), do: false
+
+  def for_owner?(%{state: state, waiting_for: wait}),
+    do: wait == :person or state == :waiting_answer
 end

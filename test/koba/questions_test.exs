@@ -228,12 +228,18 @@ defmodule Koba.QuestionsTest do
 
   test "K21-AC10 a headless program that ends before it reads the answer", %{root: root} do
     {run, [question]} = asked(root)
-    File.rm_rf!(Path.join([root, "workspace/repo", run.folder]))
+    # This program ends with an error, before it reads anything.
+    File.write!(Path.join(root, "bin/claude"), "#!/bin/sh\nexit 1\n")
     assert :ok = Work.answer(question.id, "CSV")
     # The state comes from the lines of the agent, before Koba opens the question again.
     run = wait_for(run.id, & &1.finished_at)
     assert run.state == "failed"
-    assert run.message =~ "is gone"
+    assert [%{state: "open"}] = Questions.open(run)
+
+    # Without its worktree, nothing starts, and the question stays open (K55).
+    File.rm_rf!(Path.join([root, "workspace/repo", run.folder]))
+    assert {:error, text} = Work.answer(question.id, "CSV")
+    assert text =~ "is gone"
     assert [%{state: "open"}] = Questions.open(run)
   end
 
@@ -345,7 +351,9 @@ defmodule Koba.QuestionsTest do
         do: assert(phase.(state, 15, question) == :decision)
 
     assert phase.("waits", 15, []) == :test
-    assert phase.("waits", 20, []) == :done
+    # K55: only a run with a proof for each criterion is done. An older run has no list of them.
+    assert phase.("waits", 20, []) == :open
+    assert Work.phase(%Run{state: "waits", step: 20, left_open: []}, []) == :done
     assert phase.("waits", nil, []) == :message
 
     for state <- ~w(failed stopped interrupted ended),

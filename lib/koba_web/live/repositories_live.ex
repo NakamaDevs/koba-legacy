@@ -30,6 +30,20 @@ defmodule KobaWeb.RepositoriesLive do
     {:noreply, assign(socket, selected: selected)}
   end
 
+  # A review of only the Linear projects of this repository. See `Koba.Tasks.review_now/1`.
+  def handle_event("review-now", %{"repository" => name}, socket) do
+    case Koba.Tasks.review_now(name) do
+      {:ok, :started} ->
+        {:noreply, put_flash(socket, :info, "The review of #{name} started")}
+
+      {:ok, :queued} ->
+        {:noreply, put_flash(socket, :info, "The review of #{name} waits for its turn")}
+
+      {:error, text} ->
+        {:noreply, put_flash(socket, :error, text)}
+    end
+  end
+
   def handle_event(event, params, socket)
       when event in ["preview", "edit-preview", "clear-preview"] do
     if setup?(socket.assigns.work) do
@@ -317,7 +331,9 @@ defmodule KobaWeb.RepositoriesLive do
                 class="h-11 w-full rounded-md border border-input bg-background px-3 text-base"
               >
                 <option value="" selected={@preview_form[:path].value == ""}>
-                  {if length(@preview_paths) > 1, do: "Choose a clone", else: "Use the only clone"}
+                  {if length(@preview_paths) > 1,
+                    do: "Let Koba select a clone",
+                    else: "Use the only clone"}
                 </option>
                 <option
                   :for={path <- @preview_paths}
@@ -349,6 +365,13 @@ defmodule KobaWeb.RepositoriesLive do
                 else: "Add this entry to the repositories list after review."}
               <span :if={!@preview.local?}>First clone the repository in this workspace. Check the preview again.</span>
               <span :if={@preview.local?}>Check the detected settings with <code>mix koba.setup --repository {@preview.repository} --dry-run</code>.</span>
+            </p>
+            <p
+              :if={@preview.reason}
+              id="preview-reason"
+              class="text-muted-foreground [overflow-wrap:anywhere]"
+            >
+              {@preview.reason} Select another clone in the list to change this.
             </p>
             <pre
               id="preview-json"
@@ -583,6 +606,19 @@ defmodule KobaWeb.RepositoriesLive do
                     >
                       Models
                     </.link>
+                    <button
+                      :if={
+                        @work.local? && row.repository && !@report.config_error &&
+                          Koba.Config.linear_projects(@report.config, row.repository) != []
+                      }
+                      type="button"
+                      id={"review-now-" <> id(row)}
+                      phx-click="review-now"
+                      phx-value-repository={row.repository}
+                      class="text-sm text-muted-foreground hover:underline"
+                    >
+                      Review now
+                    </button>
                     <a
                       :if={row.url}
                       href={row.url}

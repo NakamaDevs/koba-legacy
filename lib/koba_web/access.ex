@@ -12,7 +12,10 @@ defmodule KobaWeb.Access do
   def init(options), do: options
 
   @doc "Development tools give access to the host. A proxy must never forward a request to them."
-  def dev_tools?(conn, :dev, true, false), do: local?(conn)
+  def dev_tools?(conn, :dev, true, false),
+    # A proxy that follows the standard adds `Via`, also when it adds no other header (#138).
+    do: local?(conn) and get_req_header(conn, "via") == []
+
   def dev_tools?(_conn, _build, _enabled, _server), do: false
 
   def call(conn, _options) do

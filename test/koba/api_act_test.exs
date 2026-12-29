@@ -16,7 +16,7 @@ defmodule Koba.ApiActTest do
     # A program of a step does not end, so nothing changes during the test.
     File.write!(Path.join(root, "hold"), "")
     tracker!([issue(1)])
-    start_supervised!(Koba.Observer.Once)
+    start_supervised!(Koba.Observer.One)
     observe!([issue(1), issue(2)])
 
     # At the end, no program may use the connection of the test.
@@ -109,8 +109,8 @@ defmodule Koba.ApiActTest do
     assert {:error, "not_found", _} = Act.start("example/repo", "99", %{})
     assert_received {:tracker, "example/repo"}
 
-    # Directly after a read, Koba reads nothing, and says when it can.
-    assert {:error, "too_early", text} = Act.start("example/repo", "98", %{})
+    # Directly after a read of this ticket, Koba reads nothing, and says when it can.
+    assert {:error, "too_early", text} = Act.start("example/repo", "99", %{})
     assert text =~ ~r/in \d+ seconds/
 
     assert {:error, "not_found", _} = Act.start("example/none", "1", %{})
@@ -277,12 +277,12 @@ defmodule Koba.ApiActTest do
     end
   end
 
-  test "K31-AC3 the regular list has the ticket after the start", %{root: root} do
+  test "K31-AC3 the list has the ticket after the start, and the others stay", %{root: root} do
     quiet!(root)
     tracker!([issue(1), issue(5)])
     assert {:ok, %{started: true, run: %{id: id}}} = Act.start("Example/repo", "5", %{})
     assert Work.get(id).repository == "example/repo"
-    assert Enum.map(Observer.report("example/repo").tickets, & &1.number) == [1, 5]
+    assert Enum.map(Observer.report("example/repo").tickets, & &1.number) == [1, 2, 5]
     settled(id)
   end
 end

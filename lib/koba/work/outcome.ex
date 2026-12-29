@@ -4,7 +4,7 @@ defmodule Koba.Work.Outcome do
   `docs/specs/k23-steps-to-the-end.md`.
   """
 
-  alias Koba.Work.{Events, Handoff}
+  alias Koba.Work.{Acceptance, Events, Handoff}
 
   # Claude Code ends a turn with these errors, and another try of the step does not help.
   @account ~w(authentication_failed oauth_org_not_allowed account_on_hold billing_error
@@ -129,7 +129,10 @@ defmodule Koba.Work.Outcome do
         # The word of the reviewer does not close an open finding.
         open? = step == 10 and Enum.any?(handoff["findings"], & &1["open"])
         state = if open?, do: "changes_needed", else: handoff["result"]
-        done(%{state: state, message: handoff["summary"], handoff: handoff})
+        changes = %{state: state, message: handoff["summary"], handoff: handoff}
+        # A criterion that the acceptance saw fail goes back to the corrections.
+        failed = if step == 15 and state == "done", do: Acceptance.returned(handoff)
+        done(Map.merge(changes, failed || %{}))
 
       {:error, [error | _]} ->
         failed("The handoff is wrong: #{error}")

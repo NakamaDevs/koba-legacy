@@ -108,11 +108,46 @@ defmodule KobaWeb.CycleComponents do
           <ul>
             <li :for={failure <- @failures} class="break-words">
               {failure.repository}: {read_time(failure.failed_at)}
+              <span :if={failure.reason} class="block text-muted-foreground">{failure.reason}</span>
             </li>
           </ul>
         </details>
       </.alert_description>
     </.alert>
+    """
+  end
+
+  attr :organizations, :list, required: true, doc: "from `Koba.Trusted.without_list/2`"
+
+  @doc "Says which GitHub organizations have no list of trusted accounts, so agents read each comment."
+  def no_trusted_list(assigns) do
+    ~H"""
+    <.alert :if={@organizations != []} id="no-trusted-list" role="status">
+      <.lucide
+        name="lucide-triangle-exclamation-point"
+        class="text-amber-700 dark:text-amber-400"
+      />
+      <.alert_title>Some organizations have no list of trusted accounts</.alert_title>
+      <.alert_description>
+        <p>
+          Koba gives the comments of each account to an agent for {Enum.join(@organizations, ", ")}.
+          Add <code>trusted</code> to <code>koba.json</code>, with the accounts of each organization.
+        </p>
+      </.alert_description>
+    </.alert>
+    """
+  end
+
+  attr :omitted, :map, default: nil, doc: "the field `omitted` of a ticket"
+
+  @doc "The number and the accounts of the comments that Koba left out of a ticket. Never their text."
+  def omitted_comments(assigns) do
+    assigns = assign(assigns, text: Koba.Trusted.omitted_text(assigns.omitted))
+
+    ~H"""
+    <p :if={@text} id="omitted-comments" class="text-sm text-muted-foreground">
+      {@text} An agent does not get their text.
+    </p>
     """
   end
 

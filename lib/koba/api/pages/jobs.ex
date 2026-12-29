@@ -1,15 +1,18 @@
 defmodule Koba.Api.Pages.Jobs do
-  @moduledoc "Tasks, their runs, their logs, and their errors for `Koba.Api.Pages`."
+  @moduledoc "Tasks, their runs, their logs, their errors, and the boards for `Koba.Api.Pages`."
 
   alias Koba.Api.Size
-  alias Koba.{Repo, Tasks, Workspace}
+  alias Koba.{Repo, Tasks, Upkeep, Workspace}
   alias Koba.Tasks.{Checks, Findings, Item, Lanes, Run, Span, Trace, Watch}
+  alias Koba.Upkeep.{Proposal, Rules}
 
   # A longer line of a log is more than one item.
   @line 1_000
 
   def tasks(_fields) do
-    {reads, reviews} = Enum.split_with(Tasks.overview(), &Tasks.read?(&1.task))
+    {reads, others} = Enum.split_with(Tasks.overview(), &Tasks.read?(&1.task))
+    {boards, others} = Enum.split_with(others, &Tasks.board?(&1.task))
+    {programs, reviews} = Enum.split_with(others, &Tasks.program?(&1.task))
     alerts = Watch.open_alerts()
 
     summary =
@@ -25,12 +28,16 @@ defmodule Koba.Api.Pages.Jobs do
        {"queue", Size.part(Tasks.queue(), &job/1)},
        {"lanes", Size.part(lanes())},
        {"reviews", Size.part(reviews, &row/1)},
+       {"programs", Size.part(programs, &row/1)},
+       {"boards", Size.part(boards, &row/1)},
        {"reads", Size.part(reads, &row/1)}
      ]}
   end
 
   def task(%{"id" => id} = fields) do
+    # A board has its own page, and its steps have no code.
     with %{} = task <- Tasks.find(id),
+         false <- Tasks.board?(task),
          {last, count} = Tasks.history(id, Tasks.charted()),
          {:ok, run} <- run(id, fields["run"], last) do
       {:ok, about(task, run, last), parts(task, run, count, fields)}
@@ -57,6 +64,8 @@ defmodule Koba.Api.Pages.Jobs do
       paused: paused?,
       next: Tasks.next(task, List.first(last), paused?),
       run: run && short(run),
+      choice: if(Tasks.review?(task), do: Tasks.choice_text(Tasks.choice(task["id"]), task)),
+      result: run && result(task, run),
       steps: Enum.map(Tasks.progress(task, run), &step/1),
       numbers: run && Tasks.numbers(run, Trace.tree(run.id)),
       longest_seconds: if(durations.bars != [], do: durations.longest),
@@ -64,6 +73,18 @@ defmodule Koba.Api.Pages.Jobs do
       server: Koba.ServerMode.on?()
     }
   end
+
+  # What a task without projects kept. The output of a task of the owner is only for a program when its entry
+  # in koba.json permits it.
+  defp result(%{"kind" => "owner", "agents_read" => false}, %{result: %{}}),
+    do: %{
+      note: "The entry of this task in koba.json does not permit a program to read its output."
+    }
+
+  defp result(%{"kind" => "owner"}, %{result: %{} = result}),
+    do: Map.take(result, ~w(output summary format status commit seconds variables missing))
+
+  defp result(_task, run), do: run.result
 
   defp parts(task, run, count, fields) do
     id = task["id"]
@@ -100,6 +121,90 @@ defmodule Koba.Api.Pages.Jobs do
   defp same?(nil, _repository), do: true
   defp same?(_name, nil), do: false
   defp same?(name, repository), do: String.downcase(name) == String.downcase(repository)
+
+  @doc "The board of a repository with its newest preview, or with an earlier run. It only reads."
+  def board(%{"repository" => repository} = fields) do
+    with %{} = task <- Upkeep.task(repository),
+         current = Upkeep.current(repository),
+         runs = Upkeep.runs(repository),
+         {:ok, preview} <- preview(fields["run"], current, runs) do
+      id = task["id"]
+      job = Upkeep.job(repository)
+      paused? = Tasks.paused?(id)
+      own = Upkeep.own_rules(repository)
+      own = if own && not own.file_found, do: own
+      rows = if preview, do: preview.rows, else: []
+
+      summary = %{
+        repository: task["repository"],
+        about: Tasks.about(task),
+        schedule: Tasks.schedule_text(task),
+        paused: paused?,
+        next: Tasks.next(task, job, paused?),
+        last_work: job && job |> short() |> Map.put(:steps, board_steps(job, task)),
+        preview: preview && preview(preview),
+        own_rules: own && Map.take(own, [:accepted_at, :accepted_from])
+      }
+
+      {:ok, summary,
+       [
+         {"changes", Size.part(rows, &change/1)},
+         {"counts", Size.part(counts(preview))},
+         {"missing", Size.part(if(preview, do: preview.missing, else: []))},
+         {"rules", Size.part(lines(preview && Rules.encode(preview.rules)))},
+         {"own_rules", Size.part(lines(own && own.draft))},
+         {"runs", Size.part(Enum.reject(runs, &(preview && &1.id == preview.id)), &preview/1)},
+         {"left_out", Size.part(Upkeep.left_out(repository), &left_out/1)},
+         {"warnings", Size.part(Enum.filter(Watch.open_alerts(), &(&1.task_id == id)), &alert/1)}
+       ]}
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  defp preview(nil, current, _runs), do: {:ok, current}
+
+  defp preview(id, current, runs) do
+    if found = Enum.find([current | runs], &(&1 && &1.id == id)), do: {:ok, found}, else: :error
+  end
+
+  defp preview(preview) do
+    preview
+    |> Map.take([:id, :state, :back, :error, :created_at, :off_board, :clicks])
+    |> Map.merge(%{
+      changes: length(preview.rows),
+      results:
+        Enum.frequencies_by(preview.rows, &if(&1.back == "back", do: "back", else: &1.state))
+    })
+  end
+
+  defp board_steps(job, task) do
+    for {key, name} <- Tasks.steps(task) ++ [{"back", Tasks.step_name("back")}],
+        step = job.steps[key],
+        do: %{key: key, name: name, state: step["state"], text: step["text"]}
+  end
+
+  defp change(row) do
+    row
+    |> Map.take(
+      ~w(id field before after chosen sure possible mark needs reason rule state note back back_note)a
+    )
+    |> Map.merge(Map.new(~w(number title url kind)a, &{&1, row.item[to_string(&1)]}))
+  end
+
+  # As the page shows them at first, with the changes that it selects.
+  defp counts(%{state: "open"} = preview) do
+    rows = Enum.filter(preview.rows, &Proposal.selected?/1)
+
+    for field <- ~w(milestone status),
+        preview.counts[field],
+        {name, now, new} <- Proposal.counts(preview.counts, rows, field),
+        do: %{field: field, value: name, now: now, after: new}
+  end
+
+  defp counts(_preview), do: []
+
+  defp left_out(row), do: Map.take(row, ~w(number title url field value after)a)
 
   def log(%{"item" => id}) do
     with %Span{} = span <- Repo.get(Span, id), %Run{} = run <- Repo.get(Run, span.run_id) do
@@ -144,7 +249,10 @@ defmodule Koba.Api.Pages.Jobs do
     runs = if fields["repository"] || fields["check"], do: [], else: Findings.runs()
 
     {:ok, %{state: state, open: open, closed: length(found) - open, runs: length(runs)},
-     [{"findings", Size.part(shown, &Findings.with_log/1)}, {"runs", Size.part(runs)}]}
+     [
+       {"findings", Size.part(Findings.with_tickets(shown), &Findings.with_log/1)},
+       {"runs", Size.part(runs)}
+     ]}
   end
 
   defp row(%{task: task, run: run} = row) do
@@ -229,7 +337,7 @@ defmodule Koba.Api.Pages.Jobs do
 
   defp code({key, name}, task) do
     code = Tasks.code(task, key)
-    %{step: name, source: Tasks.source(key), code: code && Checks.clean(code)}
+    %{step: name, source: Tasks.source(task, key), code: code && Checks.clean(code)}
   end
 
   defp alert(alert),

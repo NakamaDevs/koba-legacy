@@ -14,7 +14,8 @@ defmodule Koba.Work.Steps do
   @skip "Skip this step."
 
   @defaults %{
-    1 => "Read the ticket and its comments. Look for a ticket that already covers it.",
+    1 =>
+      "Read the ticket and its comments in the file that Koba gives you. Look for a ticket that already covers it.",
     2 =>
       "Say what kind of work it is, which parts of the code it touches, and how large it is. Reproduce a defect first.",
     3 =>
@@ -37,7 +38,7 @@ defmodule Koba.Work.Steps do
     14 =>
       "Look at the automated tests on the main branch. Correct a failure that this change made.",
     15 =>
-      "Write for the owner how to test the change by hand, in a few short steps, and stop. Wait for the result.",
+      "Use the real product as a person does, and say for each criterion if it passed, failed, or is not proven, with what you saw. Do not correct a fault.",
     16 =>
       "Prepare the changelog, the version, and the notes. The release commit names only its own ticket, also when the changelog has lines of other tickets. Ask the owner before you release.",
     17 => "Say how this repository deploys. Ask the owner before you deploy.",
@@ -50,7 +51,8 @@ defmodule Koba.Work.Steps do
   # Who does a step when the repository names no program. See K23.
   @program [6, 9, 12, 13, 14, 17]
   @program_first [1, 8, 16, 19, 20]
-  @owner [4, 15, 18]
+  # A session accepts the work in step 15, and the owner tests only what it cannot prove.
+  @owner [4, 18]
 
   def default(number), do: Map.fetch!(@defaults, number)
 

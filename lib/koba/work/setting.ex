@@ -19,5 +19,16 @@ defmodule Koba.Work.Setting do
     field :queue, :string, default: "off"
     field :queue_since, :utc_datetime_usec
     field :day_cost, :float
+
+    # If a step can use a paid API key of the shell, and if a paid profile can take the place of one with a
+    # limit. Only the owner turns these on. See `Koba.Work.Subscriptions`.
+    field :paid_keys, :boolean, default: false
+    field :paid_fallback, :boolean, default: false
+
+    # For each kind of step ("claude", "fix", "review"): `%{"first" => id, "second" => id or "wait"}`.
+    field :choices, :map, default: %{}
+
+    # The state of the queue before "Pause all", so that "Continue all" starts it only when it was on.
+    field :queue_before, :string
   end
 end

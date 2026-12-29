@@ -12,7 +12,7 @@ comes to the Discord thread of its project.
 1. **A table keeps them.** Each one has its source, a short text, one address in Koba, its time, a count, and a
    state: new, seen, or done.
 2. **Sources:** a run with steps that needs an answer, failed, waits for another person, or is done; the end of a
-   review; a warning of a task (K14); and a computer that disconnected.
+   review; a warning of a task (K14); and a computer that disconnected. A board (K44) gives only its warnings.
 3. **The same event is one notification.** A repeated one gets a count and the newest time, and is new again. After
    it is done, the next event makes a new one.
 4. **Koba compares the notifications with the runs.** It marks a question as done when no question of the run is

@@ -20,9 +20,32 @@ defmodule Koba.Api.Actions.Tickets do
   # The process that sends it checks the questions of the run.
   defp send_words(fields) do
     with {:ok, run} <- newest(fields),
-         :ok <- Server.say_from_api(run.id, fields["step"], fields["message"]),
+         :ok <- send_to(run, fields),
          do: {:ok, about(run)}
   end
+
+  # An agent that works gets a message without a step in its session. The message is saved first, and the
+  # run says later if the agent has it. See `docs/specs/k85-write-to-a-working-agent.md`.
+  defp send_to(run, %{"message" => "" <> message} = fields) when not is_map_key(fields, "step") do
+    if Work.live?(run) or run.pause != nil do
+      options = [author: "program", interrupt: fields["interrupt"] == true]
+
+      case Work.say(run, nil, "From the API: " <> String.trim(message), options) do
+        :ok -> :ok
+        {:error, text} -> {:error, "not_done", Answer.clean(text)}
+      end
+    else
+      Server.say_from_api(run.id, nil, message)
+    end
+  end
+
+  # `say` does not wake a paused run. `continue` takes the message.
+  defp send_to(%{pause: "" <> _, finished_at: nil} = run, fields) do
+    with {:error, text} <- Work.say(run, fields["step"], fields["message"], author: "program"),
+         do: {:error, "not_done", Answer.clean(text)}
+  end
+
+  defp send_to(run, fields), do: Server.say_from_api(run.id, fields["step"], fields["message"])
 
   def show_in_rex(fields) do
     with {:ok, run} <- newest(fields),

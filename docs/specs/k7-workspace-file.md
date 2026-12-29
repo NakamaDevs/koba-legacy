@@ -32,6 +32,10 @@ versioned file in the root repository of the workspace holds this.
       "linear_projects": [{"id": "the UUID of the project", "name": "App"}],
       "submodules": ["example/library"],
       "related": [{"repository": "example/server", "why": "The app calls its API"}]
+    },
+    {
+      "repository": "example/server",
+      "board": {"schedule": {"every": "day", "at": "08:30"}}
     }
   ]
 }
@@ -70,6 +74,8 @@ versioned file in the root repository of the workspace holds this.
     from the file, or a shared Linear project.
 15. **A repository can have its own default branch, branch names, worktree folder, and statuses,**
     and a command shows and corrects them (K22).
+15. **`board` turns on the task that keeps the board of a repository current** (K44). It can have a `schedule`, as a
+    review has, and a `model`. The rules are not here, but in `.koba/board.json` of the repository.
 
 `since` for a Linear issue is the date when its work started, or its creation
 date. Linear does not give the date of the last status change in the same read.

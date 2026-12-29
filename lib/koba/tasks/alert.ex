@@ -10,5 +10,7 @@ defmodule Koba.Tasks.Alert do
     field :text, :string
     field :created_at, :utc_datetime
     field :resolved_at, :utc_datetime
+    # The owner closed it, and not Koba.
+    field :dismissed, :boolean, default: false
   end
 end

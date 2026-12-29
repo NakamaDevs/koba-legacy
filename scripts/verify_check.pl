@@ -2,7 +2,7 @@
 use strict;
 use warnings;
 use JSON::PP;
-use Fcntl qw(O_WRONLY O_CREAT O_EXCL);
+use Fcntl qw(O_WRONLY O_CREAT O_EXCL LOCK_EX LOCK_NB);
 
 my %commands = (
     'check:stories'    => [[qw(elixir scripts/stories.exs format --check)]],
@@ -13,6 +13,31 @@ my %commands = (
 );
 my $name = shift // '';
 die "Unknown check.\n" unless exists $commands{$name} && !@ARGV;
+
+# Only one complete run of the tests works at a time on one computer, also when a person or an agent starts
+# it outside Koba. The others wait here in a line. The lock ends with this process. See #152.
+my $lock;
+if ($name eq 'verify:test' && !$ENV{KOBA_VERIFY_NO_LOCK}) {
+    require Cwd;
+    require File::Path;
+    my $cache = $ENV{XDG_CACHE_HOME} // ($^O eq 'darwin' ? "$ENV{HOME}/Library/Caches" : "$ENV{HOME}/.cache");
+    File::Path::make_path("$cache/koba");
+    if (open($lock, '+>>', "$cache/koba/verify.lock")) {
+        unless (flock($lock, LOCK_EX | LOCK_NB)) {
+            seek($lock, 0, 0);
+            my $owner = <$lock> // 'another process';
+            chomp $owner;
+            print "Another complete check works on this computer: $owner. This one waits in the line.\n";
+            my $since = time;
+            flock($lock, LOCK_EX) or die "Cannot wait for the other check.\n";
+            print 'The other check ended after ' . (time - $since) . " seconds. This one starts now.\n";
+        }
+        truncate($lock, 0);
+        seek($lock, 0, 0);
+        my $old = select($lock); $| = 1; select($old);
+        print {$lock} "process $$ in " . Cwd::getcwd() . "\n";
+    }
+}
 
 my $folder = $ENV{KOBA_VERIFY_RESULTS};
 my $revision = $folder ? clean_revision() : '';

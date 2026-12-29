@@ -1,0 +1,144 @@
+#!/usr/bin/perl
+# The simulated `gh` of a local pilot of Koba. It asks only the simulator of this Koba, never GitHub. The
+# repository is the one of the folder: the last two parts of the address of `origin`. See docs/local.md.
+#
+#   gh auth token | auth status
+#   gh api [--paginate] [-X METHOD] [-f name=value] PATH [--jq EXPRESSION]
+#   gh release view TAG | release create TAG [--title T] [--notes-file F | --notes TEXT] | release list
+#   gh repo view [--json FIELDS] [--jq EXPRESSION]
+#
+# Each other command ends with an error, and the page Simulator lists it as a gap.
+use strict;
+use warnings;
+use JSON::PP;
+
+my $json = JSON::PP->new->utf8->canonical;
+my $base = $ENV{KOBA_SIMULATOR} // read_file(($ENV{HOME} // '') . '/.koba/simulator-url') // '';
+$base =~ s/\s+//g;
+my @words = @ARGV;
+my $command = join ' ', grep { defined } @words[0, 1];
+
+if ($command eq 'auth token')  { print "simulated\n"; exit 0 }
+if ($command eq 'auth status') { print "The simulator of the pilot, account pilot-owner\n"; exit 0 }
+if (($words[0] // '') eq '--version' || ($words[0] // '') eq 'version') { print "gh version 0.0.0 (simulated)\n"; exit 0 }
+die "The simulated gh does not know the address of the simulator\n" unless $base;
+
+# The options of all commands, and the other words.
+my (%option, @fields, @rest);
+# `gh api PATH` has one word for its command.
+my @left = @words[(($words[0] // '') eq 'api' ? 1 : 2) .. $#words];
+while (@left) {
+    my $word = shift @left;
+    if ($word =~ /\A(--jq|-q|--json|--title|-t|--notes-file|-F|--notes|-n|--method|-X|--repo|-R|--template|--limit|-L|--target)\z/) {
+        $option{$1} = shift @left;
+    }
+    elsif ($word =~ /\A(-f|--field|--raw-field)\z/) { push @fields, shift @left }
+    elsif ($word =~ /\A-/) { $option{$word} = 1 }
+    else { push @rest, $word }
+}
+my $jq = $option{'--jq'} // $option{'-q'};
+my $repository = $option{'--repo'} // $option{'-R'} // repository();
+
+if ($words[0] eq 'api') {
+    my $path = $rest[0] // die "gh api needs a path\n";
+    $path =~ s/\{owner\}\/\{repo\}/$repository/;
+    $path =~ s{\A/}{};
+    my $method = $option{'--method'} // $option{'-X'} // (@fields ? 'POST' : 'GET');
+    # Koba asks for the tests of a commit as lines with tabs.
+    if ($path =~ m{\Arepos/([^/]+/[^/]+)/commits/([0-9a-f]+)/check-runs} && $jq) {
+        print get("pilot/checks/$1/$2");
+        exit 0;
+    }
+    if ($path =~ m{/commits/[0-9a-f]+/status} && $jq) { exit 0 }
+    my $body = @fields ? $json->encode({ map { split /=/, $_, 2 } @fields }) : undef;
+    give(request($method, "github/$path", $body), $jq);
+}
+elsif ($command eq 'release view') {
+    my ($status, $text) = request('GET', "github/repos/$repository/releases/tags/$rest[0]");
+    exit 1 if $status != 200;
+    give([$status, $text], $jq);
+}
+elsif ($command eq 'release create') {
+    my $notes = $option{'--notes'} // $option{'-n'} // '';
+    my $file = $option{'--notes-file'} // $option{'-F'};
+    $notes = read_file($file) // '' if defined $file;
+    utf8::decode($notes);
+    my $body = $json->encode({ tag_name => $rest[0], name => $option{'--title'} // $option{'-t'} // $rest[0],
+        body => $notes });
+    my ($status, $text) = request('POST', "github/repos/$repository/releases", $body);
+    if ($status == 201) { print "https://github.com/$repository/releases/tag/$rest[0]\n"; exit 0 }
+    print STDERR "The simulator did not make the release: $text\n";
+    exit 1;
+}
+elsif ($command eq 'release list') {
+    my ($status, $text) = request('GET', "github/repos/$repository/releases");
+    exit 1 if $status != 200;
+    if ($option{'--json'}) { give([$status, $text], $jq) }
+    print "$_->{name}\t\t$_->{tag_name}\t$_->{published_at}\n" for @{ $json->decode($text) };
+    exit 0;
+}
+elsif ($command eq 'repo view') {
+    my ($status, $text) = request('GET', "github/repos/$repository");
+    exit 1 if $status != 200;
+    my $data = $json->decode($text);
+    my %view = (nameWithOwner => $data->{full_name}, name => (split m{/}, $data->{full_name})[1],
+        mergeCommitAllowed => JSON::PP::true, squashMergeAllowed => JSON::PP::true,
+        defaultBranchRef => { name => $data->{default_branch} },
+        isPrivate => $data->{private} ? JSON::PP::true : JSON::PP::false);
+    give([200, $json->encode(\%view)], $jq);
+}
+
+# A gap: the page Simulator shows it.
+request('POST', 'pilot/unknown', $json->encode({ text => "gh @words" }));
+print STDERR "The simulated gh of the pilot does not know: gh @words\n";
+exit 1;
+
+sub repository {
+    chomp(my $origin = `git remote get-url origin 2> /dev/null` // '');
+    return $origin =~ m{([^/]+/[^/]+?)(?:\.git)?/?\z} ? $1 : '';
+}
+
+sub get { my ($status, $text) = request('GET', $_[0]); return $status == 200 ? $text : '' }
+
+# Gives the status and the body.
+sub request {
+    my ($method, $path, $body) = @_;
+    my @command = ('curl', '-sS', '--max-time', '20', '-X', $method, '-w', '\n%{http_code}',
+        '-H', 'content-type: application/json', '-H', 'authorization: Bearer simulated');
+    my $file;
+    if (defined $body) {
+        $file = "/tmp/koba-pilot-gh-$$.json";
+        open(my $out, '>:raw', $file) or die "The simulated gh cannot write $file\n";
+        print $out $body;
+        close $out;
+        push @command, '--data-binary', "\@$file";
+    }
+    open(my $in, '-|', @command, "$base/$path") or die "The simulated gh cannot start curl\n";
+    my $text = do { local $/; <$in> } // '';
+    close $in;
+    unlink $file if $file;
+    my $status = $text =~ s/\n(\d{3})\z// ? $1 : 0;
+    return ($status, $text);
+}
+
+# Prints the answer, through jq when the command has an expression. Ends the program.
+sub give {
+    my ($answer, $jq) = @_;
+    my ($status, $text) = ref $answer eq 'ARRAY' ? @$answer : ($answer, $_[1]);
+    ($status, $text, $jq) = @_ if @_ == 3 && !ref $_[0];
+    if ($status < 200 || $status > 299) { print STDERR "gh: HTTP $status $text\n"; exit 1 }
+    if (defined $jq) {
+        open(my $out, '|-', 'jq', '-r', $jq) or die "The simulated gh needs jq for --jq\n";
+        print $out $text;
+        close $out;
+        exit($? >> 8);
+    }
+    print $text, "\n";
+    exit 0;
+}
+
+sub read_file {
+    open(my $in, '<:raw', $_[0] // '') or return undef;
+    local $/;
+    return scalar <$in>;
+}

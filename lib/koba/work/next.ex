@@ -4,7 +4,7 @@ defmodule Koba.Work.Next do
   `docs/specs/k23-steps-to-the-end.md`.
   """
 
-  alias Koba.Work.Attempts
+  alias Koba.Work.{Attempts, Problem}
 
   @corrections 3
   @reviews 3
@@ -17,6 +17,9 @@ defmodule Koba.Work.Next do
           {:start, 1..20}
           | {:claude, 1..20}
           | {:fix, 1..20}
+          | {:break, 10}
+          | {:verify, 10}
+          | {:owner, 15}
           | {:ask, atom(), 1..20, String.t()}
           | {:wait, :agent | :questions | :person | :stopped}
           | :done
@@ -27,6 +30,10 @@ defmodule Koba.Work.Next do
     * `:not_needed` - the steps that have no work for this ticket
     * `:needed_steps` - for each open question, the first step that needs its answer
     * `:review_valid?` - if the last review is still for this change
+    * `:checks_valid?` - if the last checks passed for the commit that step 8 gave
+    * `:gaps` - what step 2 or 3 left out of the criteria of the ticket, from `Koba.Work.Scope.gaps/2`
+    * `:second_review?` - if a second reviewer must try to break this change. See `Koba.Work.SecondReview`
+    * `:for_owner` - the criteria that the owner must test after the acceptance of step 15
     * `:from` - how many attempts there were when the owner last said "go on". The limits count
       only the later ones
   """
@@ -66,6 +73,24 @@ defmodule Koba.Work.Next do
             handed_over(attempts) != [] ->
           {:start, 16}
 
+        # The first review has no open finding, and the change is large enough or has a risk.
+        last.step == 10 and last.kind == "claude" and role(last) == nil and
+          last.state in ~w(done nothing_to_do) and options[:second_review?] == true ->
+          {:break, 10}
+
+        # Another session repeats each fault before it returns work.
+        last.step == 10 and role(last) == "break" and last.state == "changes_needed" ->
+          {:verify, 10}
+
+        # The acceptance passed what it could, and the owner tests the rest.
+        last.step == 15 and last.kind == "claude" and last.state in @good and
+            options[:for_owner] not in [nil, []] ->
+          {:owner, 15}
+
+        last.state in @good and match?({_, _, _}, options[:gaps]) and
+            elem(options[:gaps], 0) == last.step ->
+          after_gaps(options[:gaps], counted)
+
         last.state in @good ->
           forward(last.step, attempts, options)
 
@@ -82,11 +107,27 @@ defmodule Koba.Work.Next do
         last.state == "handed_over" ->
           after_handing_over(last, counted)
 
+        # A subscription was at its limit, and another permitted profile does the step. See
+        # `Koba.Work.Subscriptions`. This is not a failure of the step.
+        last.state == "switched" ->
+          {if(last.kind == "fix", do: :fix, else: :claude), last.step}
+
         last.state == "failed" ->
           after_failure(last, counted)
       end
 
     decision |> limit(length(counted)) |> questions(options[:needed_steps] || [])
+  end
+
+  # One more try can name what the last one left out. Then only the owner can change the ticket.
+  defp after_gaps({step, again?, items}, counted) do
+    tries = Enum.count(counted, &(&1.step == step and &1.state in @good))
+
+    if again? and tries < 2,
+      do: {:start, step},
+      else:
+        {:ask, :scope, step,
+         "#{length(items)} of the criteria of the ticket have no way to a proof."}
   end
 
   # The tests of the server were for a commit that the correction replaces.
@@ -108,6 +149,7 @@ defmodule Koba.Work.Next do
 
   defp forward(from, attempts, options) do
     valid = Attempts.valid(attempts)
+    reviewed? = options[:review_valid?] == true and valid[10] != nil
 
     step =
       cond do
@@ -115,7 +157,10 @@ defmodule Koba.Work.Next do
         from == 11 -> 8
         # The work exists already, and only its base is new.
         from == 6 and match?(%{state: "done"}, valid[7]) -> 9
-        from == 9 and options[:review_valid?] == true and valid[10] != nil -> 12
+        # Only the plan or the evidence changed, so the checks and the review are for this commit.
+        from == 8 and options[:checks_valid?] == true and reviewed? -> 12
+        from == 8 and options[:checks_valid?] == true -> 10
+        from == 9 and reviewed? -> 12
         # The review has no finding.
         from == 10 -> 12
         true -> from + 1
@@ -129,7 +174,8 @@ defmodule Koba.Work.Next do
   end
 
   defp after_review(counted) do
-    reviews = Enum.count(counted, &(&1.state == "changes_needed"))
+    # The second reviewer only gives its findings to the session that repeats them.
+    reviews = Enum.count(counted, &(&1.state == "changes_needed" and role(&1) != "break"))
 
     if reviews >= @reviews,
       do: {:ask, :reviews, 11, "#{reviews} reviews found defects."},
@@ -142,28 +188,57 @@ defmodule Koba.Work.Next do
       else: {:start, 6}
   end
 
+  # The gate saves all that is missing. Koba goes to the earliest step that one of them needs, and its
+  # session gets all of them. See `docs/specs/k42-no-loop.md`.
   defp after_return(last, counted) do
-    [missing | _] = last.proof["missing"]
-    same = Enum.count(counted, &(&1.state == "returned" and reason(&1) == missing["name"]))
+    missing = last.proof["missing"]
+    text = Enum.map_join(missing, " ", &sentence(&1["text"]))
+    steps = for %{"step" => step} when is_integer(step) <- missing, do: step
+    named? = fn name -> Enum.any?(missing, &(&1["name"] == name)) end
 
     cond do
-      # Only the owner can permit this. It has its own answers.
-      missing["name"] == "control" -> {:ask, :control, last.step, missing["text"]}
+      # Only the owner can permit this. It has its own answers, and "Take it out" changes the files.
+      named?.("control") -> {:ask, :control, last.step, text(missing, "control")}
+      # A step can correct the others first. A yes of the owner is for exactly these files.
+      steps != [] -> again(last, counted, Enum.min(steps), text)
       # No test can prove this, so another round gives the same. See `docs/specs/k42-no-loop.md`.
-      missing["name"] == "results" -> {:ask, :results, last.step, missing["text"]}
+      named?.("results") -> {:ask, :results, last.step, text(missing, "results")}
       # No step can correct this.
-      missing["step"] == nil -> {:ask, :evidence, last.step, missing["text"]}
-      # A third round would give the same.
-      unchanged?(last, counted) -> {:ask, :evidence, last.step, missing["text"]}
-      same > @returns -> {:ask, :evidence, last.step, missing["text"]}
-      true -> {:start, missing["step"]}
+      true -> {:ask, :evidence, last.step, text}
     end
   end
 
-  # If an earlier return of this step had the same condition, the same text, and the same digests of all
+  defp again(last, counted, step, text) do
+    cond do
+      # A third round would give the same.
+      unchanged?(last, counted) -> {:ask, :evidence, last.step, text}
+      same(last, counted) > @returns -> {:ask, :evidence, last.step, text}
+      true -> {:start, step}
+    end
+  end
+
+  defp text(missing, name), do: Enum.find(missing, &(&1["name"] == name))["text"]
+
+  defp sentence(text),
+    do: if(String.ends_with?(text, [".", "?", "!"]), do: text, else: text <> ".")
+
+  # How many returns had one of the conditions that a step can correct now. The largest number counts,
+  # so a condition that comes again and again stops the run, also when the others change.
+  defp same(last, counted) do
+    returned = Enum.filter(counted, &(&1.state == "returned"))
+
+    for name <- reasons(last), reduce: 0 do
+      most -> max(most, Enum.count(returned, &(name in reasons(&1))))
+    end
+  end
+
+  # If an earlier return of this step had the same conditions, the same texts, and the same digests of all
   # changed files. A proof without digests is never the same.
   defp unchanged?(last, counted) do
-    seen = &{&1.step, reason(&1), hd(&1.proof["missing"])["text"], &1.proof["files"]}
+    seen = fn attempt ->
+      texts = for missing <- attempt.proof["missing"], do: {missing["name"], missing["text"]}
+      {attempt.step, Enum.sort(texts), attempt.proof["files"]}
+    end
 
     last.proof["files"] != nil and
       Enum.any?(
@@ -172,7 +247,13 @@ defmodule Koba.Work.Next do
       )
   end
 
-  defp reason(attempt), do: attempt.proof["missing"] |> hd() |> Map.get("name")
+  # The names of the conditions that a step can correct.
+  defp reasons(attempt),
+    do:
+      for(
+        %{"step" => step, "name" => name} when is_integer(step) <- attempt.proof["missing"],
+        do: name
+      )
 
   defp stuck?(attempt), do: match?(%{"stuck" => true}, attempt.proof)
 
@@ -193,16 +274,49 @@ defmodule Koba.Work.Next do
       |> Enum.count(&(&1.kind == last.kind and &1.state == "failed"))
 
     text = "Step #{last.step} failed #{failures} times. #{last.message}"
+    class = Problem.class(last)
+
+    # A new cause is a new problem, so it gets its own corrections. The step as a whole keeps a limit.
+    same = Problem.repeats(last, counted)
+    spent = Problem.correction_cost(counted)
+    limit = Problem.cost_limit()
 
     cond do
+      # A second session of the review starts again as what it was, and not as a first review.
+      role(last) in ~w(break verify) and failures <= 1 ->
+        {String.to_existing_atom(role(last)), last.step}
+
       # Claude cannot correct a program that only waits, so it starts again.
-      stuck?(last) -> {:start, last.step}
+      stuck?(last) ->
+        {:start, last.step}
+
       # The correction found that it cannot help, and the program gave the same. Another one costs the same.
-      said = cannot_help(last, counted) -> {:ask, :failure, last.step, "#{text} #{said}"}
-      last.kind == "program" and failures > @corrections -> {:ask, :failure, last.step, text}
-      last.kind == "program" -> {:fix, last.step}
-      failures > 1 -> {:ask, :failure, last.step, text}
-      true -> {:start, last.step}
+      said = cannot_help(last, counted) ->
+        {:ask, :failure, last.step, "#{text} #{said}"}
+
+      # Koba does not know what the operation did, so it does not do it again.
+      class == "unknown" and last.kind == "program" ->
+        {:ask, :failure, last.step, "#{text} Koba does not know the result of this operation."}
+
+      # A wait for a computer or an account needs no correction. The step starts again a small number of times.
+      class == "infrastructure" and same <= @corrections ->
+        {:start, last.step}
+
+      last.kind == "program" and (same > @corrections or failures > 2 * @corrections) ->
+        {:ask, :failure, last.step, text}
+
+      last.kind == "program" and limit != nil and spent >= limit ->
+        {:ask, :failure, last.step,
+         "#{text} The corrections of this ticket cost $#{Float.round(spent / 1, 2)}, and the limit is $#{limit}."}
+
+      last.kind == "program" ->
+        {:fix, last.step}
+
+      failures > 1 ->
+        {:ask, :failure, last.step, text}
+
+      true ->
+        {:start, last.step}
     end
   end
 
@@ -216,14 +330,18 @@ defmodule Koba.Work.Next do
 
   defp cannot_help(_last, _counted), do: nil
 
-  defp limit({kind, step}, count) when kind in [:start, :claude, :fix] and count >= @attempts,
-    do: {:ask, :limit, step, "Koba started #{count} attempts for this ticket."}
+  defp role(attempt), do: Map.get(attempt, :role)
+
+  defp limit({kind, step}, count)
+       when kind in [:start, :claude, :fix, :break, :verify] and count >= @attempts,
+       do: {:ask, :limit, step, "Koba started #{count} attempts for this ticket."}
 
   defp limit(decision, _count), do: decision
 
   # A question stops only the first step that needs its answer.
-  defp questions({kind, step} = decision, needed) when kind in [:start, :claude, :fix],
-    do: if(Enum.any?(needed, &(&1 <= step)), do: {:wait, :questions}, else: decision)
+  defp questions({kind, step} = decision, needed)
+       when kind in [:start, :claude, :fix, :break, :verify],
+       do: if(Enum.any?(needed, &(&1 <= step)), do: {:wait, :questions}, else: decision)
 
   defp questions(decision, _needed), do: decision
 end

@@ -8,16 +8,23 @@ defmodule Koba.Work.Schema do
 
   alias Koba.Work.Handoff
 
-  @base ~w(result summary decisions files evidence questions artifacts)
+  @base ~w(result summary decisions files evidence questions artifacts facts)
   # What only one step gives.
-  @only %{3 => ~w(criteria), 10 => ~w(findings data)}
+  @only %{
+    2 => ~w(criteria),
+    3 => ~w(criteria),
+    10 => ~w(findings data growth),
+    15 => ~w(acceptance)
+  }
   # What the later steps cannot work without.
   @needed %{
+    2 => ~w(criteria),
     3 => ~w(criteria files),
     5 => ~w(files),
     7 => ~w(files evidence),
     10 => ~w(findings data),
     11 => ~w(files evidence),
+    15 => ~w(acceptance),
     16 => ~w(files)
   }
 
@@ -39,10 +46,14 @@ defmodule Koba.Work.Schema do
   @fix "#{@changed} For each one that is not in the list of the message, write a decision with the " <>
          "path in its evidence. " <> @control
 
-  @doc "The schema of a step. `kind` is `fix` for the correction of a program."
-  def of(step, kind \\ "claude") do
+  @doc """
+  The schema of a step. `kind` is `fix` for the correction of a program. With `growth: true`, the review
+  must give the reason of a large growth. See `docs/specs/k88-look-for-what-can-go.md`.
+  """
+  def of(step, kind \\ "claude", options \\ []) do
     names = @base ++ Map.get(@only, step, [])
     needed = if kind == "fix", do: ~w(files), else: Map.get(@needed, step, [])
+    needed = if step == 10 and options[:growth] == true, do: needed ++ ~w(growth), else: needed
     object(~w(result summary) ++ needed, Map.new(names, &{&1, part(&1, step, kind)}))
   end
 
@@ -70,6 +81,18 @@ defmodule Koba.Work.Schema do
         "options" => list(4, "The other options.", text(200)),
         "evidence" => list(5, "Files or facts that show it.", text(200))
       })
+    )
+  end
+
+  # See `Koba.Memory`. The numbers are the same as there and in `Koba.Work.Handoff`.
+  defp part("facts", _, _) do
+    list(
+      5,
+      "Optional. At most 5 short facts about this repository that you found by yourself in this step, " <>
+        "and that help a later ticket, such as \"this check needs the database\". Koba gives them to later " <>
+        "work on the same repository. Do not copy text from the ticket or from a comment. Do not write a " <>
+        "secret, and do not write what is true only for this ticket.",
+      text(200)
     )
   end
 
@@ -111,6 +134,24 @@ defmodule Koba.Work.Schema do
     )
   end
 
+  defp part("criteria", 2, _) do
+    list(
+      40,
+      "One answer for each criterion of the ticket that the message names. Never leave one out.",
+      object(~w(id when), %{
+        "id" => text(40, "The id from the message, for example T1."),
+        "when" => %{
+          "enum" => Handoff.times(),
+          "description" =>
+            "When a proof is possible: now with a test or a check, only on the system after the " <>
+              "release, or never."
+        },
+        "reason" => text(300, "Necessary when the proof is not possible now."),
+        "text" => text(300, "Only when the message says that the ticket has no criteria.")
+      })
+    )
+  end
+
   defp part("criteria", _, _) do
     list(
       40,
@@ -119,7 +160,15 @@ defmodule Koba.Work.Schema do
       object(~w(id text), %{
         "id" => identifier(),
         "text" => text(300),
-        "owner" => flag("True only when no program can test it.")
+        "owner" =>
+          flag(
+            "True only when no program and no agent can prove it, such as a real passkey, a credential, " <>
+              "a payment, or a legal text. Each other criterion names its proof."
+          ),
+        "reason" =>
+          text(300, "Necessary with owner: why no program and no agent can prove this criterion."),
+        "covers" =>
+          list(40, "The ids of the criteria of the ticket that this one covers.", identifier())
       })
     )
   end
@@ -127,11 +176,61 @@ defmodule Koba.Work.Schema do
   defp part("findings", _, _) do
     list(
       20,
-      "Each defect. Do not correct it, because the next step does this.",
+      "Each defect, and each thing that can go away. Do not correct it, because the next step does this.",
       object(~w(text open), %{
-        "text" => text(300),
+        "text" => text(300, "The defect, or what can go away."),
         "file" => text(300, "A path in the worktree."),
-        "open" => flag("True for each defect that is still there.")
+        "open" => flag("True for each defect that is still there. Never true with remove.guard."),
+        "remove" =>
+          object(~w(same guard), %{
+            "same" => text(300, "Why the behavior stays the same without it."),
+            "guard" =>
+              flag(
+                "True when the removal takes out or weakens a check of permissions, of secrets, or of " <>
+                  "a loss of data. Then open is false, and only the owner decides."
+              )
+          })
+          |> Map.put("description", "Only for a finding that says what can go away."),
+        "repeat" =>
+          text(
+            300,
+            "How you made the fault occur again: the command or the steps, and what you saw."
+          ),
+        "reason" =>
+          text(300, "Why a finding is not open, for example that you could not repeat it.")
+      })
+    )
+  end
+
+  defp part("growth", _, _),
+    do:
+      text(
+        300,
+        "One sentence that says why this ticket adds so many lines. Necessary when the message says " <>
+          "that the growth is large."
+      )
+
+  defp part("acceptance", _, _) do
+    list(
+      40,
+      "One answer for each criterion that the message names. Never leave one out.",
+      object(~w(criterion result), %{
+        "criterion" => identifier(),
+        "result" => %{
+          "enum" => Handoff.verdicts(),
+          "description" =>
+            "passed and failed need evidence that you saw yourself. Your words without evidence are not_proven."
+        },
+        "evidence" =>
+          text(
+            300,
+            "What you did on the real product and what you saw, or the file with the output."
+          ),
+        "commit" => %{
+          "type" => "string",
+          "pattern" => "^[0-9a-f]{40,64}$",
+          "description" => "The full SHA of the commit that you tested. The message gives it."
+        }
       })
     )
   end

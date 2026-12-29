@@ -1,0 +1,58 @@
+#!/bin/sh
+# The simulated Rex of a local pilot of Koba. It opens no terminal and it asks no Rex server. A "tab" is a
+# program in the background, and its output goes to a file in $HOME/.koba/pilot-rex. The pilot works headless
+# by default. This script is only a simple stand-in for the place "rex". See docs/local.md.
+state="$HOME/.koba/pilot-rex"
+mkdir -p "$state"
+printf '%s\n' "$*" >> "$state/rex.log"
+[ "$1" = -S ] && shift 2
+[ "$1" = -C ] && shift 2
+
+# Starts the words after "--" in the background, with its own group, and writes its number to FILE.
+start() {
+  file=$1; shift
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+  [ $# -gt 0 ] && shift
+  rm -f "$file.pid"
+  perl -MPOSIX=setsid -e 'setsid; open F, ">", shift; print F $$; close F; exec @ARGV' "$file.pid" "$@" \
+    > "$file.out" 2>&1 < /dev/null &
+  tries=0
+  while [ ! -s "$file.pid" ] && [ $tries -lt 200 ]; do sleep 0.01; tries=$((tries + 1)); done
+}
+
+count() { echo x >> "$state/$1"; wc -l < "$state/$1" | tr -d ' '; }
+alive() { [ -s "$1.pid" ] && kill -0 "$(cat "$1.pid")" 2> /dev/null; }
+
+case "$1 $2" in
+  "server status") echo "  https: https://pilot.example.test" ;;
+  "hosts check") echo '{"hosts":[]}' ;;
+  "client ls") echo '{"clients":[]}' ;;
+  "new "*)
+    n=$(count sessions)
+    start "$state/block-s$n" "$@"
+    echo "{\"session_id\":\"session:$n\",\"initial_windows\":[{\"window_id\":\"w$n\",\"block_ids\":[\"block:s$n\"]}]}" ;;
+  "window new")
+    n=$(count tabs)
+    start "$state/block-t$n" "$@"
+    echo "{\"window_id\":\"wt$n\",\"block_ids\":[\"block:t$n\"]}" ;;
+  "window ls") echo '{"windows":[]}' ;;
+  "block ls") echo '{"blocks":[]}' ;;
+  "block call")
+    name=$(printf '%s\n' "$@" | sed -n 's/^block:\([a-z0-9]*\)$/\1/p' | head -1)
+    if [ -z "$name" ] || [ ! -e "$state/block-$name.pid" ]; then
+      echo "Error: block target \"block:$name\" not found"; exit 1
+    fi
+    if alive "$state/block-$name"; then echo '{"last_exit":null}'; else echo '{"last_exit":{"exit_code":0}}'; fi ;;
+  "block close")
+    name=$(printf '%s\n' "$@" | sed -n 's/^block:\([a-z0-9]*\)$/\1/p' | head -1)
+    [ -n "$name" ] && alive "$state/block-$name" && kill -HUP "-$(cat "$state/block-$name.pid")" 2> /dev/null
+    exit 0 ;;
+  "block focus") exit 0 ;;
+  "capture "*)
+    name=$(printf '%s\n' "$@" | sed -n 's/^block:\([a-z0-9]*\)$/\1/p' | head -1)
+    [ -n "$name" ] && tail -40 "$state/block-$name.out" 2> /dev/null
+    exit 0 ;;
+  "send "* | "send-key "*) exit 0 ;;
+  "session ls" | "ls "*) echo '{"sessions":[]}' ;;
+  *) echo "The simulated Rex of the pilot does not know: rex $*" >&2; exit 1 ;;
+esac

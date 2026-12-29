@@ -24,6 +24,16 @@ defmodule Koba.Analytics.Collector do
     :exit, _ -> :unavailable
   end
 
+  @doc "The file and the workspace of this collector, for an import. Nil when the collector does not answer."
+  def place do
+    GenServer.call(__MODULE__, :place, 1_000)
+  catch
+    :exit, _ -> nil
+  end
+
+  @doc "Asks for a new sample soon, for example after an import."
+  def refresh, do: GenServer.cast(__MODULE__, :refresh)
+
   @doc "Record the time that the run left the queue. Never wait for a file or send a prompt."
   def admitted(_run, _attempt, nil), do: :ok
 
@@ -58,6 +68,9 @@ defmodule Koba.Analytics.Collector do
   @impl true
   def handle_call(:snapshot, _from, state), do: {:reply, state.cache, state}
 
+  def handle_call(:place, _from, state),
+    do: {:reply, %{config: state.config, workspace: state.workspace}, state}
+
   @impl true
   def handle_cast({:admitted, id, queued}, state) do
     queue =
@@ -65,6 +78,8 @@ defmodule Koba.Analytics.Collector do
 
     {:noreply, schedule(%{state | queue: queue}, state.interval)}
   end
+
+  def handle_cast(:refresh, state), do: {:noreply, schedule(state, 0)}
 
   @impl true
   def handle_info(:work_changed, state), do: {:noreply, schedule(state, state.interval)}
@@ -147,8 +162,12 @@ defmodule Koba.Analytics.Collector do
          :ok <- ensure_directory(Path.dirname(config.path)),
          :ok <- copy(args, now, nil),
          {:ok, summary} <- Analytics.summary(config, %{workspace: workspace}) do
-      {:ok, Map.put(summary, :repairs, repairs(config, workspace)), DateTime.add(now, -30),
-       Map.keys(args.queue)}
+      repairs = Analytics.Budget.account(repairs(config, workspace))
+
+      summary =
+        Map.merge(summary, %{repairs: repairs, outcomes: Analytics.Budget.outcomes(repairs)})
+
+      {:ok, summary, DateTime.add(now, -30), Map.keys(args.queue)}
     else
       _ -> :unavailable
     end
@@ -220,6 +239,8 @@ defmodule Koba.Analytics.Collector do
           kind: a.kind,
           place: r.place,
           old: a.old,
+          cost: a.cost,
+          tokens: fragment("?->>'tokens'", a.proof),
           commit: fragment("?->>'commit'", a.proof),
           cold: fragment("?->>'cold_start'", a.proof)
         }
@@ -252,7 +273,26 @@ defmodule Koba.Analytics.Collector do
         do: row.commit
 
     row
-    |> Map.drop([:kind, :place, :old, :commit, :cold])
-    |> Map.merge(%{origin: origin, revision: revision})
+    |> Map.drop([:kind, :place, :old, :commit, :cold, :cost])
+    |> Map.merge(%{
+      origin: origin,
+      revision: revision,
+      cost_micros: micros(row.cost),
+      tokens: whole(row.tokens)
+    })
   end
+
+  # An attempt with no cost has 0.0, which also says "not known" for a program. So 0 is not a sample.
+  defp micros(cost) when is_number(cost) and cost > 0, do: round(cost * 1_000_000)
+  defp micros(_cost), do: nil
+
+  # The proof of an attempt has the tokens only when its program wrote them.
+  defp whole(text) when is_binary(text) do
+    case Integer.parse(text) do
+      {number, ""} when number >= 0 -> number
+      _ -> nil
+    end
+  end
+
+  defp whole(_other), do: nil
 end

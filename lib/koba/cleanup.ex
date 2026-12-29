@@ -2,11 +2,12 @@ defmodule Koba.Cleanup do
   @moduledoc """
   What closed tickets left on this computer, and which of it is safe to clean.
 
-  Koba removes nothing. See `docs/specs/k5-leftovers.md`.
+  This module reads, and it removes nothing. `Koba.Cleanup.Remover` removes what the owner confirmed (#5).
+  See `docs/specs/k5-leftovers.md`.
   """
 
   alias Koba.Cleanup.{Disk, Read}
-  alias Koba.{Board, Flow, Pulls, Repo, Trackers, Workspace}
+  alias Koba.{Board, Flow, Pulls, Repo, Tickets, Trackers, Workspace}
 
   @topic "cleanup"
   @id 1
@@ -17,9 +18,12 @@ defmodule Koba.Cleanup do
     %{items: items, shared: shared} = disk.()
     save(disk: %{"items" => items, "shared" => shared}, read_at: DateTime.utc_now(:second))
 
+    started_at = DateTime.utc_now()
+
     result =
       with {:ok, tickets} <- closed.() do
-        save(closed: %{"tickets" => tickets})
+        save(closed: %{"tickets" => tickets}, started_at: started_at)
+        Koba.Work.Server.closed_tickets()
         :ok
       end
 
@@ -32,7 +36,7 @@ defmodule Koba.Cleanup do
     read = Repo.get(Read, @id) || %Read{}
     shown = &Board.selected?(&1["repository"], only)
     by_ticket = read.disk["items"] |> Enum.filter(shown) |> Enum.group_by(&key/1)
-    closed = Enum.filter(read.closed["tickets"], shown)
+    closed = read |> closed_tickets() |> Enum.filter(shown)
 
     tickets =
       for ticket <- closed, items = by_ticket[key(ticket)] do
@@ -71,7 +75,7 @@ defmodule Koba.Cleanup do
     index = Pulls.open_index()
     again = MapSet.new(shown, & &1.url)
 
-    for ticket <- Enum.uniq_by(read.closed["tickets"], & &1["url"]),
+    for ticket <- read |> closed_tickets() |> Enum.uniq_by(& &1["url"]),
         Board.selected?(ticket["repository"], only),
         ticket["url"] not in again,
         pulls = pulls(ticket, index),
@@ -90,6 +94,36 @@ defmodule Koba.Cleanup do
     Pulls.of(%{number: ticket["number"], aliases: [], links: []}, ticket["repository"], index)
   end
 
+  # The list of the closed tickets with each newer read of one ticket. A read of all closed ones can leave out a
+  # ticket of Linear, so an older read that saw it closed also counts.
+  defp closed_tickets(read) do
+    all = read.closed["tickets"] || []
+    ones = Tickets.Read.good()
+    key = &{String.downcase(&1["repository"]), to_string(&1["number"])}
+
+    newer =
+      for one <- ones, Tickets.Read.newer?(one, since(read)), into: MapSet.new(), do: id(one)
+
+    known = MapSet.new(all, key)
+
+    names =
+      if ones == [], do: %{}, else: Map.new(Koba.Observer.names(), &{String.downcase(&1), &1})
+
+    Enum.reject(all, &(key.(&1) in newer)) ++
+      for %{closed_at: %DateTime{}} = one <- ones,
+          id(one) in newer or (one.number =~ "-" and id(one) not in known) do
+        one.ticket
+        |> Map.take(~w(number title url))
+        |> Map.merge(%{
+          "repository" => names[one.repository] || one.repository,
+          "closed_at" => DateTime.to_iso8601(one.closed_at)
+        })
+      end
+  end
+
+  defp id(one), do: {one.repository, one.number}
+  defp since(read), do: read.started_at || read.read_at
+
   @doc "When a ticket was closed, or nil when the last read of the closed ones does not have it."
   def closed_at(repository, number) do
     read = Repo.get(Read, @id) || %Read{}
@@ -97,7 +131,7 @@ defmodule Koba.Cleanup do
 
     ticket =
       Enum.find(
-        read.closed["tickets"] || [],
+        closed_tickets(read),
         &(&1["number"] == number and String.downcase(&1["repository"]) == name)
       )
 
@@ -108,6 +142,54 @@ defmodule Koba.Cleanup do
   end
 
   defp key(item), do: {item["repository"], item["number"]}
+
+  @doc """
+  The saved items of one ticket of a repository. `number` is nil for the work with no ticket number in its
+  name. A closed ticket and an open one have the same answer: the caller decides what is safe.
+  """
+  def items(repository, number) do
+    read = Repo.get(Read, @id) || %Read{}
+    name = String.downcase(repository)
+
+    for item <- read.disk["items"] || [],
+        String.downcase(item["repository"]) == name,
+        to_string(item["number"] || "") == to_string(number || ""),
+        do: item
+  end
+
+  @doc """
+  Reads these items again now, directly before a removal. The answer has each item that is still there,
+  with the same fields as a saved one. An item that is gone is not in it.
+  """
+  def fresh(repository, items) do
+    directory = Workspace.clone(repository)
+    config = Workspace.config()
+    default = Workspace.default_branch(repository, directory, config)
+    stages = Flow.stages(config, repository, default)
+    pulls = safe(Pulls.merged()[String.downcase(repository)])
+    wanted = MapSet.new(items, &{&1["branch"], &1["folder"]})
+    branches = for {branch, _folder} <- wanted, branch != nil, into: MapSet.new(), do: branch
+    folders = for {nil, "" <> folder} <- wanted, do: folder
+
+    only = fn found ->
+      found.branch in branches or
+        (found.branch == nil and found.folder != nil and
+           Enum.any?(folders, &String.ends_with?(found.folder, &1)))
+    end
+
+    directory
+    |> Disk.items(Disk.used_folders(), config["linear"]["teams"], stages, pulls, only)
+    |> Enum.filter(&({&1["branch"], &1["folder"]} in wanted))
+    |> Enum.map(&Map.put(&1, "repository", repository))
+  end
+
+  @doc "Reads the disk again after a removal, and tells the pages. It does not read the closed tickets."
+  def read_disk do
+    %{items: items, shared: shared} = disk()
+    save(disk: %{"items" => items, "shared" => shared}, read_at: DateTime.utc_now(:second))
+    Phoenix.PubSub.broadcast(Koba.PubSub, @topic, :cleanup_observed)
+    :ok
+  end
 
   @doc "Whether all items are safe to clean. Only a clear answer to each question is safe."
   def verdict(items) do

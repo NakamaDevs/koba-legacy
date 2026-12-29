@@ -87,6 +87,7 @@ defmodule KobaWeb do
       import KobaWeb.StoryComponents
       import KobaWeb.QuestionComponents
       import KobaWeb.ComputerComponents
+      import KobaWeb.BoardComponents
       import KobaWeb.CycleComponents
 
       # Common modules used in templates

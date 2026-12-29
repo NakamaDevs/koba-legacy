@@ -134,6 +134,77 @@ defmodule Koba.Work.Rex do
     end
   end
 
+  @doc """
+  Starts a program in the tab of an older try of the same step, so the tab keeps its place and its ID.
+  Rex has no command that starts a program in an ended block. So the new program starts below the old
+  one, the old one closes, and the tab gets its new name. Only the caller knows that the old program
+  ended, and that Koba made this tab.
+  """
+  def reuse(run, window, old, tab, command) do
+    words = ["--split=below", "--keep-open", "--interactive", "--focus=false", "--json", "--"]
+
+    with {:ok, text} <-
+           creation(["run", "-s", run.session, "-b", old] ++ words ++ command, run.server),
+         {:ok, %{} = made} <- decode(text),
+         "" <> block <- made["block_id"] || List.first(made["block_ids"] || []),
+         true <- valid_id?(block) do
+      # The new program works now. An old pane that stays, or an old name, is not an error of the step.
+      run(["block", "close", "-s", run.session, old], run.server)
+      run(["window", "rename", "-s", run.session, window, tab], run.server)
+      {:ok, run.session, made["window_id"] || window, block}
+    else
+      {:error, message} when is_binary(message) -> {:error, message}
+      {:unknown, message} -> {:unknown, message}
+      _ -> {:unknown, "Rex gave an answer that Koba does not know"}
+    end
+  end
+
+  @doc "All the text of a pane that Rex still has, for a copy before Koba replaces its program."
+  def text(run, block) do
+    run(["capture", "-s", run.session, "-b", block, "--trim"], run.server)
+  end
+
+  @doc "Closes one pane by its ID. A pane that is gone is closed."
+  def close_block(run, block) do
+    case run(["block", "close", "-s", run.session, block], run.server) do
+      {:ok, _} -> :ok
+      {:error, message} -> if message =~ "not found", do: :ok, else: {:error, message}
+    end
+  end
+
+  @doc "Ends the session when it has no pane. It gives `:kept` when a pane of the owner is still there."
+  def end_empty(run) do
+    with {:ok, text} <- run(["block", "ls", "-s", run.session, "--json"], run.server),
+         {:ok, %{"blocks" => blocks}} when is_list(blocks) <- decode(text) do
+      if blocks == [], do: ok(run(["kill", run.session], run.server)), else: :kept
+    else
+      {:error, message} -> if no_session?(message), do: :ok, else: {:error, message}
+      _ -> {:error, "Rex gave an answer that Koba does not know"}
+    end
+  end
+
+  @doc "Writes a file below the home folder of the server. Rex copies it there."
+  def write(server, path, text) do
+    folder = Path.join(System.tmp_dir!(), "koba-rex-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(folder)
+
+    try do
+      File.write!(folder <> "/file", text)
+      ok(run(["cp", folder <> "/file", ":" <> path], server))
+    after
+      File.rm_rf!(folder)
+    end
+  end
+
+  # Rex refuses a new tab in a full session. The owner must know what to do, in plain words.
+  defp full(text) do
+    if text =~ ~r/maximum of \d+ windows|limit reached/,
+      do:
+        "The Rex session of this ticket is full: Rex permits at most 64 tabs in one session. " <>
+          "Close the tabs of this session that you do not need in the Rex app. Then send a message " <>
+          "to the agent, and Koba starts the step again."
+  end
+
   defp session(run, label, tab, words) do
     label = Application.get_env(:koba, :session_prefix, "") <> label
 
@@ -173,7 +244,10 @@ defmodule Koba.Work.Rex do
             {:error, "Error: no Rex server"}
 
           {text, _} ->
-            {:unknown, text |> String.trim() |> String.slice(0, 500)}
+            # A full session is a clear refusal: nothing started.
+            if plain = full(text),
+              do: {:error, plain},
+              else: {:unknown, text |> String.trim() |> String.slice(0, 500)}
         end
     end
   end

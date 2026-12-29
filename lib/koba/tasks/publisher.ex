@@ -79,7 +79,7 @@ defmodule Koba.Tasks.Publisher do
 
   defp request(config, options) do
     [
-      base_url: get_in(config, ["discord", "url"]) || "",
+      base_url: Koba.Outside.oshaberi(get_in(config, ["discord", "url"])),
       auth: {:bearer, options[:token] || token() || ""},
       # A second POST has the same key, but the owner must see an error at once.
       retry: false,
@@ -88,6 +88,7 @@ defmodule Koba.Tasks.Publisher do
     ]
     |> Req.new()
     |> Req.merge(options[:req] || [])
+    |> Koba.Outside.guard()
   end
 
   # The thread must be in the list of the service itself.

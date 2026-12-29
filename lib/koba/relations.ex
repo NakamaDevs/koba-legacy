@@ -2,7 +2,8 @@ defmodule Koba.Relations do
   @moduledoc """
   The repositories that work together, in groups, with a place for each on a map.
 
-  A relation is a submodule, a line in the file, or a shared Linear project.
+  A relation is a submodule, a line in the file, or a shared Linear project. `more` adds the lines of
+  `Koba.Dependencies.edges/1`: what a repository needs from another one, or from a service outside.
   """
 
   alias Koba.Config
@@ -10,8 +11,8 @@ defmodule Koba.Relations do
   @row 64
 
   @doc "`rows` come from `Koba.Workspace.report/0`. The largest group from the file is first."
-  def groups(rows, config) do
-    edges = edges(rows, config)
+  def groups(rows, config, more \\ []) do
+    edges = edges(rows, config, more)
 
     edges
     |> Enum.flat_map(&[&1.from, &1.to])
@@ -24,7 +25,7 @@ defmodule Koba.Relations do
     end)
   end
 
-  defp edges(rows, config) do
+  defp edges(rows, config, more) do
     by_path = Map.new(rows, &{&1.path, &1})
 
     submodules =
@@ -49,7 +50,7 @@ defmodule Koba.Relations do
           other <- others,
           do: edge(first, other, :project, name)
 
-    all = related ++ submodules ++ projects
+    all = related ++ submodules ++ projects ++ more
     spelling = all |> Enum.flat_map(&[&1.from, &1.to]) |> names(config)
 
     all

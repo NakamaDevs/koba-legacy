@@ -15,6 +15,9 @@ defmodule Koba.Tasks.Run do
     field :started_at, :utc_datetime
     field :finished_at, :utc_datetime
     field :judged, :boolean, default: false
+    # The projects of only this run, and what a task without projects keeps.
+    field :choice, :map
+    field :result, :map
     has_many :items, Koba.Tasks.Item, preload_order: [asc: :name]
   end
 end

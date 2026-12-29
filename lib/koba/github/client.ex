@@ -31,6 +31,17 @@ defmodule Koba.GitHub.Client do
   }
   """
 
+  @fields """
+  number title url createdAt updatedAt body
+  milestone { dueOn }
+  issueType { name }
+  labels(first: 20) { nodes { name } }
+  author { __typename login }
+  assignees(first: 10) { nodes { isViewer login } }
+  #{@board}
+  comments(last: 10) { nodes { body url createdAt author { __typename login } } }
+  """
+
   @query """
   query($owner: String!, $name: String!, $after: String) {
     repository(owner: $owner, name: $name) {
@@ -40,13 +51,7 @@ defmodule Koba.GitHub.Client do
       issues(first: 50, after: $after, states: OPEN, orderBy: {field: CREATED_AT, direction: ASC}) {
         pageInfo { hasNextPage endCursor }
         nodes {
-          number title url createdAt updatedAt body
-          milestone { dueOn }
-          issueType { name }
-          labels(first: 20) { nodes { name } }
-          assignees(first: 10) { nodes { isViewer } }
-          #{@board}
-          comments(last: 10) { nodes { body url createdAt } }
+          #{@fields}
         }
       }
     }
@@ -56,11 +61,29 @@ defmodule Koba.GitHub.Client do
   # For a token that has no access to project boards.
   @query_without_board String.replace(@query, @board, "")
 
+  # An issue and a pull request share their numbers.
+  @one_query """
+  query($owner: String!, $name: String!, $number: Int!) {
+    repository(owner: $owner, name: $name) {
+      refs(refPrefix: "refs/tags/", first: 100, orderBy: {field: TAG_COMMIT_DATE, direction: DESC}) {
+        nodes { name }
+      }
+      issueOrPullRequest(number: $number) {
+        __typename
+        ... on Issue { state closedAt #{@fields} }
+      }
+    }
+  }
+  """
+
+  @one_query_without_board String.replace(@one_query, @board, "")
+
   @issue_query """
   query($owner: String!, $name: String!, $number: Int!) {
     repository(owner: $owner, name: $name) {
       issue(number: $number) {
-        title url body comments(last: 10) { nodes { body author { login } } }
+        title url body author { __typename login }
+        comments(last: 10) { nodes { body author { __typename login } } }
       }
     }
   }
@@ -102,7 +125,12 @@ defmodule Koba.GitHub.Client do
         pageInfo { hasNextPage endCursor }
         nodes {
           number title url isDraft headRefName baseRefName updatedAt mergedAt
-          assignees(first: 1) @include(if: $open) { nodes { login } }
+          author { login }
+          viewerDidAuthor
+          assignees(first: 10) @include(if: $open) { nodes { login isViewer } }
+          reviewRequests(first: 10) @include(if: $open) {
+            nodes { requestedReviewer { ... on User { login isViewer } } }
+          }
           headRefOid isCrossRepository mergeCommit { oid }
           closingIssuesReferences(first: 10) { nodes { number repository { nameWithOwner } } }
           mergeable @include(if: $open)
@@ -131,12 +159,26 @@ defmodule Koba.GitHub.Client do
 
     case post(request(options), @issue_query, variables, "repository") do
       {:ok, %{"issue" => %{} = issue}} ->
+        # A deleted account has no author. The comment stays here with `kind: :unknown`, and
+        # `Koba.Trusted` leaves it out.
         comments =
-          for comment <- issue["comments"]["nodes"],
-              do: %{author: comment["author"]["login"], body: comment["body"]}
+          for comment <- issue["comments"]["nodes"] do
+            %{
+              author: comment["author"]["login"],
+              kind: Koba.Trusted.github_kind(comment["author"]),
+              body: comment["body"]
+            }
+          end
 
         {:ok,
-         %{title: issue["title"], url: issue["url"], body: issue["body"], comments: comments}}
+         %{
+           title: issue["title"],
+           url: issue["url"],
+           body: issue["body"],
+           author: issue["author"]["login"],
+           author_kind: Koba.Trusted.github_kind(issue["author"]),
+           comments: comments
+         }}
 
       {:ok, _} ->
         {:error, :not_found}
@@ -145,6 +187,60 @@ defmodule Koba.GitHub.Client do
         error
     end
   end
+
+  @doc """
+  One issue, open or closed: `%{issue:, tags:, closed_at:}`. `closed_at` is nil for an open one. The number of a
+  pull request gives a text.
+  """
+  @spec one(String.t(), pos_integer(), keyword()) :: {:ok, map()} | {:error, term()}
+  def one(repository, number, options \\ []) do
+    [owner, name] = String.split(repository, "/")
+    variables = %{owner: owner, name: name, number: number}
+    ask = &post(request(options), &1, variables, "repository", fn a, b -> refused_one(a, b) end)
+
+    result =
+      with {:error, {:graphql, messages}} = error <- ask.(@one_query) do
+        # A classic token gets no data at all.
+        if Enum.any?(messages, &(&1 =~ "read:project")),
+          do: ask.(@one_query_without_board),
+          else: error
+      end
+
+    case result do
+      {:ok, %{"issueOrPullRequest" => %{"__typename" => "Issue"} = node, "refs" => refs}} ->
+        closed_at = if node["state"] == "CLOSED", do: time(node["closedAt"])
+        tags = Enum.map(refs["nodes"], & &1["name"])
+        {:ok, %{issue: issue(node), tags: tags, closed_at: closed_at}}
+
+      {:ok, %{"issueOrPullRequest" => %{}}} ->
+        {:error, "#{number} is a pull request, and not a ticket"}
+
+      {:ok, _} ->
+        {:error, :not_found}
+
+      error ->
+        error
+    end
+  end
+
+  # No issue has this number, or the token cannot read its board.
+  defp refused_one(errors, %{"repository" => %{"issueOrPullRequest" => found}} = data) do
+    if Enum.all?(errors, fn error ->
+         case error do
+           %{"type" => "NOT_FOUND", "path" => ["repository", "issueOrPullRequest"]} ->
+             found == nil
+
+           %{"type" => "FORBIDDEN", "path" => ["repository", "issueOrPullRequest" | path]} ->
+             "projectItems" in path
+
+           _ ->
+             false
+         end
+       end),
+       do: {:ok, data}
+  end
+
+  defp refused_one(_errors, _data), do: nil
 
   @doc "The names of the statuses on the boards of a repository."
   @spec statuses(String.t(), keyword()) :: {:ok, [String.t()]} | {:error, term()}
@@ -228,6 +324,102 @@ defmodule Koba.GitHub.Client do
     end
   end
 
+  @releases_query """
+  query($owner: String!, $name: String!) {
+    repository(owner: $owner, name: $name) {
+      releases(first: 50, orderBy: {field: CREATED_AT, direction: DESC}) {
+        nodes { name tagName url publishedAt createdAt isDraft tagCommit { oid } }
+      }
+      refs(refPrefix: "refs/tags/", first: 100, orderBy: {field: TAG_COMMIT_DATE, direction: DESC}) {
+        nodes {
+          name
+          target {
+            oid
+            ... on Commit { committedDate }
+            ... on Tag { target { oid ... on Commit { committedDate } } }
+          }
+        }
+      }
+    }
+  }
+  """
+
+  @doc """
+  The newest releases of a repository, and its newest tags with their commits. A draft is not a release. Each one is
+  a map with `tag`, `name`, `url`, `commit`, and `at`.
+  """
+  @spec releases(String.t(), keyword()) ::
+          {:ok, %{releases: [map()], tags: [map()]}} | {:error, term()}
+  def releases(repository, options \\ []) do
+    [owner, name] = String.split(repository, "/")
+
+    with {:ok, found} <-
+           post(request(options), @releases_query, %{owner: owner, name: name}, "repository") do
+      releases =
+        for %{"isDraft" => false} = node <- found["releases"]["nodes"] do
+          %{
+            tag: node["tagName"],
+            name: node["name"],
+            url: node["url"],
+            commit: node["tagCommit"]["oid"],
+            at: node["publishedAt"] || node["createdAt"]
+          }
+        end
+
+      tags =
+        for node <- found["refs"]["nodes"] do
+          # An annotated tag points to its commit.
+          target = node["target"]["target"] || node["target"]
+
+          %{
+            tag: node["name"],
+            name: node["name"],
+            url: "https://github.com/#{repository}/releases/tag/#{node["name"]}",
+            commit: target["oid"],
+            at: target["committedDate"]
+          }
+        end
+
+      {:ok, %{releases: releases, tags: tags}}
+    end
+  end
+
+  @doc "The title, the address, and the labels of these issues of a repository, by number. At most 50 in one read."
+  @spec labels(String.t(), [integer()], keyword()) :: {:ok, map()} | {:error, term()}
+  def labels(repository, numbers, options \\ [])
+  def labels(_repository, [], _options), do: {:ok, %{}}
+
+  def labels(repository, numbers, options) do
+    [owner, name] = String.split(repository, "/")
+
+    fields =
+      for number <- Enum.take(numbers, 50), is_integer(number) do
+        "i#{number}: issueOrPullRequest(number: #{number}) { ... on Issue { title url labels(first: 20) { nodes { name } } } }"
+      end
+
+    query = """
+    query($owner: String!, $name: String!) {
+      repository(owner: $owner, name: $name) { #{Enum.join(fields, "\n")} }
+    }
+    """
+
+    # A number that is no issue gives an error and `null`, and the others stay.
+    partial = fn _errors, data -> if is_map(data["repository"]), do: {:ok, data} end
+
+    with {:ok, found} <-
+           post(request(options), query, %{owner: owner, name: name}, "repository", partial) do
+      {:ok,
+       for {"i" <> number, %{"title" => title} = issue} <- found, into: %{} do
+         {String.to_integer(number),
+          %{
+            title: title,
+            url: issue["url"],
+            labels: Enum.map(issue["labels"]["nodes"], & &1["name"])
+          }}
+       end}
+    end
+  end
+
   @doc "All open pull requests, and the merged ones with a change after `since`."
   @spec pulls(String.t(), DateTime.t(), keyword()) :: {:ok, [map()]} | {:error, term()}
   def pulls(repository, since, options \\ []) do
@@ -270,6 +462,17 @@ defmodule Koba.GitHub.Client do
       "url" => node["url"],
       "draft" => node["isDraft"],
       "assignee" => get_in(node, ["assignees", "nodes", Access.at(0), "login"]),
+      # For the page People: each account, and if it is the person of the token.
+      "assignees" => people(node["assignees"]["nodes"]),
+      "reviewers" =>
+        people(
+          for(
+            %{"requestedReviewer" => %{} = person} <- node["reviewRequests"]["nodes"] || [],
+            do: person
+          )
+        ),
+      "author" => node["author"]["login"],
+      "author_me" => node["viewerDidAuthor"] == true,
       "branch" => node["headRefName"],
       "base" => node["baseRefName"],
       "head" => node["headRefOid"],
@@ -286,6 +489,11 @@ defmodule Koba.GitHub.Client do
           do: "#{issue["repository"]["nameWithOwner"]}##{issue["number"]}"
         )
     }
+  end
+
+  defp people(nodes) do
+    for %{"login" => login} = person <- nodes || [],
+        do: %{"login" => login, "me" => person["isViewer"] == true}
   end
 
   defp last_commit(node), do: List.first(node["commits"]["nodes"] || [])
@@ -362,9 +570,9 @@ defmodule Koba.GitHub.Client do
     {token, options} = Keyword.pop_lazy(options, :token, &Koba.GitHub.Token.read/0)
 
     if token do
-      Req.new(
+      Koba.Outside.new(
         [
-          url: "https://api.github.com/graphql",
+          url: Koba.Outside.url(:github_graphql),
           auth: {:bearer, token},
           user_agent: "koba",
           receive_timeout: 20_000,
@@ -427,13 +635,22 @@ defmodule Koba.GitHub.Client do
       board_status: board_status,
       board_status_at: board_status_at,
       assigned: assigned(node["assignees"]["nodes"] || []),
+      assignees: for(%{"login" => login} <- node["assignees"]["nodes"] || [], do: login),
+      author: node["author"]["login"],
+      author_kind: Koba.Trusted.github_kind(node["author"]),
       priority: priority(node["projectItems"]["nodes"]),
       cycle: cycle(node["projectItems"]),
       due: due(node),
       updated_at: node["updatedAt"] && time(node["updatedAt"]),
       comments:
         for comment <- node["comments"]["nodes"] do
-          %{body: comment["body"], url: comment["url"], created_at: time(comment["createdAt"])}
+          %{
+            body: comment["body"],
+            url: comment["url"],
+            created_at: time(comment["createdAt"]),
+            author: comment["author"]["login"],
+            kind: Koba.Trusted.github_kind(comment["author"])
+          }
         end
     }
   end

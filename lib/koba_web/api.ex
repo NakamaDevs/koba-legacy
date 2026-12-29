@@ -123,17 +123,22 @@ defmodule KobaWeb.Api do
 
   defp input("act", ["actions", name], fields), do: {:act, name, fields}
 
-  defp run(conn, {action, arguments}) do
-    State |> Ash.ActionInput.for_action(action, arguments) |> Ash.run_action!() |> done(conn)
-  catch
-    kind, reason -> broken(conn, kind, reason, __STACKTRACE__)
-  end
+  defp run(conn, input, private \\ %{})
 
-  defp run(conn, {:act, name, fields}) do
+  defp run(conn, {:act, name, fields}, _private) do
     case Actions.run(name, fields) do
       {:ok, answer} -> done(answer, conn)
       {:error, code, text} -> done(%{error: %{code: code, text: text}}, conn)
     end
+  catch
+    kind, reason -> broken(conn, kind, reason, __STACKTRACE__)
+  end
+
+  defp run(conn, {action, arguments}, private) do
+    State
+    |> Ash.ActionInput.for_action(action, arguments, private_arguments: private)
+    |> Ash.run_action!()
+    |> done(conn)
   catch
     kind, reason -> broken(conn, kind, reason, __STACKTRACE__)
   end
@@ -198,6 +203,7 @@ defmodule KobaWeb.Api do
 
   defp read(conn, path) do
     with {:path, true} <- {:path, Enum.all?(path, &readable?/1)},
+         {:now, false} <- {:now, now?(conn, path)},
          {:ok, query} <- query(conn, path) do
       # Ash gets no header, and only the parameter that Koba knows.
       %{
@@ -212,8 +218,16 @@ defmodule KobaWeb.Api do
       |> ask()
     else
       # No ticket has such a number.
-      {:path, false} -> error(conn, 404, "not_found")
-      :error -> error(conn, 400, "wrong_address")
+      {:path, false} ->
+        error(conn, 404, "not_found")
+
+      # This reads the tracker, so it has errors that `ApiRouter` does not know.
+      {:now, true} ->
+        ["tickets", owner, name, number] = Enum.map(path, &URI.decode/1)
+        run(conn, {:ticket, %{owner: owner, name: name, number: number}}, %{now: true})
+
+      _error ->
+        error(conn, 400, "wrong_address")
     end
   end
 
@@ -231,6 +245,19 @@ defmodule KobaWeb.Api do
       {:ok, for(part <- name, into: fields, do: {"name", URI.decode(part)})}
     end
   end
+
+  # Only `now=true` reads a tracker. Another value is an error of the caller.
+  defp now?(conn, ["tickets", _, _, _]) do
+    case fetch_query_params(conn).query_params do
+      %{"now" => "true"} -> true
+      %{"now" => _} -> :error
+      _ -> false
+    end
+  rescue
+    _ in [Plug.Conn.InvalidQueryError, ArgumentError] -> :error
+  end
+
+  defp now?(_conn, _path), do: false
 
   defp query(conn, path) do
     case {path, fetch_query_params(conn).query_params} do

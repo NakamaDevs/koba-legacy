@@ -30,6 +30,8 @@ defmodule KobaWeb.PagesRuleTest do
         } <-
           KobaWeb.Router.__routes__(),
         not String.starts_with?(path, "/dev"),
+        # K45: the pages of the package Jido Studio. The code and the data of its cards are not from Koba.
+        path != "/studio" and not String.starts_with?(path, "/studio/"),
         path not in @passages,
         do: {path, view}
   end

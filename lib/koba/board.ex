@@ -7,6 +7,7 @@ defmodule Koba.Board do
 
   alias Koba.{Cleanup, Cycle, Observer, Pulls, Work, Workspace}
   alias Koba.Tickets.{Finding, Progress}
+  alias Koba.Work.Scope
 
   @doc """
   `only` is a list of repository names. An empty list means all. The states are from the last read
@@ -23,11 +24,13 @@ defmodule Koba.Board do
   def scope(board, repo) when repo in [nil, ""], do: board
 
   def scope(board, repo) do
-    projects = Enum.filter(board.repositories, &selected?(&1.name, [repo]))
+    # One repository, or the repositories of a group with "," between them.
+    names = String.split(repo, ",", trim: true)
+    projects = Enum.filter(board.repositories, &selected?(&1.name, names))
 
     %{
       board
-      | tickets: Enum.filter(board.tickets, &selected?(&1.repository, [repo])),
+      | tickets: Enum.filter(board.tickets, &selected?(&1.repository, names)),
         repositories: projects,
         read_at: projects |> Enum.map(& &1.read_at) |> Enum.min(DateTime, fn -> nil end),
         drafts: Koba.Delivery.draft_scope(board.drafts, repo)
@@ -55,19 +58,22 @@ defmodule Koba.Board do
   end
 
   def ticket(repository, number) do
-    with {:ok, ticket} <- Koba.Tickets.Store.fetch(repository, number) do
+    with {:ok, ticket} <- Observer.ticket(repository, number) do
       [ticket] = Workspace.with_progress(repository, [ticket])
       {:ok, closed(ticket)}
     end
   end
 
-  # Koba reads only open issues, so the saved state of a closed one is old. The list of the closed
+  @doc "When a ticket was closed, or nil when it is open or when Koba does not know it."
+  def closed_at(repository, number) do
+    open? = Enum.any?(Observer.report(repository).tickets, &(&1.number == number))
+    if !open?, do: Cleanup.closed_at(repository, number)
+  end
+
+  # A read of all tickets has only the open ones, so the saved state of a closed one is old. The list of the closed
   # ones can also be old: an issue can open again.
   defp closed(ticket) do
-    open? = Enum.any?(Observer.report(ticket.repository).tickets, &(&1.number == ticket.number))
-    closed_at = if !open?, do: Cleanup.closed_at(ticket.repository, ticket.number)
-
-    if closed_at do
+    if closed_at = closed_at(ticket.repository, ticket.number) do
       finding = %Finding{
         state: :done,
         rule: "issue_closed",
@@ -148,20 +154,42 @@ defmodule Koba.Board do
   def rank(:other), do: 2
   def rank(_), do: 1
 
-  @doc "The ticket with the state of its agent. A ticket that is done stays done."
-  def with_agent(%{finding: %{state: :done}} = ticket, _work), do: ticket
-
+  @doc """
+  The ticket with the state of its agent. Each place gets its state here. A ticket that is done stays done,
+  and only a run that goes on is first. See `docs/specs/k90-one-true-state.md`.
+  """
   def with_agent(ticket, work) do
     asking = Work.of(work.asking, ticket)
     active = Work.of(work.active, ticket)
 
     cond do
+      ticket.finding.state == :done and not Work.goes_on?(active, ticket.finding.since) ->
+        ticket
+
       # The program of this agent can have an end, and its question is still open.
-      asking -> %{ticket | finding: agent(:decision, asking.run, nil)}
-      active -> %{ticket | finding: agent(Work.phase(active, []), active, step(work, ticket))}
-      true -> ticket
+      asking ->
+        %{ticket | finding: agent(:decision, asking.run, nil)}
+
+      active ->
+        finding = agent(Work.phase(active, []), active, step(work, ticket))
+        %{ticket | finding: counted(finding, active, ticket)}
+
+      true ->
+        ticket
     end
   end
+
+  defp counted(%{state: :run_ended_ticket_open} = finding, run, ticket) do
+    text =
+      case length(Scope.open(run, ticket)) do
+        1 -> "All steps ended. 1 criterion is open."
+        count -> "All steps ended. #{count} criteria are open."
+      end
+
+    %{finding | quote: text}
+  end
+
+  defp counted(finding, _run, _ticket), do: finding
 
   # The same step as on the page.
   defp step(work, ticket) do
@@ -176,7 +204,10 @@ defmodule Koba.Board do
           {"agent_question", :waiting_answer, :person, "The agent has an open question."}
 
         :done ->
-          {"agent_done", :done, nil, "The agent says that it is done."}
+          {"agent_done", :done, nil, "Each criterion has a proof. You can close the issue."}
+
+        :open ->
+          {"agent_open", :run_ended_ticket_open, :person, nil}
 
         :works ->
           text =

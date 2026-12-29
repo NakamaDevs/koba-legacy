@@ -1,7 +1,7 @@
 defmodule Koba.Planner.Tracker do
   @moduledoc """
-  Makes a ticket, and moves it from Backlog to Todo. This is the only module that writes to a
-  tracker, and only a click of the owner calls it. A request that writes has no second try.
+  Makes a ticket, and moves it from Backlog to Todo. Only a click of the owner calls it. A request that writes
+  has no second try. The other module that writes to a tracker is `Koba.Upkeep.Writer`, for the board.
   """
 
   alias Koba.{Config, Linear, Workspace}
@@ -109,6 +109,86 @@ defmodule Koba.Planner.Tracker do
     end
   end
 
+  @doc """
+  Writes a comment to the ticket of a run with steps. `number` is the number of a GitHub issue, or the
+  identifier of a Linear issue. The owner turns this off for a repository with `tracker_writes` in `koba.json`.
+  """
+  def comment(repository, number, text) do
+    if number =~ ~r/\A\d+\z/ do
+      case write(github_rest("/repos/#{repository}/issues/#{number}/comments", %{body: text})) do
+        {:ok, _} -> :ok
+        {_, reason} -> {:error, reason}
+      end
+    else
+      mutation =
+        "mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }"
+
+      with {:ok, issue} <- linear_issue(number),
+           {:ok, %{"commentCreate" => %{"success" => true}}} <-
+             write(linear(mutation, %{input: %{issueId: issue["id"], body: text}})) do
+        :ok
+      else
+        {:ok, _} -> {:error, "Linear did not save the comment"}
+        {_, reason} -> {:error, reason}
+      end
+    end
+  end
+
+  @doc "Sets the ticket of a run to done: a GitHub issue closes as completed, and a Linear issue gets its done state."
+  def done(repository, number) do
+    if number =~ ~r/\A\d+\z/ do
+      url = Koba.Outside.url(:github_rest) <> "/repos/#{repository}/issues/#{number}"
+      body = %{state: "closed", state_reason: "completed"}
+
+      case write(request(:patch, url, github_auth(), body)) do
+        {:ok, _} -> :ok
+        {_, reason} -> {:error, reason}
+      end
+    else
+      mutation =
+        "mutation($id: String!, $state: String!) { issueUpdate(id: $id, input: {stateId: $state}) { success } }"
+
+      with {:ok, issue} <- linear_issue(number),
+           {:ok, state} <- first_state(issue["team"]["states"]["nodes"], "completed"),
+           {:ok, %{"issueUpdate" => %{"success" => true}}} <-
+             write(linear(mutation, %{id: issue["id"], state: state})) do
+        :ok
+      else
+        {:ok, _} -> {:error, "Linear did not move the issue"}
+        {_, reason} -> {:error, reason}
+      end
+    end
+  end
+
+  # Linear also reads the identifier of an issue, such as ABC-12, as its id.
+  defp linear_issue(identifier) do
+    query = """
+    query($id: String!) { issue(id: $id) { id
+      team { states(first: 50) { nodes { id type position } } } } }
+    """
+
+    case linear(query, %{id: identifier}) do
+      {:ok, %{"issue" => %{"id" => _, "team" => %{"states" => %{"nodes" => _}}} = issue}} ->
+        {:ok, issue}
+
+      {:ok, _} ->
+        {:error, "Linear does not know the issue #{identifier}"}
+
+      {_, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp first_state(states, type) do
+    states
+    |> Enum.filter(&(&1["type"] == type))
+    |> Enum.sort_by(& &1["position"])
+    |> case do
+      [state | _] -> {:ok, state["id"]}
+      [] -> {:error, "The team in Linear has no state of the type #{type}"}
+    end
+  end
+
   # The first state of the type. Linear has more than one type with a similar name.
   defp state(states, status) do
     type = if status == "todo", do: "unstarted", else: "backlog"
@@ -198,7 +278,7 @@ defmodule Koba.Planner.Tracker do
         {:error, "Koba has no key for Linear"}
 
       key ->
-        post("https://api.linear.app/graphql", [headers: [authorization: key]], %{
+        post(Koba.Outside.url(:linear), [headers: [authorization: key]], %{
           query: query,
           variables: variables
         })
@@ -207,11 +287,12 @@ defmodule Koba.Planner.Tracker do
   end
 
   defp github(query, variables) do
-    post("https://api.github.com/graphql", github_auth(), %{query: query, variables: variables})
+    post(Koba.Outside.url(:github_graphql), github_auth(), %{query: query, variables: variables})
     |> data()
   end
 
-  defp github_rest(path, body), do: post("https://api.github.com" <> path, github_auth(), body)
+  defp github_rest(path, body),
+    do: post(Koba.Outside.url(:github_rest) <> path, github_auth(), body)
 
   defp github_auth, do: [auth: {:bearer, Koba.GitHub.Token.read()}]
 
@@ -220,14 +301,16 @@ defmodule Koba.Planner.Tracker do
   defp data({:ok, _}), do: {:error, "The tracker gave an answer that Koba does not know"}
   defp data(error), do: error
 
-  defp post(url, auth, body) do
+  defp post(url, auth, body), do: request(:post, url, auth, body)
+
+  defp request(method, url, auth, body) do
     options = Application.get_env(:koba, :tracker_options, [])
 
     [url: url, user_agent: "koba", receive_timeout: 30_000, retry: false]
     |> Keyword.merge(auth)
     |> Keyword.merge(options)
-    |> Req.new()
-    |> Req.post(json: body)
+    |> Koba.Outside.new()
+    |> Req.request(method: method, json: body)
     |> case do
       {:ok, %{status: status, body: body}} when status in 200..299 -> {:ok, body}
       {:ok, %{status: status, body: body}} when status < 500 -> {:error, refusal(status, body)}

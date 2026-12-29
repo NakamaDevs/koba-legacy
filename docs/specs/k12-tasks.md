@@ -13,6 +13,7 @@ each one, starts it by hand, and sees the step that it is at.
 
 1. **Two kinds of task.** A *read* is one of Koba's own regular reads. A *review* comes from
    `tasks` in `koba.json`. Both are on the page Tasks, and both can start by hand.
+   [K44](k44-keep-the-board-current.md) adds a third kind: the board of a repository.
 2. **A review has four steps:** find the active projects, run the checks, write the report,
    and publish to Discord. Each project goes through the last three by itself, two projects
    at a time.

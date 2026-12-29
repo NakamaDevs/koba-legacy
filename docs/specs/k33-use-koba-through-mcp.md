@@ -2,6 +2,8 @@
 
 Issue: #63, part 3 of #43. Release: `v0.25.0`. State: released.
 See [the evidence](../../evidence/k33/NOTES.md).
+Changed by [K55](k90-one-true-state.md): the tool `ticket` has the field `now`, which reads this ticket from its tracker first. There are still
+six tools.
 
 ## Goal
 

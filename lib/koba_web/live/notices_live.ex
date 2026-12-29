@@ -6,6 +6,7 @@ defmodule KobaWeb.NoticesLive do
 
   alias Koba.{Notices, ServerMode, Workspace}
   alias Koba.Notices.Discord
+  alias Koba.Planner.Source
   alias Koba.Tasks.Publisher
 
   @shown 200
@@ -41,6 +42,18 @@ defmodule KobaWeb.NoticesLive do
   def handle_event("discord-again", %{"id" => id}, socket) do
     with {:ok, id} <- Ecto.Type.cast(:id, id), do: Discord.again(id)
     {:noreply, load(socket)}
+  end
+
+  # A second click opens the first draft. Only the owner adds the draft to a tracker.
+  def handle_event("draft", %{"id" => id}, socket) do
+    with {:ok, id} <- Ecto.Type.cast(:id, id),
+         %{} = notice <- Notices.get(id),
+         {:ok, plan, _new} <- Source.draft(Source.of_notice(notice)) do
+      {:noreply, push_navigate(socket, to: Source.path(plan))}
+    else
+      {:error, text} -> {:noreply, put_flash(socket, :error, text)}
+      _ -> {:noreply, put_flash(socket, :error, "Koba does not have this notification any more")}
+    end
   end
 
   defp load(%{assigns: %{done?: done?, work: work}} = socket) do
@@ -162,6 +175,12 @@ defmodule KobaWeb.NoticesLive do
         </.button>
       </div>
 
+      <KobaWeb.BrowserNotices.browser_notices
+        by={@work.notices.by}
+        act?={@work.computers?}
+        server?={@work.server?}
+      />
+
       <nav class="flex gap-2" aria-label="State">
         <.link
           :for={
@@ -193,6 +212,17 @@ defmodule KobaWeb.NoticesLive do
               place="page"
             >
               <.delivery :if={notice.message} message={notice.message} act?={@work.allowed?} />
+              <.button
+                :if={!@work.server? and !@done?}
+                id={"draft-notice-#{notice.id}"}
+                variant="outline"
+                size="sm"
+                class="mt-1"
+                phx-click="draft"
+                phx-value-id={notice.id}
+              >
+                <.lucide name="lucide-file-plus" class="mr-1.5 size-3.5" /> Make a draft of a ticket
+              </.button>
               <.delivery
                 :if={notice.answer && notice.answer.state == "failed"}
                 message={notice.answer}

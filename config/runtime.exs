@@ -62,6 +62,12 @@ if config_env() != :test do
   end
 end
 
+# A local pilot: GitHub, Linear, Oshaberi, OSV, and the programs of the agents are simulators on this computer,
+# and Koba refuses each real one. See `Koba.Outside` and docs/local.md.
+if config_env() in [:dev, :local] and System.get_env("KOBA_SIMULATE") in ~w(on true yes 1) do
+  config :koba, simulate: true
+end
+
 # See docs/specs/k51-fast-restart.md. scripts/local.pl gives these values.
 if config_env() == :local do
   config :koba, KobaWeb.Endpoint, secret_key_base: System.fetch_env!("SECRET_KEY_BASE")

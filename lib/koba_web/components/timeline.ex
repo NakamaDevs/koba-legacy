@@ -1,6 +1,7 @@
 defmodule KobaWeb.Timeline do
   @moduledoc "The recorded results of a ticket. Both the work list and the full ticket use this component."
   use KobaWeb, :html
+  alias Koba.Delivery.Review
   alias Koba.Work.History
 
   def load(socket, params, base) do
@@ -19,8 +20,18 @@ defmodule KobaWeb.Timeline do
     media = media_root(socket.assigns.work, ticket)
     clip = media && History.recording(attempts)
 
+    shown = MapSet.new(rows, & &1.run_id)
+
+    review = %{
+      correction: Review.correction(attempts),
+      overlaps: Review.overlaps(attempts),
+      # Only the runs of the attempts that the page shows now.
+      places: Review.places(Enum.filter(socket.assigns.runs, &(&1.id in shown)))
+    }
+
     state =
       page
+      |> Map.put(:review, review)
       |> Map.put(:media, media)
       |> Map.put(:clip, clip)
       |> Map.put(:outcome, outcome)
@@ -179,6 +190,40 @@ defmodule KobaWeb.Timeline do
   defp source(_), do: "Agent"
 
   attr :page, :map, required: true
+  attr :pair, :map, required: true
+
+  # A failure and the attempt that corrected it, side by side. Each side opens its attempt.
+  defp correction(assigns) do
+    ~H"""
+    <section id="failure-and-correction" aria-label="Failure and correction" class="min-w-0 text-sm">
+      <p class="mb-1 text-xs font-medium text-muted-foreground">
+        Step {@pair.after.step}. {@pair.after.name} failed and then passed{if @pair.fixes > 0,
+          do: " after #{plural(@pair.fixes, "correction")}",
+          else: ""}
+      </p>
+      <div class="grid min-w-0 gap-2 sm:grid-cols-2">
+        <.link
+          :for={{title, side} <- [{"Before", @pair.before}, {"After", @pair.after}]}
+          id={"correction-#{String.downcase(title)}"}
+          patch={result_path(@page, "all", side)}
+          class="block min-w-0 rounded-lg border p-3 [overflow-wrap:anywhere] hover:bg-muted/60 focus-visible:outline-ring"
+        >
+          <span class="flex flex-wrap items-baseline gap-x-2 text-xs">
+            <span class="font-semibold">{title}</span>
+            <span class={["font-medium", tone(side.state)]}>{words(side.state)}</span>
+            <span class="text-muted-foreground">Try {side.attempt} · {read_time(side.at)}</span>
+          </span>
+          <span class="mt-1 line-clamp-3 block">{side.text || "No text recorded."}</span>
+          <span class="mt-1 block text-xs text-muted-foreground">
+            Revision {side.revision || "not recorded"}
+          </span>
+        </.link>
+      </div>
+    </section>
+    """
+  end
+
+  attr :page, :map, required: true
   attr :rows, :any, required: true
   attr :finding, :map, required: true
 
@@ -194,6 +239,7 @@ defmodule KobaWeb.Timeline do
         </div>
         <.recording :if={@page.clip} root={@page.media} clip={@page.clip} />
         <KobaWeb.DeliveryComponents.outcome result={@page.outcome} />
+        <.correction :if={@page.review.correction} page={@page} pair={@page.review.correction} />
         <nav :if={@page.total > 0} aria-label="Evidence filter" class="flex flex-wrap gap-1">
           <.link
             :for={
@@ -286,6 +332,19 @@ defmodule KobaWeb.Timeline do
                 id={"result-#{row.id}"}
                 class="mb-3 rounded-lg border bg-muted/30 p-3"
               >
+                <p
+                  :if={place = @page.review.places[row.id]}
+                  id={"place-#{row.id}"}
+                  data-rex-place
+                  class="mb-2 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground"
+                >
+                  <.lucide name="lucide-terminal" class="size-3.5" />
+                  <span>Rex: {place.computer}</span>
+                  <span>· Session {place.session}</span>
+                  <span>· Tab {place.tab}</span>
+                  <span>· Pane {place.pane}</span>
+                  <span :if={place.seen_at}>· Seen {read_time(place.seen_at)}</span>
+                </p>
                 <p :if={row.items == []} class="text-xs text-muted-foreground">No attached result.</p>
                 <ul :if={row.items != []} id="result-items" class="divide-y">
                   <li
@@ -312,6 +371,17 @@ defmodule KobaWeb.Timeline do
                         {item.label} <.lucide name="lucide-external-link" class="inline size-3" />
                       </a>
                       <span :if={!item.href}>{item.label}</span>
+                      <p
+                        :if={where = Review.visibility(item)}
+                        data-visibility={where}
+                        class="flex items-start gap-1 text-xs text-muted-foreground"
+                      >
+                        <.lucide
+                          name={if where == :private, do: "lucide-lock", else: "lucide-globe"}
+                          class="mt-0.5 size-3 shrink-0"
+                        />
+                        {Review.visibility_text(where)}
+                      </p>
                       <details
                         :if={@page.media && is_integer(item[:media])}
                         id={"media-#{row.id}-#{item.media}"}
@@ -355,6 +425,48 @@ defmodule KobaWeb.Timeline do
             class={button_variant(%{variant: "outline", size: "sm"})}
           >Later attempts</.link>
         </div>
+        <details
+          :if={@page.review.overlaps != []}
+          id="overlapping-attempts"
+          class="border-t pt-2"
+          phx-mounted={JS.ignore_attributes("open")}
+        >
+          <summary class="cursor-pointer py-2 font-medium">
+            Overlapping attempts
+            <span class="text-xs font-normal text-muted-foreground tabular-nums">
+              {length(@page.review.overlaps)}
+            </span>
+          </summary>
+          <p class="text-xs text-muted-foreground">
+            These attempts worked at the same time. The timeline above shows them one after the other.
+          </p>
+          <ul class="divide-y text-xs">
+            <li
+              :for={pair <- Enum.take(@page.review.overlaps, 20)}
+              data-overlap={if pair.same_run, do: "run", else: "runs"}
+              class="space-y-0.5 py-2"
+            >
+              <p :for={side <- [pair.first, pair.second]}>
+                <.link
+                  patch={result_path(@page, "all", side)}
+                  class="underline underline-offset-4"
+                >
+                  Run {side.run} · {side.step}. {side.name} · Try {side.attempt}
+                </.link>
+                <span class={tone(side.state)}>{words(side.state)}</span>
+                <span class="text-muted-foreground">· Started {read_time(side.started_at)}</span>
+              </p>
+              <p class="text-muted-foreground">
+                Together from {read_time(pair.from)} until {read_time(pair.until)}{if pair.same_run,
+                  do: ", in the same run",
+                  else: ", in two runs"}
+              </p>
+            </li>
+          </ul>
+          <p :if={length(@page.review.overlaps) > 20} class="text-xs text-muted-foreground">
+            The list shows the 20 newest of {length(@page.review.overlaps)} pairs.
+          </p>
+        </details>
         <details
           id="tracker-observation"
           class="border-t pt-2"

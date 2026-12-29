@@ -21,6 +21,8 @@ defmodule Koba.Notices.Notice do
     field :repository, :string
     field :number, :string
     field :run_id, :binary_id
+    # The workspace of the run. Nil for a notification without a run, or from before K122.
+    field :workspace_id, :string
     # If the run has tabs in Rex.
     field :rex, :boolean, default: false
     # If the owner had Discord on for the repository when this occurred.

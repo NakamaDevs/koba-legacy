@@ -5,9 +5,9 @@ defmodule Koba.Work.Evidence do
   `docs/specs/k23-steps-to-the-end.md`.
   """
 
-  alias Koba.{Observer, Repo, Trackers, Workspace}
+  alias Koba.{Observer, Repo}
   alias Koba.Tasks.{Catalog, Checks}
-  alias Koba.Work.{Attempts, Handoff, Questions}
+  alias Koba.Work.{Attempts, Handoff, Questions, Scope}
 
   # The steps that act outside the worktree.
   @acts [12, 16, 17]
@@ -63,7 +63,10 @@ defmodule Koba.Work.Evidence do
         Map.put(input, :others, others(run))
 
       step == 8 ->
-        Map.put(input, :question_commits, Questions.commits(run))
+        Map.merge(input, %{
+          question_commits: Questions.commits(run),
+          after_release: Scope.after_release(run, attempts)
+        })
 
       step == 9 ->
         Map.merge(input, %{
@@ -75,7 +78,11 @@ defmodule Koba.Work.Evidence do
         Map.put(input, :checks, checks(run.repository))
 
       step == 20 ->
-        Map.put(input, :proofs, proofs(attempts))
+        Map.merge(input, %{
+          proofs: proofs(attempts),
+          left_open: run.left_open || [],
+          tracker_writes: Koba.TrackerWrites.on?(run.repository)
+        })
 
       acts?(step) ->
         input
@@ -96,9 +103,7 @@ defmodule Koba.Work.Evidence do
 
   # Without the text, the steps that need it can still read the ticket by themselves.
   defp text(run) do
-    read = Application.get_env(:koba, :read_ticket, &Trackers.ticket/3)
-
-    case read.(run.repository, run.number, Workspace.config()) do
+    case Scope.ticket(run) do
       {:ok, ticket} ->
         comments =
           ticket.comments
@@ -110,7 +115,13 @@ defmodule Koba.Work.Evidence do
           |> elem(0)
           |> Enum.reject(&(&1.body == ""))
 
-        %{title: ticket.title, body: cut(ticket.body || "", @text), comments: comments}
+        %{
+          title: ticket.title,
+          body: cut(ticket.body || "", @text),
+          comments: comments,
+          # Only the number and the accounts of the comments that Koba left out. See `Koba.Trusted`.
+          omitted: Koba.Trusted.omitted_text(Map.get(ticket, :omitted))
+        }
 
       {:error, reason} ->
         %{
@@ -180,6 +191,24 @@ defmodule Koba.Work.Evidence do
   end
 
   @doc """
+  If the last checks are still for the branch: step 8 came after them and made no new commit, and they
+  passed in a clean worktree. Then only the plan or the evidence changed. When this is not sure, it is
+  false, and the checks run again. See `docs/specs/k42-no-loop.md`.
+  """
+  def checks_valid?(attempts) do
+    valid = Attempts.valid(attempts)
+
+    with %{state: state, kind: "program", handoff: %{"commit" => "" <> commit}} = commit_step
+         when state in ~w(done nothing_to_do) <- valid[8],
+         %{state: "done", kind: "program", proof: %{"status" => 0, "clean" => true} = proof} =
+           checks <- valid[9] do
+      checks.position < commit_step.position and proof["commit"] == commit
+    else
+      _ -> false
+    end
+  end
+
+  @doc """
   What a later review must read: the files with another digest than in the last review, and its open
   findings. Nil when only a full review is right. See `docs/specs/k50-model-of-a-step.md`.
   """
@@ -215,13 +244,17 @@ defmodule Koba.Work.Evidence do
     counted = Enum.reject(attempts, & &1.old)
     corrected = Enum.filter(counted, &(&1.step in [7, 9, 11] or &1.kind == "fix"))
     good = Enum.filter(corrected, &(&1.handoff != nil and &1.state in @good))
+    after_release = Scope.after_release(run, attempts)
+    criteria = (handoffs[3] || %{})["criteria"] || []
 
     %{
       base: "refs/remotes/origin/#{default_branch}",
       pushed: pushed(attempts),
       # The first push asked the owner, and a release or a deployment asks again.
       data_before: step != 12 and Enum.any?(acted(attempts), &lost_data?/1),
-      criteria: (handoffs[3] || %{})["criteria"] || [],
+      # The push and the release do not wait for a proof of the released system, and never count it.
+      criteria: Enum.reject(criteria, &Scope.waits?(&1, after_release)),
+      after_release: after_release,
       # An earlier proof still counts. The check looks at each one again.
       evidence: Enum.flat_map(good, &(&1.handoff["evidence"] || [])),
       owner_results: owner_results(step, handoffs),
@@ -347,7 +380,10 @@ defmodule Koba.Work.Evidence do
   defp review(counted) do
     with %{handoff: %{} = handoff, proof: %{"review" => review}} <-
            counted |> Enum.filter(&(&1.step == 10 and &1.state in @good)) |> List.last() do
-      Map.merge(review, Map.take(handoff, ~w(findings data)))
+      # A second session of the review gives `data` again, and the word of the first review counts.
+      first = Koba.Work.SecondReview.first(counted)
+      data = if first, do: Map.take(first.handoff, ~w(data)), else: %{}
+      review |> Map.merge(Map.take(handoff, ~w(findings data))) |> Map.merge(data)
     else
       _ -> nil
     end

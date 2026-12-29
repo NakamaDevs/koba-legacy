@@ -5,5 +5,7 @@ defmodule Koba.Observer.Failure do
   @primary_key {:repository, :string, autogenerate: false}
   schema "read_failures" do
     field :failed_at, :utc_datetime
+    # Why, in plain words, from `Koba.FailedReads`. It names a ticket that was not saved.
+    field :reason, :string
   end
 end

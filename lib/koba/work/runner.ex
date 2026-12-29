@@ -14,12 +14,15 @@ defmodule Koba.Work.Runner do
   alias Koba.Tasks.Lanes
 
   alias Koba.Work.{
+    Acceptance,
     Attempt,
     Attempts,
+    ControlFile,
     Decision,
     Events,
     Evidence,
     Heavy,
+    Messages,
     Models,
     Next,
     Notice,
@@ -30,8 +33,11 @@ defmodule Koba.Work.Runner do
     Rex,
     RexScope,
     Run,
+    Scope,
+    SecondReview,
     Server,
-    Steps
+    Steps,
+    Worktree
   }
 
   # The seconds after which Koba ends an attempt. `silent` is for a session without a new line, `tool`
@@ -83,7 +89,8 @@ defmodule Koba.Work.Runner do
   @doc false
   def take_turn(run, options) do
     run = Work.get(run.id)
-    if run.finished_at == nil, do: decide(run, options), else: :ok
+    # A paused run starts nothing. "Continue" calls this again. See `Koba.Work.Pause`.
+    if run.finished_at == nil and run.pause == nil, do: decide(run, options), else: :ok
   end
 
   defp decide(run, options) do
@@ -98,12 +105,17 @@ defmodule Koba.Work.Runner do
         run =
           if run.unchecked == unchecked?, do: run, else: Work.update(run, unchecked: unchecked?)
 
-        step = options[:step] || after_answer(questions, attempts)
+        gaps = Scope.gaps(run, attempts)
+        step = first(options[:step] || after_answer(questions, attempts), gaps)
 
         decision =
           if step && !Attempts.open(attempts),
             do: {:start, step},
-            else: Next.after_last(attempts, next_options(run, attempts, questions, instructions))
+            else:
+              Next.after_last(
+                attempts,
+                next_options(run, attempts, questions, instructions, gaps)
+              )
 
         act(decision, %{run | chosen_step: options[:step]}, attempts, instructions)
 
@@ -116,6 +128,10 @@ defmodule Koba.Work.Runner do
     end
   end
 
+  # No step goes around a criterion that Triage or the spec left out.
+  defp first(step, {at, _, _}) when step != nil and step > at, do: at
+  defp first(step, _gaps), do: step
+
   @doc """
   If step 9 has nothing to run, because the repository has no checks and names no program. Koba then
   has no evidence, and asks the owner before the first push.
@@ -125,12 +141,16 @@ defmodule Koba.Work.Runner do
       Evidence.checks(repository) == []
   end
 
-  defp next_options(run, attempts, questions, instructions) do
+  defp next_options(run, attempts, questions, instructions, gaps) do
     [
+      gaps: gaps,
       not_needed: not_needed(run, attempts, instructions),
       needed_steps:
         for(q <- questions, q.state == "open", not Evidence.koba?(q), do: q.needed_step),
       review_valid?: Evidence.review_valid?(attempts),
+      checks_valid?: Evidence.checks_valid?(attempts),
+      second_review?: SecondReview.needed?(attempts),
+      for_owner: Acceptance.for_owner(attempts),
       from:
         questions
         |> Enum.filter(&(limit?(&1) and &1.state != "open"))
@@ -140,14 +160,15 @@ defmodule Koba.Work.Runner do
   end
 
   defp limit?(question),
-    do: question.reason in ~w(koba:limit koba:evidence koba:control koba:results)
+    do: question.reason in ~w(koba:limit koba:evidence koba:control koba:results koba:scope)
 
   # The owner answered what Koba asked after the last attempt, so this step starts.
   defp after_answer(questions, attempts) do
     question =
       Enum.find(
         questions,
-        &(limit?(&1) and &1.state != "open" and &1.answer != nil and &1.line == length(attempts))
+        &(limit?(&1) and &1.state != "open" and &1.answer != nil and
+            (&1.line == length(attempts) or changed_answer?(&1, attempts)))
       )
 
     cond do
@@ -159,6 +180,63 @@ defmodule Koba.Work.Runner do
       true -> question.parts["again"] || question.needed_step
     end
   end
+
+  # The owner changed the answer about a control file, and Koba stopped what came after the question.
+  defp changed_answer?(%{reason: "koba:control", line: line}, attempts) do
+    later = Enum.drop(attempts, line)
+    later != [] and Enum.all?(later, &(&1.state == "stopped"))
+  end
+
+  defp changed_answer?(_question, _attempts), do: false
+
+  @doc """
+  If the owner can still change the answer to this question about a control file: the answer was not a
+  stop, and no commit and no action came after it. See `docs/specs/k28-ask-at-once.md`.
+  """
+  def can_change?(
+        %{reason: "koba:control", state: "answered", answer: answer} = question,
+        attempts
+      )
+      when answer != "Stop" do
+    later = Enum.drop(attempts, question.line)
+
+    not Enum.any?(later, fn attempt ->
+      (attempt.step == 8 and attempt.state in ~w(done nothing_to_do)) or
+        (Evidence.acts?(attempt.step) and attempt.kind == "program" and
+           attempt.state != "returned")
+    end)
+  end
+
+  def can_change?(_question, _attempts), do: false
+
+  @doc """
+  Opens the question about a control file again. The caller stopped the open attempt first. The files get
+  the text that the gate saw, so "Take it out" is undone, and the owner decides again.
+  """
+  def change_answer(run, question) do
+    restored = restore(run, question.parts["control"])
+    Questions.reopen([%{question | selected: nil}])
+
+    message =
+      "You can answer the question about the control files again." <>
+        if(restored == :ok, do: "", else: " Koba could not put the files back: #{restored}")
+
+    Work.update(run, state: "waits", message: message)
+    :ok
+  end
+
+  defp restore(%{server: nil} = run, %{"commit" => "" <> commit, "files" => [_ | _] = files}) do
+    folder = Path.join(run.clone, run.folder)
+    words = ["git", "-C", folder, "checkout", commit, "--"] ++ Enum.map(files, &":(literal)#{&1}")
+
+    case Command.run(words, timeout: 30, env: Work.environment()) do
+      {_, 0} -> :ok
+      {output, _} -> String.trim(output)
+    end
+  end
+
+  defp restore(_run, _control),
+    do: "the worktree is on another computer. Look at the files there."
 
   # Step 4 has no session: a question stops only the step that needs its answer.
   defp not_needed(run, attempts, instructions) do
@@ -197,25 +275,19 @@ defmodule Koba.Work.Runner do
     end
   end
 
-  defp act({:start, step}, run, attempts, instructions) do
-    programs = programs(run, step, instructions)
-
-    cond do
-      programs != [] -> start(run, attempts, step, "program", nil, instructions)
-      step in @owner -> owner(run, attempts, step, instructions)
-      true -> claude(run, attempts, step, "claude", instructions)
-    end
+  # Each step needs the worktree, and a look opens no tab.
+  defp act({action, _} = decision, run, attempts, instructions)
+       when action in [:start, :claude, :fix, :break, :verify, :owner] do
+    if problem = Worktree.refusal(run),
+      do: stop(Work.get(run.id), "failed", problem),
+      else: begin(decision, run, attempts, instructions)
   end
-
-  defp act({:claude, step}, run, attempts, instructions),
-    do: claude(run, attempts, step, "claude", instructions)
-
-  defp act({:fix, step}, run, attempts, instructions),
-    do: claude(run, attempts, step, "fix", instructions)
 
   defp act({:ask, kind, step, text}, run, attempts, _) do
     last = List.last(attempts)
-    reason = if kind in [:evidence, :control, :results], do: to_string(kind), else: "limit"
+
+    reason =
+      if kind in [:evidence, :control, :results, :scope], do: to_string(kind), else: "limit"
 
     parts =
       case kind do
@@ -225,8 +297,12 @@ defmodule Koba.Work.Runner do
         :results ->
           results_parts(run, last, step)
 
+        :scope ->
+          scope_parts(run, attempts, step)
+
         _ ->
-          kind |> parts(run, last, step, in_words(text, attempts)) |> tried(kind, run, attempts)
+          words = if kind == :evidence, do: all_in_words(last, text, attempts), else: text
+          kind |> parts(run, last, step, in_words(words, attempts)) |> tried(kind, run, attempts)
       end
 
     Questions.ask_koba(run, last, reason, step, parts)
@@ -244,10 +320,52 @@ defmodule Koba.Work.Runner do
   # The run stays the agent of the ticket, as an agent with one conversation, so the ticket is "done".
   defp act(:done, run, attempts, _) do
     message = List.last(attempts).message
+    # The program of step 20 already did this. Claude can also do this step, or nobody.
+    {run, problem} = if run.left_open == nil, do: Scope.finish(run, attempts), else: {run, nil}
+    # After the list of the open criteria, because only a complete ticket gets the state done.
+    told = Koba.Work.Report.tell(run, attempts)
 
-    run
-    |> Work.update(state: "waits", step: 20, step_text: nil, message: message)
-    |> Notice.stopped(:done)
+    # The status "Done" and the release on the board. They wait in the outbox when the tracker does not answer.
+    if run.left_open == [], do: Koba.TrackerWrites.finished(run)
+    message = [message, problem, told] |> Enum.filter(& &1) |> Enum.join(" ")
+    run = Work.update(run, state: "waits", step: 20, step_text: nil, message: message)
+
+    # All steps ended well, so the tabs of the steps and the session close. After an error they stay (#72).
+    Koba.Work.Tabs.close_later(run)
+    Notice.stopped(run, if(run.left_open == [], do: :done, else: :open))
+  end
+
+  defp begin({:start, step}, run, attempts, instructions) do
+    run = Scope.start(run, step, attempts)
+    programs = programs(run, step, instructions)
+
+    cond do
+      programs != [] -> start(run, attempts, step, "program", nil, instructions)
+      # A session accepts what it can prove. The owner then tests only the rest. See `Koba.Work.Acceptance`.
+      step == 15 -> claude(run, attempts, step, "claude", instructions)
+      step in @owner -> owner(run, attempts, step, instructions)
+      true -> claude(run, attempts, step, "claude", instructions)
+    end
+  end
+
+  # The second sessions of the review, see `Koba.Work.SecondReview`.
+  defp begin({role, step}, run, attempts, instructions) when role in [:break, :verify],
+    do: second(run, attempts, step, to_string(role), instructions)
+
+  defp begin({:owner, step}, run, attempts, instructions),
+    do: owner(run, attempts, step, instructions)
+
+  defp begin({:claude, step}, run, attempts, instructions),
+    do: claude(run, attempts, step, "claude", instructions)
+
+  defp begin({:fix, step}, run, attempts, instructions),
+    do: claude(run, attempts, step, "fix", instructions)
+
+  defp second(run, attempts, step, role, instructions) do
+    case Work.step_prompt(run, step, attempts, instructions: instructions, role: role) do
+      {:ok, prompt} -> start_step(run, attempts, step, "claude", prompt, instructions, role)
+      {:error, message} -> stop(run, "failed", message)
+    end
   end
 
   defp claude(run, attempts, step, kind, instructions) do
@@ -262,15 +380,60 @@ defmodule Koba.Work.Runner do
     end
   end
 
-  defp start(run, attempts, step, kind, prompt, instructions) do
+  # A release of the queue can already have the commit of this ticket. Step 16 then makes no second one.
+  # See decision 17 of `docs/specs/k86-release-in-the-queue.md`.
+  defp start(run, attempts, 16, kind, prompt, instructions) when kind in ["program", "claude"] do
+    case Koba.Releases.released(run, attempts) do
+      nil -> start_step(run, attempts, 16, kind, prompt, instructions)
+      task -> released(run, attempts, kind, task)
+    end
+  end
+
+  defp start(run, attempts, step, kind, prompt, instructions),
+    do: start_step(run, attempts, step, kind, prompt, instructions)
+
+  defp released(run, attempts, kind, task) do
+    fields = [
+      state: "done",
+      message:
+        "The release #{task.version} already has the work of this ticket, so step 16 makes no other one.",
+      handoff: %{"commit" => task.commit, "version" => task.version, "release_task" => task.id},
+      finished_at: DateTime.utc_now(:second)
+    ]
+
+    result =
+      Repo.transaction(fn ->
+        with %Run{} <- lock(run.id),
+             {:ok, attempt} <- Attempts.start(run, attempts, 16, kind, fields) do
+          attempt
+        else
+          _ -> Repo.rollback(:exists)
+        end
+      end)
+
+    case result do
+      {:ok, _attempt} ->
+        Work.broadcast()
+        next(run)
+
+      _ ->
+        :ok
+    end
+  end
+
+  defp start_step(run, attempts, step, kind, prompt, instructions, role \\ nil) do
     state = if kind == "program", do: "working", else: "starting"
 
     limit = if kind == "program", do: limit(run, step, instructions)
 
     model =
-      if kind != "program", do: Models.choose(Work.setting().models, attempts, step, kind)
+      if kind != "program",
+        do:
+          Models.choose(Work.setting().models, attempts, step, kind) ||
+            Koba.Workspaces.Policy.model(run)
 
     fields = [state: state, prompt: prompt || "", limit: limit, asked_model: model]
+    fields = if role, do: Keyword.put(fields, :role, role), else: fields
 
     fields =
       if run.place == "rex",
@@ -299,6 +462,10 @@ defmodule Koba.Work.Runner do
 
       {:error, {:profile, message}} ->
         stop(run, "failed", message)
+
+      # Each permitted subscription is at its limit. The step waits for the first reset, and nothing fails.
+      {:error, {:quota, time}} ->
+        queue(run, step, {:usage, time}, Queue.held({:usage, time}))
 
       # Another process was first, or the owner stopped the run.
       {:error, _} ->
@@ -341,6 +508,8 @@ defmodule Koba.Work.Runner do
     result =
       Repo.transaction(fn ->
         with %Run{} = now <- lock(run.id),
+             # The same lock as the pause, so no step starts after it.
+             if(now.pause, do: Repo.rollback(:paused)),
              # A step of the owner is not work of Koba, so nothing holds it.
              hold = if(kind != "owner", do: Queue.hold(run, step, attempts, kind)),
              if(hold, do: Repo.rollback({:hold, hold})),
@@ -352,6 +521,7 @@ defmodule Koba.Work.Runner do
           {attempt, now.queued_at}
         else
           {:error, {:profile, _} = reason} -> Repo.rollback(reason)
+          {:error, {:quota, _} = reason} -> Repo.rollback(reason)
           _ -> Repo.rollback(:exists)
         end
       end)
@@ -372,8 +542,14 @@ defmodule Koba.Work.Runner do
   ## The questions of Koba
 
   defp parts(kind, run, last, step, text) do
-    missing = List.first((last.proof || %{})["missing"] || [])
-    data? = missing["reason"] == "destroys_data"
+    missing = (last.proof || %{})["missing"] || []
+    data? = Enum.any?(missing, &(&1["reason"] == "destroys_data"))
+
+    # The earliest step that can make a part of the evidence. Its session gets all that is missing.
+    back =
+      Enum.min(for(%{"step" => step} when is_integer(step) <- missing, do: step), fn -> nil end)
+
+    url = "/tickets/#{run.repository}/#{run.number}"
 
     {question, yes, reason} =
       case kind do
@@ -406,11 +582,11 @@ defmodule Koba.Work.Runner do
       end
 
     again =
-      if missing["step"],
+      if back,
         do: [
           %{
             "name" => "Try again",
-            "result" => "Koba goes back to step #{missing["step"]} to make the evidence.",
+            "result" => "Koba goes back to step #{back} to make the evidence.",
             "can_undo" => true
           }
         ],
@@ -426,20 +602,25 @@ defmodule Koba.Work.Runner do
     %{
       "question" => question,
       "why_now" => short(text, 600),
-      "facts" => [
-        %{
-          "text" => short(last.message || text, 400),
-          "url" => "/tickets/#{run.repository}/#{run.number}"
-        }
-      ],
+      "facts" => facts(kind, missing, last.message || text, url),
       "answers" => [yes] ++ again ++ [@stop],
       "recommended" => %{"answer" => recommended, "reason" => reason},
       "waits" => "Step #{step} and all steps after it.",
       "continues" => "Nothing. Koba waits for your answer.",
       # Where Koba goes on when the answer is not a yes for the action itself.
-      "again" => missing["step"]
+      "again" => back
     }
   end
+
+  # Each condition that the gate misses is one fact, so the owner sees all of them.
+  defp facts(:evidence, [_ | _] = missing, _text, url),
+    do:
+      for(
+        %{"text" => text} <- Enum.take(missing, 8),
+        do: %{"text" => short(text, 400), "url" => url}
+      )
+
+  defp facts(_kind, _missing, text, url), do: [%{"text" => short(text, 400), "url" => url}]
 
   # The owner reads what the criteria say, and not their identifiers.
   defp in_words("No evidence for " <> ids = text, attempts) do
@@ -453,6 +634,12 @@ defmodule Koba.Work.Runner do
   end
 
   defp in_words(text, _attempts), do: text
+
+  # All that the gate misses, each part in the words of the owner.
+  defp all_in_words(%{proof: %{"missing" => [_ | _] = missing}}, _text, attempts),
+    do: Enum.map_join(missing, ". ", &in_words(&1["text"], attempts))
+
+  defp all_in_words(_last, text, attempts), do: in_words(text, attempts)
 
   # The owner said "Go on", and the step failed again before it ended well. A third time gives the same.
   defp tried(parts, kind, run, attempts) when kind in [:failure, :refused] do
@@ -528,19 +715,59 @@ defmodule Koba.Work.Runner do
     }
   end
 
+  # Only a change of the ticket can help now. No answer makes the scope smaller.
+  defp scope_parts(run, attempts, step) do
+    {_, _, items} = Scope.gaps(run, attempts)
+    url = "/tickets/#{run.repository}/#{run.number}"
+    count = if length(items) == 1, do: "1 criterion", else: "#{length(items)} criteria"
+    says = if step == 2, do: "Triage", else: "The spec"
+
+    %{
+      "question" => "Can you correct the criteria of this ticket?",
+      "why_now" =>
+        "#{says} has no way to a proof for #{count}. Koba does all criteria of a ticket, so no file changes " <>
+          "before this is clear.",
+      "facts" => [%{"text" => "Each criterion and its reason is below.", "url" => url}],
+      "answers" => [
+        %{
+          "name" => "Check again",
+          "result" => "Koba reads the ticket again, and does step 2 again.",
+          "can_undo" => true
+        },
+        @stop
+      ],
+      "recommended" => %{
+        "answer" => "Check again",
+        "reason" =>
+          "Change the criteria in the ticket first, or tell the agent how to prove them."
+      },
+      "waits" => "Step #{step + 1} and all steps after it.",
+      "continues" => "Nothing. Koba waits for your answer.",
+      "again" => 2,
+      "scope" => for(item <- items, do: Map.take(item, ~w(id text reason)))
+    }
+  end
+
   # A file that controls the checks or the agents is not in the plan. No step can permit it. "Accept all
-  # recommendations" must not permit it either, so the recommended answer is not the yes.
+  # recommendations" must not permit it either, so the yes is never the recommended answer. The facts decide
+  # what Koba recommends, and without a fact against the change it recommends nothing.
   defp control_parts(run, attempts, step, text) do
     %{"control" => control, "commit" => commit} = List.last(attempts).proof
     files = control["files"] |> Map.keys() |> Enum.sort()
+    explained = ControlFile.explain(control, attempts)
+    without = explained["files"] |> Enum.map(& &1["without"]) |> Enum.uniq() |> Enum.join(" ")
 
-    %{
+    parts = %{
       "question" => "May this ticket change files that control the checks or the agents?",
       "why_now" => short("#{text}. Only you can permit this.", 300),
       "facts" => [
         %{
           "text" =>
             "The plan does not name these files, and nothing was pushed with this change.",
+          "url" => "/tickets/#{run.repository}/#{run.number}"
+        },
+        %{
+          "text" => short(explained["review"], 400),
           "url" => "/tickets/#{run.repository}/#{run.number}"
         }
       ],
@@ -553,15 +780,16 @@ defmodule Koba.Work.Runner do
         },
         %{
           "name" => "Take it out",
-          "result" => "Step 11 removes the change of these files, and then the run goes on.",
+          "result" =>
+            short(
+              "Step 11 removes the change of these files, and then the run goes on. #{without} " <>
+                "You can change this answer until step 11 has its commit.",
+              400
+            ),
           "can_undo" => true
         },
         @stop
       ],
-      "recommended" => %{
-        "answer" => "Take it out",
-        "reason" => "The plan does not have this change, and it can make the other checks weaker."
-      },
       "waits" => "Step #{step} and all steps after it.",
       "continues" => "Nothing. Koba waits for your answer.",
       "again" => 11,
@@ -571,9 +799,16 @@ defmodule Koba.Work.Runner do
         "diff" => control["diff"],
         "cut" => control["cut"],
         "hidden" => control["hidden"],
-        "reasons" => Evidence.reasons(attempts, files)
+        "reasons" => explained["reasons"],
+        "explained" => explained["files"],
+        "review" => explained["review"]
       }
     }
+
+    # Without a recommendation, "Accept all recommendations" leaves this question open.
+    if explained["recommended"],
+      do: Map.put(parts, "recommended", explained["recommended"]),
+      else: parts
   end
 
   # Only the owner can do this step, so it has no session and no tab.
@@ -602,11 +837,10 @@ defmodule Koba.Work.Runner do
 
     {question, facts} =
       if step == 15 do
-        criteria = (Attempts.handoffs(attempts)[3] || %{})["criteria"] || []
-
+        # Only what the acceptance did not prove, or what is for the owner because of its risk.
         facts =
-          for %{"owner" => true} = criterion <- criteria,
-              do: "#{criterion["id"]}: #{criterion["text"]}"
+          for criterion <- Acceptance.for_owner(attempts),
+              do: short("#{criterion["id"]}: #{criterion["text"]} #{criterion["why"]}", 400)
 
         {"Did your test of these points pass?", facts}
       else
@@ -694,7 +928,12 @@ defmodule Koba.Work.Runner do
   end
 
   @doc "The next sessions get these words of the owner."
-  def words(run, text), do: Work.update(run, prompt: String.trim("#{run.prompt}\n\n#{text}"))
+  def words(run, text) do
+    # After an error, the page gives the same words again.
+    if String.contains?(run.prompt, text),
+      do: run,
+      else: Work.update(run, prompt: String.trim("#{run.prompt}\n\n#{text}"))
+  end
 
   ## One attempt
 
@@ -735,11 +974,14 @@ defmodule Koba.Work.Runner do
         step_text: label,
         message: nil,
         block: if(run.rex_scope, do: run.block),
-        events: []
+        events: [],
+        left_open: if(attempt.step == 20, do: run.left_open)
       )
 
     result =
-      with :ok <- RexScope.check(run), :ok <- Profiles.check(run, attempt, how) do
+      with :ok <- RexScope.check(run),
+           :ok <- Profiles.check(run, attempt, how),
+           :ok <- Profiles.ready(run, attempt, prompt) do
         command(run, attempts, attempt, how, prompt, instructions)
       end
 
@@ -774,8 +1016,13 @@ defmodule Koba.Work.Runner do
          {:ok, instructions} <-
            if(instructions, do: {:ok, instructions}, else: Instructions.read(run.repository)) do
       branch = Workspace.default_branch(run.repository, folder)
+      {run, problem} = if attempt.step == 20, do: Scope.finish(run, before), else: {run, nil}
       input = Evidence.input(run, attempt.step, before, branch, Work.acting(instructions))
+      input = if problem, do: Map.put(input, :read_problem, problem), else: input
       programs = programs(run, attempt.step, instructions)
+
+      # Step 9 runs its independent checks as a workflow first (#140). The program gets the results.
+      input = Koba.Workflow.Checks.before(run, attempt, programs, input)
       command = Work.program_command(run, attempt, branch, input, programs)
 
       descriptor =
@@ -1017,7 +1264,15 @@ defmodule Koba.Work.Runner do
   # The first step can end before Rex gives the ID of its tab. So nobody reads the attempt before its
   # tab is in the database, and this looks at it directly after that.
   defp tab(run, attempt, label, command) do
-    case Rex.tab(run, Work.label(run), label, command) do
+    command = Koba.Work.Environment.wrap(run, command)
+    old = old_tab(run, attempt)
+
+    result =
+      if old,
+        do: again_in_tab(run, attempt, old, label, command),
+        else: Rex.tab(run, Work.label(run), label, command)
+
+    case result do
       {:ok, session, window, block} ->
         opened(run, attempt, session, window, block)
 
@@ -1032,7 +1287,60 @@ defmodule Koba.Work.Runner do
     end
   end
 
+  # The tab of this step, when Koba saved it and its program ended. A tab that the owner closed, or one
+  # whose program still works, is not for a new program (#72).
+  defp old_tab(%{session: "" <> _} = run, attempt) do
+    old = run |> Attempts.list() |> Attempts.tab(attempt.step)
+    if old && Rex.state(%{run | block: old.block}) == :ended, do: old
+  end
+
+  defp old_tab(_run, _attempt), do: nil
+
+  # The text of the old try goes into its folder first, because the new program takes its place.
+  defp again_in_tab(run, attempt, old, label, command) do
+    with {:ok, text} <- Rex.text(run, old.block), do: keep_text(run, old, text)
+
+    case Rex.reuse(run, old.window, old.block, label, command) do
+      {:ok, _session, _window, _block} = result ->
+        if old.id != attempt.id,
+          do:
+            Repo.update_all(from(a in Attempt, where: a.id == ^old.id),
+              set: [window: nil, block: nil]
+            )
+
+        result
+
+      # Nothing started in the old tab, so the step gets a new one.
+      {:error, _message} ->
+        Rex.tab(run, Work.label(run), label, command)
+
+      unknown ->
+        unknown
+    end
+  end
+
+  defp keep_text(%{server: nil} = run, old, text) do
+    folder = Path.join([Work.home(), ".koba/runs", run.id, old.id])
+    stamp = DateTime.utc_now() |> DateTime.to_unix()
+    with :ok <- File.mkdir_p(folder), do: File.write(Path.join(folder, "tab-#{stamp}.txt"), text)
+  end
+
+  defp keep_text(run, old, text),
+    do: Rex.write(run.server, ".koba/runs/#{run.id}/#{old.id}/tab.txt", text)
+
+  # The program `tab` of an agent opens its tabs in the session of the ticket. See `priv/work/tab.pl`.
+  defp note_session(%{server: nil} = run, session) do
+    folder = Path.join([Work.home(), ".koba/runs", run.id])
+    with :ok <- File.mkdir_p(folder), do: File.write(Path.join(folder, "session"), session)
+  end
+
+  defp note_session(run, session) do
+    if run.session != session,
+      do: Rex.write(run.server, ".koba/runs/#{run.id}/session", session)
+  end
+
   defp opened(run, attempt, session, window, block, found? \\ false) do
+    note_session(run, session)
     # In an outage this waits, because Koba would not know the tab.
     opened =
       Database.wait(fn ->
@@ -1068,7 +1376,11 @@ defmodule Koba.Work.Runner do
       # The time in the queue of the agents is not work.
       Attempts.update(attempt, watched_at: DateTime.utc_now(:second))
       if attempt.kind != "program", do: Work.update(run, state: "working")
-      Command.run(command, timeout: whole(attempt) + 60, env: Work.environment())
+
+      Command.run(Koba.Work.Environment.wrap(run, command),
+        timeout: whole(attempt) + 60,
+        env: Work.environment()
+      )
     end
 
     # A program can wait for a person, so it takes no place from the agents.
@@ -1117,7 +1429,14 @@ defmodule Koba.Work.Runner do
     work = fn ->
       Attempts.update(attempt, watched_at: DateTime.utc_now(:second))
       if attempt.kind != "program", do: Work.update(run, state: "working")
-      Detached.run(run, attempt, word, command, whole(attempt) + 60)
+
+      Detached.run(
+        run,
+        attempt,
+        word,
+        Koba.Work.Environment.wrap(run, command),
+        whole(attempt) + 60
+      )
     end
 
     result = if attempt.kind == "program", do: work.(), else: Lanes.run("agents", work)
@@ -1311,6 +1630,8 @@ defmodule Koba.Work.Runner do
 
     cond do
       run.finished_at -> :ok
+      # Nothing of a paused run works. A program that pushes or deploys goes on to its end.
+      run.pause != nil and Koba.Work.Pause.holds?(run, attempt || nil) -> :ok
       # The server starts it when there is a place.
       !attempt and run.queued_at != nil -> :ok
       # Koba stopped between two steps, or another process starts the next one now.
@@ -1319,6 +1640,8 @@ defmodule Koba.Work.Runner do
       attempt.state == "waits" and (attempt.proof || %{})["recovery_hold"] == true -> :ok
       run.place == "headless" -> show(run, attempt, check?)
       error = scope_error(run, attempt) -> recovery_wait(run, error)
+      # The checks of step 9 work before the tab opens (#140), so no tab is missing.
+      Koba.Workflow.Checks.busy?(attempt) -> :ok
       attempt.block == nil -> if check?, do: find(run, Attempts.list(run), attempt), else: :ok
       true -> follow(run, attempt, check?)
     end
@@ -1331,6 +1654,7 @@ defmodule Koba.Work.Runner do
 
     cond do
       attempt.finished_at ->
+        if attempt.state == "failed", do: clear(run, attempt)
         next(run)
 
       now == :remind ->
@@ -1346,6 +1670,19 @@ defmodule Koba.Work.Runner do
 
       true ->
         :ok
+    end
+  end
+
+  # A start that failed leaves no empty tab. The text of its error is on the page. The other tabs stay.
+  defp clear(run, attempt) do
+    with {:ok, text} <- Work.file(run, path(run, attempt)), true <- Events.never_began?(text) do
+      tab = from(a in Attempt, where: a.id == ^attempt.id and not is_nil(a.block))
+
+      # Two processes can see the same end, and only the first one closes the tab.
+      if match?({1, _}, Repo.update_all(tab, set: [window: nil, block: nil])) do
+        Rex.close(%{run | block: attempt.block})
+        Work.update(Work.get(run.id), block: nil)
+      end
     end
   end
 
@@ -1440,7 +1777,8 @@ defmodule Koba.Work.Runner do
 
     with {:ok, text} <- Work.file(run, path(run, attempt)),
          {changes, _now} <- Outcome.read(text, %{attempt | seen: 0}),
-         {:ok, true} <- Repo.transaction(fn -> shown(run.id, attempt, changes) end) do
+         {:ok, true} <-
+           Repo.transaction(fn -> shown(run.id, attempt, changes, Events.prompted?(text)) end) do
       Work.broadcast()
     end
 
@@ -1448,13 +1786,14 @@ defmodule Koba.Work.Runner do
   end
 
   # The end of the program can come after the read of this text. Then its message is newer.
-  defp shown(id, attempt, changes) do
+  defp shown(id, attempt, changes, prompted?) do
     run = lock(id)
 
     if run && Repo.get(Attempt, attempt.id).seen == attempt.seen && changes.events != run.events do
       waits = if changes[:state] == "waits", do: waits(Map.merge(attempt, changes))
       Work.save(run, events: changes.events, message: waits)
       if changes[:model], do: Attempts.update(attempt, model: changes.model)
+      if prompted?, do: Messages.got(run, attempt.prompt)
       true
     end
   end
@@ -1465,6 +1804,13 @@ defmodule Koba.Work.Runner do
     with {:ok, text} <- Work.file(run, path(run, attempt)),
          {:ok, {%Attempt{} = attempt, now, slow}} <-
            Repo.transaction(fn -> save(run.id, attempt.id, text) end) do
+      # The tokens and the limit of the subscription. A limit can give the step to another profile.
+      attempt = Koba.Work.Subscriptions.seen(run, attempt, text)
+
+      # The proof that the agent has a message of the owner, and that it answered (#157).
+      if text =~ ~s("event":"typed") or text =~ ~s("event":"got"),
+        do: Koba.Work.Messages.proof(run, attempt, text)
+
       if attempt.step == 9 and attempt.kind == "program" and attempt.finished_at != nil,
         do: Koba.Workflow.record_checks(run, attempt)
 
@@ -1500,6 +1846,8 @@ defmodule Koba.Work.Runner do
 
       attempt = Attempts.update(attempt, changes)
       if attempt.finished_at && attempt.handoff, do: keep(run, attempt)
+      if Events.prompted?(text), do: Messages.got(run, attempt.prompt)
+      if Events.never_began?(text), do: Messages.lost(run, attempt.message)
 
       with %{"gone" => [_ | _] = commits} when attempt.finished_at != nil <- attempt.proof,
            do: Questions.close_gone(run, commits)
@@ -1535,6 +1883,7 @@ defmodule Koba.Work.Runner do
       })
     end
 
+    Koba.Memory.keep(run, attempt)
     Questions.ask(run, attempt, attempt.handoff["questions"] || [])
   end
 
@@ -1593,6 +1942,9 @@ defmodule Koba.Work.Runner do
   Goes on after a new start of Koba. A headless program ended with Koba, so its attempt starts again:
   a session continues its conversation, and an action first looks if it is already done.
   """
+  # A paused run stays paused after a new start of Koba.
+  def resume(%{pause: "" <> _}), do: :ok
+
   def resume(%{engine: "flow"} = run) do
     case RexScope.check(run) do
       :ok -> Engine.resume(run)
@@ -1607,6 +1959,7 @@ defmodule Koba.Work.Runner do
 
     cond do
       run.finished_at -> :ok
+      run.pause != nil -> :ok
       attempt == nil and run.queued_at != nil -> :ok
       attempt == nil -> if run.state != "waits", do: next(run), else: :ok
       attempt.kind == "owner" -> :ok
@@ -1627,6 +1980,9 @@ defmodule Koba.Work.Runner do
 
     cond do
       run.finished_at != nil or attempt == nil or attempt.kind == "owner" ->
+        :ok
+
+      run.pause != nil or attempt.state == "paused" ->
         :ok
 
       error = scope_error(run, attempt) ->
@@ -1906,6 +2262,78 @@ defmodule Koba.Work.Runner do
       attempt.resume_at -> rest(run, attempts, attempt)
       Work.talked?(attempt) -> launch(run, attempts, attempt, "resume", @again)
       true -> launch(run, attempts, attempt, "start", attempt.prompt)
+    end
+  end
+
+  @doc """
+  The programs of a run that pauses ended. This reads the last lines of the open attempt, and then the
+  attempt is `paused`: it is open, and nothing of it works. An attempt that gave its result ended as usual.
+  """
+  def pause_attempt(run) do
+    attempt = run |> Attempts.list() |> Attempts.open()
+
+    if attempt && attempt.kind != "owner" do
+      {attempt, _} = read(%{run | block: attempt.block || run.block}, attempt)
+
+      if attempt.finished_at == nil and Attempts.open?(attempt),
+        do: Attempts.update(attempt, state: "paused", resume_at: nil, watched_at: nil)
+    end
+
+    Work.broadcast()
+    :ok
+  end
+
+  @doc """
+  Goes on after a pause, in the same attempt. A session continues its conversation with `--resume`, and it
+  gets the words of the owner when there are some. A program starts again, and an action first looks if it
+  is already done. When the pause came between two steps, the next step starts.
+  """
+  def continue(run, text \\ nil) do
+    run = Work.get(run.id)
+    attempts = Attempts.list(run)
+    attempt = Attempts.open(attempts)
+
+    cond do
+      run.finished_at != nil or run.pause != nil ->
+        :ok
+
+      attempt == nil ->
+        run = if text, do: words(run, text), else: run
+
+        if run.queued_at == nil and run.state in ~w(pending starting working),
+          do: go(run),
+          else: :ok
+
+      attempt.state != "paused" ->
+        :ok
+
+      true ->
+        attempt = Attempts.update(attempt, state: "working", watched_at: nil, quiet: 0)
+
+        prompt =
+          "The owner paused this step, so your program ended. Go on with this step now. A command " <>
+            "that worked at that time ended: look at its result before you start it again. At the end, " <>
+            "give your result with the tool StructuredOutput." <>
+            if(text, do: "\n\nThe owner says:\n#{text}", else: "")
+
+        cond do
+          attempt.kind == "program" ->
+            # The program of a step that Koba can stop changes nothing outside, so it starts again.
+            attempt =
+              Attempts.update(attempt, proof: Map.delete(attempt.proof || %{}, "program_launch"))
+
+            launch(run, attempts, attempt, "start", attempt.prompt)
+
+          Work.talked?(attempt) ->
+            launch(run, attempts, attempt, "resume", prompt)
+
+          true ->
+            launch(run, attempts, attempt, "start", attempt.prompt)
+        end
+
+        if run.engine == "flow" and Repo.get!(Attempt, attempt.id).finished_at != nil,
+          do: Engine.go(run),
+          else: :ok
     end
   end
 

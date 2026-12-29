@@ -6,7 +6,8 @@ defmodule Koba.Work.Attempts do
   alias Koba.Repo
   alias Koba.Work.Attempt
 
-  @open ~w(starting working waits)
+  # A paused attempt is open, and nothing of it works. See `Koba.Work.Pause`.
+  @open ~w(starting working waits paused)
   @ended_well ~w(done nothing_to_do changes_needed not_needed)
 
   @doc "The attempt that did not end, or nil. A run has at most one."
@@ -54,6 +55,22 @@ defmodule Koba.Work.Attempts do
   def update(attempt, changes),
     do: attempt |> Ecto.Changeset.change(changes) |> Repo.update!()
 
+  # GitHub and Linear need a moment after a push or a merge to close the ticket.
+  @moment 5 * 60
+
+  @doc "If the push, the merge, or the release of this run closed its ticket at this time."
+  def closed?(_run, nil), do: false
+
+  def closed?(run, closed_at) do
+    Enum.any?(list(run), fn attempt ->
+      attempt.step in [12, 16] and attempt.kind == "program" and
+        attempt.state in ["done" | @open] and
+        DateTime.compare(attempt.started_at, closed_at) != :gt and
+        (attempt.finished_at == nil or
+           DateTime.diff(closed_at, attempt.finished_at) <= @moment)
+    end)
+  end
+
   @doc "The newest attempt of each step that counts, by step."
   def valid(attempts) do
     for attempt <- Enum.sort_by(attempts, & &1.attempt),
@@ -87,6 +104,8 @@ defmodule Koba.Work.Attempts do
       )
 
     cond do
+      Map.get(attempt, :role) == "break" -> "#{name}, break it (#{count})"
+      Map.get(attempt, :role) == "verify" -> "#{name}, verify (#{count})"
       fix? -> "#{name}, fix #{count}"
       count > 1 -> "#{name} (#{count})"
       true -> name

@@ -10,7 +10,7 @@ defmodule Koba.Work.Notice do
   alias Koba.Tasks.Watcher
   alias Koba.Work.{Attempts, Question, Run}
 
-  @doc "`kind` is `:question`, `:failed`, or `:done`."
+  @doc "`kind` is `:question`, `:failed`, `:done`, or `:open` when a criterion has no proof."
   def stopped(run, kind) do
     # An answer to one of two questions leaves the same stop, and it needs no second notification.
     attempts = length(Attempts.list(run))
@@ -19,7 +19,7 @@ defmodule Koba.Work.Notice do
 
     # Two processes can see the same stop, and only one of them changes the row.
     new = from(r in Run, where: r.id == ^run.id and (is_nil(r.told) or r.told != ^key))
-    text = text(kind, run.step)
+    text = text(kind, run)
 
     # Both or none, so that no stop gets lost when Koba ends here.
     {:ok, notice} =
@@ -50,8 +50,20 @@ defmodule Koba.Work.Notice do
     end)
   end
 
-  defp text(:done, _step), do: "All steps are done."
-  defp text(:failed, nil), do: "The run stopped with an error."
-  defp text(:failed, step), do: "Step #{step} stopped with an error."
-  defp text(:question, step), do: "Step #{step} needs your answer."
+  defp text(:done, _run), do: "All steps are done."
+
+  defp text(:open, run) do
+    count =
+      case run.left_open do
+        nil -> ""
+        [_] -> " 1 criterion is open."
+        open -> " #{length(open)} criteria are open."
+      end
+
+    "All steps ended. The ticket is still open.#{count}"
+  end
+
+  defp text(:failed, %{step: nil}), do: "The run stopped with an error."
+  defp text(:failed, %{step: step}), do: "Step #{step} stopped with an error."
+  defp text(:question, %{step: step}), do: "Step #{step} needs your answer."
 end

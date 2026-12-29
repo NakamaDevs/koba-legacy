@@ -19,8 +19,19 @@ defmodule Koba.Work.Profile do
   def models("claude-code"), do: Models.names()
   def models(_), do: ["default"]
 
+  @billing ~w(subscription paid)
+
+  def billing, do: @billing
+
+  @doc "If the profile uses a key that has a price for each token, and not a subscription."
+  def paid?(profile), do: profile["billing"] == "paid"
+
   def validate(attrs, nodes) when is_map(attrs) do
-    with true <- Enum.sort(Map.keys(attrs)) == Enum.sort(@fields),
+    # A profile from before K101 has no billing, and it used the subscription.
+    attrs = Map.put_new(attrs, "billing", "subscription")
+
+    with true <- Enum.sort(Map.keys(attrs)) == Enum.sort(["billing" | @fields]),
+         true <- attrs["billing"] in @billing,
          true <- is_binary(attrs["id"]) and attrs["id"] =~ ~r/\A[a-z][a-z0-9-]{0,31}\z/,
          true <- List.keymember?(@adapters, attrs["adapter"], 0),
          true <- attrs["account"] in @accounts,

@@ -116,6 +116,7 @@ defmodule Koba.Tickets.Progress do
 
         %Finding{
           state: state(step.number),
+          waiting_for: wait(step.number),
           rule: "work_evidence",
           quote: step.reason,
           source_url: pull && pull.url,
@@ -132,6 +133,11 @@ defmodule Koba.Tickets.Progress do
   def state(step) when step in 10..14, do: :verifying
   def state(step) when step in 16..18, do: :releasing
   def state(_step), do: :accepting
+
+  @doc "Who has the next action at a step of the acceptance: a person in step 15, a check in step 19."
+  def wait(15), do: :person
+  def wait(19), do: :check
+  def wait(_step), do: nil
 
   defp evidence(work, place, pulls),
     do: pulls |> open() |> from_pulls() || from_work(work) || merged(place)

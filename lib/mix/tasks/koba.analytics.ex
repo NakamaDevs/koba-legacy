@@ -1,11 +1,16 @@
 defmodule Mix.Tasks.Koba.Analytics do
   @shortdoc "Reads or imports a bounded DuckDB delivery sample"
   @moduledoc """
-  Read a summary, export typed JSON, or import typed JSON from standard input.
+  Read a summary, export typed JSON, seal an export, or import typed JSON from standard input.
 
       mix koba.analytics summary --database /path/facts.duckdb --executable /path/duckdb --workspace example
       mix koba.analytics export --database /path/facts.duckdb --executable /path/duckdb --workspace example
+      mix koba.analytics seal --database /path/facts.duckdb --executable /path/duckdb --workspace example
       mix koba.analytics import --database /path/facts.duckdb --executable /path/duckdb --workspace example
+
+  `seal` writes an export with a digest. `import` reads a list of facts or a sealed export, and it refuses a
+  sealed export whose digest is wrong. An export has the origin, the revision, the cost, and the tokens of
+  each fact, and an import keeps them.
 
   `--repository` and `--number` limit the selected records. Input is at most one megabyte.
   """
@@ -13,15 +18,8 @@ defmodule Mix.Tasks.Koba.Analytics do
 
   alias Koba.Analytics
 
-  @keys ~w(workspace repository number run attempt step try state queued_at started_at finished_at observed_at)
-  @dates ~w(queued_at started_at finished_at observed_at)
-  @atom_keys Map.new(
-               ~w(workspace repository number run attempt step try state queued_at started_at finished_at observed_at)a,
-               &{Atom.to_string(&1), &1}
-             )
-
   @impl true
-  def run([action | args]) when action in ~w(summary export import) do
+  def run([action | args]) when action in ~w(summary export seal import) do
     {options, rest, invalid} =
       OptionParser.parse(args,
         strict: [
@@ -45,9 +43,18 @@ defmodule Mix.Tasks.Koba.Analytics do
 
     result =
       case action do
-        "summary" -> Analytics.summary(config, scope)
-        "export" -> Analytics.export(config, scope)
-        "import" -> with {:ok, facts} <- input(), do: Analytics.import(config, scope, facts)
+        "summary" ->
+          Analytics.summary(config, scope)
+
+        "export" ->
+          Analytics.export(config, scope)
+
+        "seal" ->
+          with {:ok, facts} <- Analytics.export(config, scope),
+               do: {:ok, Analytics.Seal.seal(facts)}
+
+        "import" ->
+          with {:ok, facts} <- input(), do: Analytics.import(config, scope, facts)
       end
 
     case result do
@@ -57,13 +64,15 @@ defmodule Mix.Tasks.Koba.Analytics do
     end
   end
 
-  def run(_), do: Mix.raise("Use summary, export, or import. See mix help koba.analytics.")
+  def run(_), do: Mix.raise("Use summary, export, seal, or import. See mix help koba.analytics.")
 
   defp input do
     case IO.read(:stdio, 1_000_001) do
       data when is_binary(data) and byte_size(data) <= 1_000_000 ->
         case Jason.decode(data) do
-          {:ok, rows} when is_list(rows) -> convert(rows)
+          {:ok, rows} when is_list(rows) -> Analytics.Seal.facts(rows)
+          # A sealed export. A wrong seal is an error, so a changed file does not go in.
+          {:ok, %{} = sealed} -> Analytics.Seal.open(sealed)
           _ -> {:error, :invalid}
         end
 
@@ -71,43 +80,4 @@ defmodule Mix.Tasks.Koba.Analytics do
         {:error, :limit}
     end
   end
-
-  defp convert(rows) do
-    Enum.reduce_while(rows, {:ok, []}, fn row, {:ok, facts} ->
-      case convert_row(row) do
-        {:ok, fact} -> {:cont, {:ok, [fact | facts]}}
-        error -> {:halt, error}
-      end
-    end)
-    |> case do
-      {:ok, facts} -> {:ok, Enum.reverse(facts)}
-      error -> error
-    end
-  end
-
-  defp convert_row(row) when is_map(row) do
-    if Enum.sort(Map.keys(row)) == Enum.sort(@keys) do
-      Enum.reduce_while(@keys, {:ok, %{}}, fn key, {:ok, fact} ->
-        case convert_value(key, row[key]) do
-          {:ok, value} -> {:cont, {:ok, Map.put(fact, Map.fetch!(@atom_keys, key), value)}}
-          error -> {:halt, error}
-        end
-      end)
-    else
-      {:error, :invalid}
-    end
-  end
-
-  defp convert_row(_), do: {:error, :invalid}
-  defp convert_value(key, nil) when key in @dates, do: {:ok, nil}
-
-  defp convert_value(key, value) when key in @dates and is_binary(value) do
-    case DateTime.from_iso8601(value) do
-      {:ok, time, _} -> {:ok, time}
-      _ -> {:error, :invalid}
-    end
-  end
-
-  defp convert_value(key, _) when key in @dates, do: {:error, :invalid}
-  defp convert_value(_, value), do: {:ok, value}
 end

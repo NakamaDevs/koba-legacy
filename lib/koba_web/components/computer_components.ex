@@ -10,6 +10,8 @@ defmodule KobaWeb.ComputerComponents do
 
   @doc "If the computer is connected now, or since when it is not."
   def computer_connection(assigns) do
+    assigns = assign(assigns, incompatible: Koba.Computers.Compatibility.text(assigns.computer))
+
     ~H"""
     <p data-connected={to_string(@connected?)} class="flex items-center gap-2 text-sm">
       <span
@@ -25,6 +27,14 @@ defmodule KobaWeb.ComputerComponents do
           do: "Not connected since #{local_time(@computer.last_seen_at)}",
           else: "Not connected yet"}
       </span>
+    </p>
+    <p
+      :if={@incompatible}
+      data-incompatible
+      role="alert"
+      class="mt-1 text-sm break-words text-amber-700 dark:text-amber-400"
+    >
+      {@incompatible}
     </p>
     """
   end

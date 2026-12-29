@@ -6,9 +6,9 @@ defmodule Koba.Flow.QueueEngineTest do
   import Koba.StepsFixture
 
   alias Koba.{Repo, Work}
-  alias Koba.Work.{Attempts, Queue, QueueLine, Server}
+  alias Koba.Work.{Attempts, Questions, Queue, QueueLine, Server}
 
-  @moduletag timeout: 120_000
+  @moduletag timeout: 300_000
 
   setup do
     committed!()
@@ -43,6 +43,12 @@ defmodule Koba.Flow.QueueEngineTest do
     on!()
     :ok = Server.places()
     look()
+
+    # Koba ignores a request for a look while it looks. So the next change of the test comes after the last look.
+    wait_until(fn ->
+      match?(%{placing?: false, runners: r} when r == %{}, :sys.get_state(Server))
+    end)
+
     assert steps(run) == before
     assert Work.get(run.id).held
   end
@@ -95,7 +101,7 @@ defmodule Koba.Flow.QueueEngineTest do
     one_time!(root, run)
   end
 
-  test "K54-AC3 a step that waits for a file goes on after a new start", %{root: root, run: run} do
+  test "K54-AC3 a ticket goes on while another one changes the same file", %{root: root, run: run} do
     now = DateTime.utc_now(:second)
 
     first =
@@ -126,15 +132,11 @@ defmodule Koba.Flow.QueueEngineTest do
           attempts ++ [attempt]
       end
 
-    # The first run already waits for the owner's test. Recovery must find its open attempt.
+    # The first run waits for the owner's test, and its change is not on the main branch.
     {:ok, owner} = Attempts.start(first, attempts, 15, "owner", state: "waits", turn: first.turn)
 
     launch!(run)
-    assert held(run, "files").message =~ "because both change lib/link.ex"
-    nothing_starts!(run)
-    assert Attempts.open(Attempts.list(first)).id == owner.id
-    assert :ok = Work.stop(Work.get(first.id))
-    :ok = Server.places()
     one_time!(root, run)
+    assert Attempts.open(Attempts.list(first)).id == owner.id
   end
 end

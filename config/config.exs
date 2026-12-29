@@ -50,6 +50,13 @@ config :mime,
   types: %{"application/vnd.api+json" => ["json"]},
   extensions: %{"json" => "application/json"}
 
+# An agent without work stays longer than the 30 minutes between two reads, so that the owner can see it. A
+# server has no page for it. See docs/specs/k45-see-what-jido-does.md.
+config :koba, Koba.Jido,
+  activation: [
+    idle_residency_timeout: :timer.minutes(if(config_env() == :prod, do: 5, else: 60))
+  ]
+
 # Configure the endpoint
 config :koba, KobaWeb.Endpoint,
   url: [host: "localhost"],

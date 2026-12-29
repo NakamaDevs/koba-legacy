@@ -78,6 +78,24 @@ defmodule Koba.ApiFixture do
   end
 
   @doc """
+  A free port that stays free while no server of the test uses it. The system gives the ports from 32768
+  (Linux) or 49152 (macOS) to any program that asks for port 0 or opens a connection, so such a port can
+  be gone when a test starts its server there again. This port is below them.
+  """
+  def quiet_port! do
+    port = Enum.random(20_000..32_000)
+
+    case :gen_tcp.listen(port, ip: {127, 0, 0, 1}) do
+      {:ok, socket} ->
+        :ok = :gen_tcp.close(socket)
+        port
+
+      {:error, :eaddrinuse} ->
+        quiet_port!()
+    end
+  end
+
+  @doc """
   Runs the real command in another folder. Gives its standard output, its standard error, and its exit
   status.
   """
@@ -150,7 +168,22 @@ defmodule Koba.ApiFixture do
       answer.(repository)
     end)
 
-    on_exit(fn -> Application.delete_env(:koba, :read_tracker) end)
+    # The read of one ticket, from the same list. A ticket that is not there does not exist.
+    Application.put_env(:koba, :read_one, fn repository, number, _config ->
+      send(test, {:tracker, repository})
+
+      with {:ok, %{issues: issues, tags: tags}} <- answer.(repository) do
+        case Enum.find(issues, &(to_string(&1.number) == number)) do
+          nil -> {:error, :not_found}
+          issue -> {:ok, %{issue: issue, tags: tags, closed_at: nil}}
+        end
+      end
+    end)
+
+    on_exit(fn ->
+      Application.delete_env(:koba, :read_tracker)
+      Application.delete_env(:koba, :read_one)
+    end)
   end
 
   def close!(repository \\ "example/repo", number) do
@@ -226,5 +259,46 @@ defmodule Koba.ApiFixture do
       |> Map.merge(changes)
 
     Questions.ask(run, List.last(Attempts.list(run)), [question])
+  end
+
+  @doc """
+  The stored run of a ticket of Koba, `"58"` or `"38"`, with its open ticket. Gives the run and the stored data.
+  See `test/support/stored_runs.json`.
+  """
+  def stored!(number) do
+    stored = "test/support/stored_runs.json" |> File.read!() |> Jason.decode!() |> Map.get(number)
+    ticket = stored["ticket"]
+    time = fn text -> text && text |> DateTime.from_iso8601() |> elem(1) end
+
+    issue =
+      issue(ticket["number"],
+        title: ticket["title"],
+        url: ticket["url"],
+        body: ticket["body"],
+        board_status: "In Progress"
+      )
+
+    observe!(stored["repository"], [issue])
+
+    fields =
+      for {key, value} <- stored["run"],
+          do:
+            {String.to_existing_atom(key),
+             if(String.ends_with?(key, "_at"), do: time.(value), else: value)}
+
+    tries =
+      for step <- stored["steps"], step["tries"] > 0 do
+        more = if step["summary"], do: said(step["summary"]), else: []
+        {step["number"], "claude", step["state"], more}
+      end
+
+    run =
+      run!(
+        ticket["number"],
+        [repository: stored["repository"], title: ticket["title"], changed_at: @now] ++ fields,
+        tries
+      )
+
+    {run, stored}
   end
 end

@@ -6,6 +6,11 @@
 #   sh action.sh pull-request DEFAULT_BRANCH BRANCH TITLE BODY_FILE [without-approval]
 #   sh action.sh release DEFAULT_BRANCH VERSION NOTES_FILE
 #
+# release.pl starts these two for a release of the queue. See docs/specs/k86-release-in-the-queue.md.
+#
+#   sh action.sh push-version DEFAULT_BRANCH VERSION            the commit and its tag, both or none
+#   sh action.sh publish DEFAULT_BRANCH VERSION NOTES_FILE
+#
 # Status 0: done. 10: waits for another person or a check. 11: a person asks for changes.
 # 12: the branch needs the newest base. 13: a rule forbids it, so no correction helps. The last line of
 # the output is JSON for the handoff, or the reason.
@@ -36,12 +41,38 @@ push() {
     say "The push ended with an error, but the server has the commit"
     return 0
   fi
-  # The words in the brackets are from the server, so Git does not translate them.
-  if grep -qE '^ ! \[.*\((.*hook declined|push declined due to repository rule violations)\)' "$log/push"; then
+  if refused; then
     say "A rule of the server does not permit this push to ${1#refs/*/}"
     return 13
   fi
   return 1
+}
+
+# The words in the brackets are from the server, so Git does not translate them.
+refused() {
+  grep -qE '^ ! \[.*\((.*hook declined|push declined due to repository rule violations)\)' "$log/push"
+}
+
+valid() { case $1 in '' | *[!0-9A-Za-z.+-]*) say "The version is not valid"; exit 1 ;; esac; }
+
+# If the server has this tag on this commit. A tag on another commit ends the action, and an answer with an
+# error is not the same as "no tag".
+tagged() {
+  known=$(git ls-remote origin "refs/tags/$1" "refs/tags/$1^{}") || exit 1
+  [ -n "$known" ] || return 1
+  case $known in
+  *"$commit"*) say "The server already has the tag $1" ;;
+  *) say "The tag $1 is on another commit"; exit 1 ;;
+  esac
+}
+
+# Makes the release of a tag, with a file for its notes.
+publish() {
+  if gh release view "$1" > /dev/null 2>&1; then
+    say "The release $1 already exists"
+  else
+    gh release create "$1" --verify-tag --title "$1" --notes-file "$2" >&2
+  fi
 }
 
 # The route of the repository, from the server: "alone" for `solo` and `agent`, "none" without the
@@ -136,28 +167,53 @@ pull-request)
 
 release)
   version=$1 notes=$2
-  case $version in '' | *[!0-9A-Za-z.+-]*) say "The version is not valid"; exit 1 ;; esac
+  valid "$version"
   tag=v$version
   # A merge on the server can give the same content another commit. The checks were for the content.
   fetch
   if ! on_main && [ "$(git rev-parse "refs/remotes/origin/$main^{tree}")" = "$(git rev-parse "$commit^{tree}")" ]; then
     commit=$(git rev-parse "refs/remotes/origin/$main")
   fi
-  # An answer with an error is not the same as "no tag".
-  known=$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}")
-  if [ -n "$known" ]; then
-    case $known in
-    *"$commit"*) say "The server already has the tag $tag" ;;
-    *) say "The tag $tag is on another commit"; exit 1 ;;
-    esac
-  fi
+  there=
+  if tagged "$tag"; then there=1; fi
   push_main
-  [ -n "$known" ] || push "refs/tags/$tag"
-  if gh release view "$tag" > /dev/null 2>&1; then
-    say "The release $tag already exists"
+  [ -n "$there" ] || push "refs/tags/$tag"
+  publish "$tag" "$notes"
+  printf '{"commit":"%s","version":"%s"}\n' "$commit" "$version"
+  ;;
+
+push-version)
+  version=$1 tag=v$1
+  valid "$version"
+  fetch
+  if tagged "$tag"; then
+    on_main || { say "The server has the tag $tag, but not its commit on $main"; exit 1; }
   else
-    gh release create "$tag" --verify-tag --title "$tag" --notes-file "$notes" >&2
+    [ "$(route)" != approval ] || {
+      say "Koba does not push to $main: .nakama/delivery.json asks for a pull request with an approval"
+      exit 13; }
+    git merge-base --is-ancestor "refs/remotes/origin/$main" "$commit" || {
+      say "The server has newer commits on $main"; exit 12; }
+    { git push -q --atomic origin "$commit:refs/heads/$main" "$commit:refs/tags/$tag" 2>&1 ||
+      : > "$log/failed"; } | tee "$log/push" >&2
+    # The connection can end with an error after the server took both, so the server decides.
+    fetch
+    if ! { tagged "$tag" && on_main; }; then
+      git merge-base --is-ancestor "refs/remotes/origin/$main" "$commit" || {
+        say "Another push to $main was first"; exit 12; }
+      if refused; then say "A rule of the server does not permit this push to $main"; exit 13; fi
+      say "The server does not have the commit and the tag $tag"
+      exit 1
+    fi
   fi
+  printf '{"commit":"%s","version":"%s"}\n' "$commit" "$version"
+  ;;
+
+publish)
+  version=$1 notes=$2 tag=v$1
+  valid "$version"
+  tagged "$tag" || { say "The server does not have the tag $tag"; exit 1; }
+  publish "$tag" "$notes"
   printf '{"commit":"%s","version":"%s"}\n' "$commit" "$version"
   ;;
 

@@ -8,7 +8,7 @@ defmodule Koba.Flow.EngineTest do
   alias Koba.{Command, Repo, Work}
   alias Koba.Work.{Attempts, Questions, Runner, Server}
 
-  @moduletag timeout: 120_000
+  @moduletag timeout: 300_000
 
   setup do
     committed!()

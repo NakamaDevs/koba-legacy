@@ -23,7 +23,7 @@ defmodule KobaWeb.MapLive do
 
     assign(socket,
       report: report,
-      groups: Relations.groups(report.repositories, report.config),
+      groups: Relations.groups(report.repositories, report.config, Koba.Dependencies.edges()),
       counts: Observer.counts()
     )
   end
@@ -66,10 +66,19 @@ defmodule KobaWeb.MapLive do
   defp kind_text(:related), do: "works with"
   defp kind_text(:submodule), do: "has the submodule"
   defp kind_text(:project), do: "shares a Linear project with"
+  defp kind_text(:needs), do: "needs"
+
+  # A service outside is not a repository, so it has no tickets.
+  defp service?(name), do: String.starts_with?(name, "service: ")
+
+  defp node_path(name) do
+    if service?(name), do: ~p"/dependencies", else: tickets_path([name])
+  end
 
   defp dash(:related), do: nil
   defp dash(:submodule), do: "8 5"
   defp dash(:project), do: "2 5"
+  defp dash(:needs), do: "14 4 2 4"
 
   @impl true
   def render(assigns) do
@@ -79,7 +88,10 @@ defmodule KobaWeb.MapLive do
         <h1 class="text-2xl font-semibold tracking-tight">Map</h1>
         <p class="text-sm text-muted-foreground">
           Repositories that work together. The relations come from <code>koba.json</code>
-          and from the submodules in Git. A repository with no relation is not here.
+          and from the submodules in Git. A line "needs" comes from the page <.link
+            navigate={~p"/dependencies"}
+            class="underline underline-offset-4"
+          >Dependencies</.link>: it goes to another repository or to a service outside. Packages are not here. A repository with no relation is not here.
         </p>
       </div>
 
@@ -91,6 +103,7 @@ defmodule KobaWeb.MapLive do
             {kind, text} <- [
               related: "Works with",
               submodule: "Submodule",
+              needs: "Needs",
               project: "Same Linear project"
             ]
           }
@@ -146,7 +159,7 @@ defmodule KobaWeb.MapLive do
               </path>
               <.link
                 :for={node <- group.nodes}
-                navigate={tickets_path([node.name])}
+                navigate={node_path(node.name)}
                 data-node={node.name}
                 class="group outline-hidden"
               >
@@ -174,9 +187,11 @@ defmodule KobaWeb.MapLive do
                   text-anchor="middle"
                   class="fill-muted-foreground text-[12px]"
                 >
-                  {if count = open(@counts, node.name),
-                    do: plural(count, "open ticket"),
-                    else: "no tickets in Koba"}
+                  {cond do
+                    service?(node.name) -> "a service outside"
+                    count = open(@counts, node.name) -> plural(count, "open ticket")
+                    true -> "no tickets in Koba"
+                  end}
                 </text>
               </.link>
             </svg>

@@ -9,6 +9,7 @@ defmodule KobaWeb.WorkHook do
   import Phoenix.LiveView
 
   alias Koba.{Board, ServerMode, Work}
+  alias Koba.Work.Messages
 
   def on_mount(:default, _params, session, socket) do
     if connected?(socket), do: Work.subscribe()
@@ -152,6 +153,38 @@ defmodule KobaWeb.WorkHook do
     end
   end
 
+  # The worktree of this run is gone. The start ends the run, and the form has the words that nobody got.
+  defp event("work-again", %{"id" => id}, socket) do
+    run = Work.get(id)
+    number = if run.number =~ ~r/\A\d+\z/, do: String.to_integer(run.number), else: run.number
+
+    case Board.ticket(run.repository, number) do
+      {:ok, ticket} ->
+        kind = run.branch |> to_string() |> String.split("/") |> hd()
+
+        form =
+          Map.merge(Work.form(), %{
+            "place" => run.place,
+            "server" => run.server || "",
+            "kind" => if(kind in Work.kinds(), do: kind, else: "feat"),
+            "text" => Messages.missing(run)
+          })
+
+        start = %{
+          ticket: ticket,
+          form: form,
+          error: nil,
+          unchecked?: Work.unchecked?(ticket),
+          again: run
+        }
+
+        {:halt, socket |> put(start: start) |> load_servers()}
+
+      _ ->
+        {:halt, put_flash(socket, :error, "Ticket not found")}
+    end
+  end
+
   defp event("work-change", %{"start" => form}, %{assigns: %{work: %{start: %{}}}} = socket) do
     start = socket.assigns.work.start
     next = %{start | form: merge(start.form, form), error: nil}
@@ -183,9 +216,11 @@ defmodule KobaWeb.WorkHook do
     start = socket.assigns.work.start
 
     result =
-      if waiting?(start.ticket),
-        do: {:error, "This ticket is in the queue."},
-        else: Work.start_steps(start.ticket, merge(start.form, form))
+      cond do
+        start[:again] -> Work.start_again(start.again, start.ticket, merge(start.form, form))
+        waiting?(start.ticket) -> {:error, "This ticket is in the queue."}
+        true -> Work.start_steps(start.ticket, merge(start.form, form))
+      end
 
     case result do
       {:ok, _run} when socket.view == KobaWeb.HomeLive ->
@@ -208,8 +243,23 @@ defmodule KobaWeb.WorkHook do
     end
   end
 
-  defp event("work-say", %{"run" => id} = params, socket),
-    do: done(socket, Work.say(Work.get(id), params["step"], params["text"]), "Sent to the agent")
+  # The page shows below the text field if the agent has the words, so no text here says it too early.
+  defp event("work-say", %{"run" => id} = params, socket) do
+    words? = String.trim(params["text"] || "") != ""
+
+    options = [interrupt: params["interrupt"] == "true"]
+
+    case Work.say(Work.get(id), params["step"], params["text"], options) do
+      :ok when words? ->
+        {:halt, socket |> clear_flash(:error) |> clear_flash(:info) |> changed()}
+
+      :ok ->
+        {:halt, socket |> clear_flash(:error) |> changed() |> put_flash(:info, "Koba goes on")}
+
+      error ->
+        {:halt, socket |> clear_flash(:info) |> changed() |> error(error)}
+    end
+  end
 
   # The button that had the focus goes away or turns off, so the server says where the focus goes.
   defp event("work-answer", %{"question" => id, "answer" => answer} = params, socket) do
@@ -226,6 +276,12 @@ defmodule KobaWeb.WorkHook do
         # The question can be gone, because another page was first.
         {:halt, socket |> changed() |> error(error) |> focus(params["button"] || "decision")}
     end
+  end
+
+  defp event("work-change-answer", %{"question" => id}, socket) do
+    result = Work.change_answer(id)
+    socket = if result == :ok, do: clear_flash(socket, :error), else: error(socket, result)
+    {:halt, changed(socket)}
   end
 
   defp event("work-accept", %{"id" => id}, socket) do
@@ -276,6 +332,93 @@ defmodule KobaWeb.WorkHook do
   defp event("work-stop", %{"id" => id}, socket),
     do: done(socket, Work.stop(Work.get(id)), "The agent stopped. Its worktree is still there.")
 
+  # A pause never waits for the end of a step. See `docs/specs/k87-pause-and-update.md`.
+  defp event("work-pause", %{"id" => id}, socket) do
+    case Work.Pause.pause(Work.get(id)) do
+      {:ok, %{pause: "paused"}} ->
+        {:halt, socket |> changed() |> put_flash(:info, "The agent is paused.")}
+
+      {:ok, _run} ->
+        {:halt, socket |> changed() |> put_flash(:info, "Koba ends the programs of this step.")}
+
+      error ->
+        {:halt, socket |> changed() |> error(error)}
+    end
+  end
+
+  defp event("work-continue", %{"run" => id} = params, socket),
+    do: finished(socket, Work.Pause.continue(Work.get(id), params["text"]), "The agent goes on.")
+
+  defp event("work-pause-all", _params, socket) do
+    results = Work.Pause.pause_all()
+    refused = for {run, {:error, text}} <- results, do: "#{run.repository}##{run.number}: #{text}"
+    text = "Koba paused the queue and #{length(results) - length(refused)} agents."
+
+    socket = socket |> changed() |> put_flash(:info, text)
+
+    {:halt,
+     if(refused == [], do: socket, else: put_flash(socket, :error, Enum.join(refused, " ")))}
+  end
+
+  defp event("work-continue-all", _params, socket) do
+    results = Work.Pause.continue_all()
+    {:halt, socket |> changed() |> put_flash(:info, "Koba continued #{length(results)} agents.")}
+  end
+
+  defp event("work-aside", %{"repository" => repository, "number" => number} = params, socket) do
+    result = Work.Aside.set_aside(repository, number, params["why"])
+    finished(socket, result, "The ticket is set aside. The next ticket can start.")
+  end
+
+  defp event("work-back", %{"repository" => repository, "number" => number}, socket) do
+    result = Work.Aside.bring_back(repository, number)
+    finished(socket, result, "The ticket is back, at the first place of today.")
+  end
+
+  defp event("work-reverse", %{"decision" => id} = params, socket) do
+    result = with {id, ""} <- Integer.parse(id), do: Work.reverse(id, params["text"])
+    result = if result == :error, do: {:error, "Koba does not know this decision"}, else: result
+    finished(socket, result, "The decision is reversed. Koba does the step again.")
+  end
+
+  defp event("work-tab-show", %{"id" => id, "name" => name}, socket) do
+    run = Work.get(id)
+
+    case Enum.find(run.tabs || [], &(&1["name"] == name and &1["kind"] == "rex")) do
+      nil ->
+        {:halt, put_flash(socket, :error, "This tab is not in Rex.")}
+
+      tab ->
+        result = Work.Rex.show(%{run | session: tab["session"] || run.session}, tab["id"])
+        result = if result == :closed, do: {:error, "The tab #{name} is closed."}, else: result
+        done(socket, result, "The Rex app shows #{name}")
+    end
+  end
+
+  defp event("work-tab-stop", %{"id" => id, "name" => name}, socket),
+    do: finished(socket, Work.Tabs.stop(Work.get(id), name), "The tab #{name} stopped.")
+
+  defp event("work-tabs-close", %{"id" => id}, socket),
+    do: finished(socket, Work.close_tabs(Work.get(id)), "Koba closed the tabs of this ticket.")
+
+  defp event("work-update", params, socket) do
+    version = if params["version"] in [nil, ""], do: nil, else: params["version"]
+
+    case Koba.LocalUpdate.start(version, params["confirm"] == "true") do
+      {:ok, state} ->
+        text =
+          "Koba builds #{state["wanted"] || "the newest release"} now. It goes on in this time."
+
+        {:halt, put_flash(socket, :info, text)}
+
+      {:done, state} ->
+        {:halt, put_flash(socket, :info, "Koba #{state["works_now"]} works already.")}
+
+      {:error, text} ->
+        {:halt, put_flash(socket, :error, text)}
+    end
+  end
+
   defp event("work-push", %{"id" => id, "allow" => allow}, socket) do
     :ok = Work.allow_push(Work.get(id), allow == "true")
     {:halt, socket}
@@ -288,7 +431,11 @@ defmodule KobaWeb.WorkHook do
     runs = Work.runs(ticket.repository, ticket.number)
 
     socket
-    |> assign(runs: runs, story: Work.Story.read(List.first(runs)))
+    |> assign(
+      runs: runs,
+      story: Work.Story.read(List.first(runs)),
+      messages: if(runs == [], do: [], else: Messages.list(hd(runs)))
+    )
     |> load_tabs(false)
     |> refresh_ticket()
   end
@@ -457,6 +604,17 @@ defmodule KobaWeb.WorkHook do
   end
 
   defp focus(socket, id), do: push_event(socket, "focus-on", %{id: id})
+
+  # The same as `done/3`, for an action that changes what the page shows.
+  defp finished(socket, result, text) do
+    socket = socket |> clear_flash(:error) |> changed()
+
+    case result do
+      :ok -> {:halt, put_flash(socket, :info, text)}
+      {:ok, _} -> {:halt, put_flash(socket, :info, text)}
+      error -> {:halt, error(socket, error)}
+    end
+  end
 
   defp done(socket, :ok, text), do: {:halt, put_flash(socket, :info, text)}
   defp done(socket, error, _text), do: {:halt, error(socket, error)}

@@ -28,6 +28,8 @@ import SaladUI from "salad_ui"
 import {keepDialog} from "./dialog"
 import "salad_ui/components/dropdown_menu"
 import {RepositoryMenu} from "./repository_menu"
+import {BrowserNotices} from "./notifications"
+import {watchConnection} from "./stale"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 // A server refuses long polling, because its requests have no `Origin`. See decision 9 of K36.
@@ -36,7 +38,7 @@ const server = document.querySelector("meta[name='koba-server']")
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: server ? undefined : 2500,
   params: {_csrf_token: csrfToken},
-  hooks: {...colocatedHooks, SaladUI: SaladUI.SaladUIHook, RepositoryMenu},
+  hooks: {...colocatedHooks, SaladUI: SaladUI.SaladUIHook, RepositoryMenu, BrowserNotices},
   dom: {onBeforeElUpdated: keepDialog},
 })
 
@@ -64,6 +66,9 @@ window.addEventListener("koba:copy-entry", async () => {
     feedback.textContent = "Use Copy on the selected text."
   }
 })
+
+// Says on the page when the connection to Koba is lost, so nobody acts on old data.
+watchConnection(liveSocket)
 
 // connect if there are any LiveViews on the page
 liveSocket.connect()

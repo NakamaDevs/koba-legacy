@@ -2,7 +2,7 @@ defmodule Koba.OutageTest do
   @moduledoc "A database without an answer. See `docs/specs/k46-stay-up-on-a-busy-computer.md`."
   use ExUnit.Case, async: false
 
-  import Koba.AgentFixture, only: [wait_until: 1, wait_until: 2, read: 2]
+  import Koba.AgentFixture, only: [wait_until: 1, wait_until: 2, worktree!: 1, read: 2]
 
   alias Koba.{AgentFixture, Outage, Repo, Work}
   alias Koba.Work.{Attempts, Run, Server}
@@ -43,6 +43,7 @@ defmodule Koba.OutageTest do
   defp step_1!(outage, root, engine) do
     :ok = Outage.call(outage, Koba.Workspace, :read_config, [Path.join(root, "koba.json")])
     run = insert!(outage, engine: engine)
+    worktree!(run)
     done = %{"result" => "done", "summary" => "Good.", "decisions" => []}
     fields = [state: "done", handoff: done, finished_at: DateTime.utc_now(:second)]
     {:ok, _} = Outage.call(outage, Attempts, :start, [run, [], 1, "program", fields])

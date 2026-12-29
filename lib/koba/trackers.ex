@@ -1,7 +1,7 @@
 defmodule Koba.Trackers do
   @moduledoc "Brings the tickets of GitHub and Linear together for each repository."
 
-  alias Koba.{Config, Linear}
+  alias Koba.{Config, Linear, Trusted}
 
   @doc """
   All open Linear issues of the workspace, for each repository. One read serves all.
@@ -46,19 +46,89 @@ defmodule Koba.Trackers do
 
   @doc "The text of one ticket: its title, address, body, and last comments."
   def ticket(repository, number, config) do
+    with {:ok, ticket} <- ticket_text(repository, number, config) do
+      {kept, omitted} = Trusted.comments(ticket.comments, Trusted.list(config, repository))
+      {:ok, %{ticket | comments: kept} |> Map.put(:omitted, omitted)}
+    end
+  end
+
+  # All comments, each with its account. Only `ticket/3` gives them to a reader, after the filter.
+  defp ticket_text(repository, number, config) do
     if number =~ ~r/\A\d+\z/ do
       Koba.GitHub.Client.issue(repository, String.to_integer(number))
     else
       case Linear.Client.numbered([number], config["linear"], key(config)) do
         {:ok, [%{issue: issue} | _]} ->
-          comments = for comment <- issue.comments, do: %{author: nil, body: comment.body}
-          {:ok, %{title: issue.title, url: issue.url, body: issue.body, comments: comments}}
+          comments = Enum.map(issue.comments, &Map.take(&1, [:author, :kind, :body]))
+
+          {:ok,
+           %{
+             title: issue.title,
+             url: issue.url,
+             body: issue.body,
+             author: issue.author,
+             author_kind: issue.author_kind,
+             comments: comments
+           }}
 
         {:ok, []} ->
           {:error, :not_found}
 
         error ->
           error
+      end
+    end
+  end
+
+  @doc """
+  One ticket in any state: `%{issue:, tags:, closed_at:}`, where `closed_at` is nil for an open one. Koba reads no
+  other repository. A ticket of Linear must belong to this repository.
+  """
+  def one(repository, number, config) do
+    if number =~ ~r/\A\d+\z/ do
+      if Config.github_issues?(config, repository) do
+        with {:ok, %{issue: issue} = found} <-
+               Koba.GitHub.Client.one(repository, String.to_integer(number)) do
+          own = Config.statuses(config, repository)
+          status = own[issue.board_status] || issue.board_status
+          issue = Trusted.filter(%{issue | board_status: status}, config, repository)
+          {:ok, %{found | issue: issue}}
+        end
+      else
+        {:error, :not_found}
+      end
+    else
+      linear_one(repository, number, config)
+    end
+  end
+
+  defp linear_one(repository, number, config) do
+    name = String.downcase(repository)
+
+    with {:ok, %{issue: issue} = found} <-
+           Linear.Client.one(number, config["linear"], key(config)) do
+      here = assign([found], config, Koba.Workspace.local_work())[name]
+      known? = match?({:ok, _}, Koba.Observer.ticket(repository, issue.number))
+
+      cond do
+        here ->
+          {:ok,
+           %{
+             issue: Trusted.filter(hd(here), config, repository),
+             tags: [],
+             closed_at: found.closed_at
+           }}
+
+        known? ->
+          {:ok,
+           %{
+             issue: Trusted.filter(issue, config, repository),
+             tags: [],
+             closed_at: found.closed_at
+           }}
+
+        true ->
+          {:error, "#{number} belongs to another repository"}
       end
     end
   end
@@ -110,7 +180,9 @@ defmodule Koba.Trackers do
         for issue <- issues,
             do: %{issue | board_status: own[issue.board_status] || issue.board_status}
 
-      {:ok, %{issues: issues ++ found, tags: tags}}
+      # One filter for each reader: the rules for the state of a ticket get only the texts of trusted accounts.
+      {:ok,
+       %{issues: Enum.map(issues ++ found, &Trusted.filter(&1, config, repository)), tags: tags}}
     end
   end
 

@@ -9,11 +9,14 @@ defmodule Koba.Work.Profiles do
     AgentSettings,
     Attempt,
     Attempts,
+    Continuation,
     Models,
     Profile,
     ProfileEvidence,
     Reservation,
-    Run
+    Run,
+    Subscriptions,
+    Workload
   }
 
   @lock 1_050_070
@@ -122,6 +125,7 @@ defmodule Koba.Work.Profiles do
   end
 
   defp adapter_reason(id) when id in ~w(cursor antigravity), do: "Manual editor handoff only."
+  defp adapter_reason("codex"), do: "Codex is not signed in with a subscription on this computer."
   defp adapter_reason(_), do: "No verified runner for this adapter."
 
   def save(attrs), do: put_profile(nil, attrs)
@@ -277,9 +281,39 @@ defmodule Koba.Work.Profiles do
         row(profile, request, evidence, id in allowed and known, budget, used - credit, pending)
       end
 
+    rows = rows |> ordered(request) |> without(request[:not])
     choice = Enum.find(rows, &(&1.reasons == []))
     %{active: active, budget: budget, used: used, rows: rows, choice: choice}
   end
+
+  # The owner can name a first and a second profile for work, for a correction and for a review. With "wait"
+  # as the second choice, only the first one can do the step.
+  defp ordered(rows, request) do
+    choice = (Work.setting().choices || %{})[Subscriptions.use(request.step, request.kind)] || %{}
+    named = Enum.reject([choice["first"], choice["second"]], &(&1 in [nil, "wait"]))
+    first = for id <- named, row <- rows, row.id == id, do: row
+    rest = Enum.reject(rows, &(&1.id in named))
+
+    rest =
+      if choice["second"] == "wait" and choice["first"] != nil,
+        do: Enum.map(rest, &refuse(&1, "The second choice for this kind of step is to wait.")),
+        else: rest
+
+    first ++ rest
+  end
+
+  # A step that changed its profile because of a limit does not go back to a profile that it already used.
+  defp without(rows, nil), do: rows
+
+  defp without(rows, used) do
+    Enum.map(rows, fn row ->
+      if row.id in used,
+        do: refuse(row, "This step already used this profile. Koba does not go in a circle."),
+        else: row
+    end)
+  end
+
+  defp refuse(row, reason), do: %{row | reasons: row.reasons ++ [reason]}
 
   defp row(profile, request, evidence, allowed, budget, used, pending) do
     id = profile["id"]
@@ -295,12 +329,30 @@ defmodule Koba.Work.Profiles do
 
     status =
       cond do
-        node != request.node -> :unknown
-        profile["adapter"] in ~w(antigravity cursor) and node == "local" -> :manual
-        profile["adapter"] != "claude-code" or profile["account"] != "default" -> :unknown
-        observation != nil -> observation.status
-        true -> :unknown
+        node != request.node ->
+          :unknown
+
+        profile["adapter"] in ~w(antigravity cursor) and node == "local" ->
+          :manual
+
+        # The sign-in of Codex on this computer says if it uses a subscription.
+        profile["adapter"] == "codex" and node == "local" and profile["account"] == "default" ->
+          Subscriptions.codex_status()
+
+        profile["adapter"] != "claude-code" or profile["account"] != "default" ->
+          :unknown
+
+        observation != nil ->
+          observation.status
+
+        true ->
+          :unknown
       end
+
+    setting = Work.setting()
+    paid? = Profile.paid?(profile) or status == :paid
+    status = if status == :paid, do: :cli, else: status
+    limit = Subscriptions.limited(profile["adapter"], profile["account"], node)
 
     reasons =
       [
@@ -311,6 +363,10 @@ defmodule Koba.Work.Profiles do
         {status == :manual and request.kind != "inspect", adapter_reason(profile["adapter"])},
         {status == :missing_access, "The account or model has no access."},
         {status == :unknown, unknown_reason(profile, observation)},
+        {paid? and not setting.paid_keys,
+         "This profile uses a paid API key. Permit paid keys on Models first."},
+        {limit != nil,
+         "The subscription is at its limit until #{limit && Koba.Tasks.clock(limit)}."},
         {pending, "An open attempt has no reserve."},
         {request.kind != "inspect" and budget != nil and used + reserve > budget,
          "The ticket budget is too low."}
@@ -323,9 +379,13 @@ defmodule Koba.Work.Profiles do
       model: model,
       node: node,
       reserve: reserve,
+      adapter: profile["adapter"],
+      account: profile["account"],
+      paid: paid?,
+      limit: limit,
       status: status,
       reasons: reasons,
-      at: if(status in [:cli, :missing_access], do: observation.at)
+      at: if(status in [:cli, :missing_access] and observation != nil, do: observation.at)
     }
   end
 
@@ -372,16 +432,35 @@ defmodule Koba.Work.Profiles do
 
   @doc "Insert the attempt and its reserve together. The caller has already checked K23."
   def start(run, attempts, step, kind, fields) when kind in ["claude", "fix"] do
-    if ServerMode.on?() do
-      {:error, {:profile, ServerMode.text()}}
+    refusal =
+      if ServerMode.on?(),
+        do: ServerMode.text(),
+        else: Koba.Workspaces.Policy.refusal(run, attempts)
+
+    if refusal do
+      {:error, {:profile, refusal}}
     else
       transaction(fn ->
         settings = settings()
         if settings.policies[""] && stale?(run, attempts), do: Repo.rollback(:exists)
         request = request(run, step, kind, fields[:asked_model])
-        choice = if settings.policies[""], do: decision(settings, request).choice
-        if settings.policies[""] && !choice, do: Repo.rollback({:profile, @blocked})
-        fields = if choice, do: Keyword.put(fields, :asked_model, choice.model), else: fields
+        request = Map.put(request, :not, switched(attempts, step))
+        decision = if settings.policies[""], do: decision(settings, request)
+        choice = decision && decision.choice
+        if decision && !choice, do: Repo.rollback(blocked(decision, settings))
+
+        # A model of Claude Code means nothing to another program.
+        fields =
+          cond do
+            choice == nil -> fields
+            choice.adapter == "claude-code" -> Keyword.put(fields, :asked_model, choice.model)
+            true -> Keyword.put(fields, :asked_model, nil)
+          end
+
+        fields =
+          fields ++
+            [adapter: choice && choice.adapter, profile_id: choice && choice.id] ++
+            common(run, attempts, step, kind)
 
         case Attempts.start(run, attempts, step, kind, fields) do
           {:ok, attempt} ->
@@ -406,7 +485,111 @@ defmodule Koba.Work.Profiles do
   end
 
   def start(run, attempts, step, kind, fields),
-    do: Attempts.start(run, attempts, step, kind, fields)
+    do: Attempts.start(run, attempts, step, kind, fields ++ common(run, attempts, step, kind))
+
+  # What each attempt keeps: its workspace, the conversation that it continues, and the free memory and disk
+  # space at its start.
+  defp common(run, attempts, step, kind) do
+    [workspace_id: run.workspace_id] ++
+      Continuation.link_fields(attempts, step, kind) ++ Workload.started(run)
+  end
+
+  # The profiles that this step left because of a limit, since the step last had a result.
+  defp switched(attempts, step) do
+    used =
+      attempts
+      |> Enum.reverse()
+      |> Enum.take_while(&(&1.step == step and not &1.old))
+      |> Enum.filter(&(&1.state == "switched" and &1.profile_id != nil))
+      |> Enum.map(& &1.profile_id)
+
+    if used == [], do: nil, else: used
+  end
+
+  # Only a limit stops all profiles: the step waits for the first reset, and the run does not fail.
+  defp blocked(decision, settings) do
+    permitted = (settings.policies[""] || %{})["ids"] || []
+    resets = for row <- decision.rows, row.id in permitted, row.limit != nil, do: row.limit
+
+    only_limits? =
+      resets != [] and
+        Enum.all?(decision.rows, fn row ->
+          row.id not in permitted or row.limit != nil or
+            Enum.any?(row.reasons, &(&1 =~ "circle" or &1 =~ "second choice"))
+        end)
+
+    if only_limits?,
+      do: {:quota, Enum.min(resets, DateTime)},
+      else: {:profile, @blocked}
+  end
+
+  @doc """
+  Another permitted profile for the step of an open attempt whose subscription is at its limit, or nil. A
+  paid profile is an alternative only when the owner turned on the paid fallback. The step never goes back
+  to a profile that it already used, so two profiles with a limit cannot give the step to each other.
+  """
+  def alternative(run, attempt) do
+    settings = settings()
+    setting = Work.setting()
+    reservation = Repo.get(Reservation, attempt.id)
+    second = (setting.choices || %{})[Subscriptions.use(attempt.step, attempt.kind)]["second"]
+
+    if settings.policies[""] != nil and reservation != nil and second != "wait" and
+         not ServerMode.on?() do
+      attempts = Attempts.list(run)
+      used = [reservation.profile_id | switched(attempts, attempt.step) || []]
+
+      request =
+        run
+        |> request(attempt.step, attempt.kind, nil)
+        |> Map.put(:not, used)
+
+      settings
+      |> decision(request, reservation.cents)
+      |> Map.fetch!(:rows)
+      |> Enum.find(fn row ->
+        row.reasons == [] and (not row.paid or setting.paid_fallback)
+      end)
+    end
+  end
+
+  # The longest prompt in bytes that each program takes in one message.
+  @budgets %{"claude-code" => 400_000, "codex" => 200_000}
+  @required %{"claude-code" => "claude", "codex" => "codex"}
+
+  @doc """
+  The check directly before a start: the instructions fit in the budget of the program, and the program that
+  the step needs is on this computer. A tool that is only useful, such as `gh`, gives a note and does not
+  stop the step. It reads no content of the owner, and its text has no address and no secret.
+  """
+  def ready(run, attempt, prompt) when attempt.kind in ["claude", "fix"] do
+    adapter = attempt.adapter || "claude-code"
+    size = byte_size(prompt || "")
+    budget = @budgets[adapter] || 200_000
+
+    cond do
+      size > budget ->
+        {:error,
+         "The instructions of step #{attempt.step} have #{size} bytes, and #{adapter} takes #{budget}. " <>
+           "Make the instructions of the step shorter."}
+
+      # Koba can look only at its own computer. The start on a Rex server says it there.
+      run.server == nil and run.place == "headless" and missing?(@required[adapter]) ->
+        {:error,
+         "The program #{@required[adapter]} is not installed on this computer. Step #{attempt.step} needs it."}
+
+      true ->
+        :ok
+    end
+  end
+
+  def ready(_run, _attempt, _prompt), do: :ok
+
+  @doc "The useful tools that are missing on this computer. A step still starts without them."
+  def optional_missing, do: Enum.filter(~w(gh rex git), &missing?/1)
+
+  defp missing?(nil), do: false
+  defp missing?(program), do: System.find_executable(program) == nil
 
   defp stale?(run, attempts) do
     current = Repo.get(Run, run.id)

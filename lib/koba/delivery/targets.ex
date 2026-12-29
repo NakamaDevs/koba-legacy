@@ -26,6 +26,10 @@ defmodule Koba.Delivery.Targets do
     "reported" => ["rollback"]
   }
 
+  @doc "Look again at one destination of the release of a ticket, and at no other one."
+  def again(repository, number, destination),
+    do: Koba.Delivery.Destinations.again(repository, number, destination)
+
   @doc "Read the latest typed policy for a ticket. A newer source makes an older policy stale."
   def read(repository, number) do
     number = to_string(number)

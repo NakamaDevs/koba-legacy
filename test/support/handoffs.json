@@ -27,5 +27,9 @@
   {"name": "question with a commit", "step": 11, "question": {"reason": "product_choice", "needed_step": 12, "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, "change": {}, "errors": []},
   {"name": "question without a commit", "step": 11, "question": {"reason": "product_choice", "needed_step": 12, "commit": null}, "change": {}, "errors": []},
   {"name": "short commit", "step": 11, "question": {"reason": "product_choice", "needed_step": 12, "commit": "8e0cb04"}, "change": {}, "errors": ["questions[0].commit is not the full SHA of a commit"]},
-  {"name": "commit that is a number", "step": 11, "question": {"reason": "product_choice", "needed_step": 12, "commit": 7}, "change": {}, "errors": ["questions[0].commit is not a text"]}
+  {"name": "commit that is a number", "step": 11, "question": {"reason": "product_choice", "needed_step": 12, "commit": 7}, "change": {}, "errors": ["questions[0].commit is not a text"]},
+  {"name": "the answers of Triage", "step": 2, "change": {"criteria": [{"id": "T1", "when": "now"}, {"id": "T2", "when": "after the release", "reason": "Only the server shows it"}, {"id": "G1", "text": "It works", "when": "not possible", "reason": "No person can see it"}]}, "errors": []},
+  {"name": "wrong answers of Triage", "step": 2, "change": {"criteria": [{"id": "T1"}, {"id": "T2", "when": "later", "reason": "x"}, {"id": "T3", "when": "not possible"}, {"id": "T4", "when": "now", "reason": ""}]}, "errors": ["criteria[0].when is not one of now, after the release, not possible", "criteria[0].reason is missing", "criteria[1].when is not one of now, after the release, not possible", "criteria[2].reason is missing", "criteria[3].reason is missing"]},
+  {"name": "criteria that cover the ticket", "step": 3, "change": {"criteria": [{"id": "K1-AC1", "text": "It works", "covers": ["T1", "T2"]}]}, "errors": []},
+  {"name": "wrong covers", "step": 3, "change": {"criteria": [{"id": "K1-AC1", "text": "It works", "covers": "T1"}, {"id": "K1-AC2", "text": "It works", "covers": ["T 1"]}]}, "errors": ["criteria[0].covers is not a list", "criteria[1].covers[0] is not an identifier"]}
 ]

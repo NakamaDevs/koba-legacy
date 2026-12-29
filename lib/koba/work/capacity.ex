@@ -85,8 +85,9 @@ defmodule Koba.Work.Capacity do
     sample = fresh(sample)
     highest = highest || sample[:load_limit] || load_limit([], sample[:cores] || cores())
     maximum = places || @ceiling
-    {target, cause} = budget(sample, maximum, highest)
+    {target, cause} = sample |> budget(maximum, highest) |> reserve(sample, working)
     running = Enum.count(working, fn {run, _step} -> run.server == nil end)
+    reserved = Koba.Work.Workload.reserved(working)
 
     %{
       maximum: maximum,
@@ -98,6 +99,11 @@ defmodule Koba.Work.Capacity do
       waiting: Enum.count(waiting, &is_nil(&1.server)),
       available: max(0, target - running),
       age: sample[:age],
+      # Seconds until the next measurement. Nil when no page or step asked for one.
+      next_check: next_check(sample[:age]),
+      memory_free: sample[:memory_free],
+      disk_free: sample[:disk_free],
+      reserved: reserved,
       samples: sample[:samples] || 0,
       duration_ms: sample[:duration_ms],
       cores: sample[:cores],
@@ -108,6 +114,15 @@ defmodule Koba.Work.Capacity do
       disk: sample[:disk] || :unknown
     }
   end
+
+  @doc """
+  The same for agents. An agent mostly waits for its model and uses almost no processor, so the free processors do
+  not limit how many work. Low memory, a full disk and a saturated processor still do. The heavy steps keep `summary/4`.
+  """
+  def agents(%{cause: :ready} = summary),
+    do: %{summary | target: summary.maximum, available: max(0, summary.maximum - summary.running)}
+
+  def agents(summary), do: summary
 
   @doc "The reading that lowers the limit to one, or nil. An explicit limit of one stays the reason."
   def limited(%{target: 1, maximum: maximum, cause: cause})
@@ -165,6 +180,22 @@ defmodule Koba.Work.Capacity do
       true -> {min(maximum, places(sample[:cores], cpu)), :ready}
     end
   end
+
+  # The measured history of the heavy steps says how much memory and disk space one more step takes. When
+  # that does not fit, only the work that runs goes on. Koba never stops running work for this.
+  defp reserve({target, :ready}, sample, working) do
+    case Koba.Work.Workload.fits(sample, working) do
+      :ok -> {target, :ready}
+      :memory -> {1, :memory_warning}
+      :disk -> {1, :disk_warning}
+    end
+  end
+
+  defp reserve(budget, _sample, _working), do: budget
+
+  # The sampler measures every five seconds while somebody reads.
+  defp next_check(age) when is_integer(age), do: max(0, 5 - age)
+  defp next_check(_age), do: nil
 
   # Use two free logical processors per step. Keep one place for a short spike.
   defp places(cores, cpu) when is_integer(cores) and cores > 0,

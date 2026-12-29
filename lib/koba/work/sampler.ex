@@ -103,21 +103,47 @@ defmodule Koba.Work.Sampler do
 
   @doc "Read only the local computer. An unavailable sensor has no value."
   def measure do
+    {memory, memory_free} = memory(:os.type())
+    {disk, disk_free} = disk(Application.fetch_env!(:koba, :workspace))
+
     %{
       processor: Lanes.processor(),
       load: Heavy.load(),
       cores: Capacity.cores(),
-      memory: memory(:os.type()),
-      disk: disk(Application.fetch_env!(:koba, :workspace))
+      memory: memory,
+      disk: disk,
+      # In MiB, or nil when the computer does not say it. `Koba.Work.Workload` reserves from these.
+      memory_free: memory_free,
+      disk_free: disk_free
     }
+  end
+
+  # The memory of the computer in MiB. It does not change, so one read is enough.
+  defp total_memory do
+    case :persistent_term.get({__MODULE__, :memory}, nil) do
+      nil ->
+        with {text, 0} <- Program.cmd("/usr/sbin/sysctl", ["-n", "hw.memsize"]),
+             {bytes, _} <- Integer.parse(String.trim(text)) do
+          total = div(bytes, 1024 * 1024)
+          :persistent_term.put({__MODULE__, :memory}, total)
+          total
+        else
+          _ -> nil
+        end
+
+      total ->
+        total
+    end
   end
 
   defp memory({:unix, :darwin}) do
     with {text, 0} <- Program.cmd("/usr/bin/memory_pressure", ["-Q"]),
          [_, percent] <- Regex.run(~r/System-wide memory free percentage: (\d+)%/, text) do
-      Capacity.memory(String.to_integer(percent), 100)
+      percent = String.to_integer(percent)
+      total = total_memory()
+      {Capacity.memory(percent, 100), total && div(total * percent, 100)}
     else
-      _ -> :unknown
+      _ -> {:unknown, nil}
     end
   end
 
@@ -125,22 +151,23 @@ defmodule Koba.Work.Sampler do
     with {:ok, text} <- File.read("/proc/meminfo"),
          [_, total] <- Regex.run(~r/^MemTotal:\s+(\d+) kB/m, text),
          [_, free] <- Regex.run(~r/^MemAvailable:\s+(\d+) kB/m, text) do
-      Capacity.memory(String.to_integer(free), String.to_integer(total))
+      free = String.to_integer(free)
+      {Capacity.memory(free, String.to_integer(total)), div(free, 1024)}
     else
-      _ -> :unknown
+      _ -> {:unknown, nil}
     end
   end
 
-  defp memory(_), do: :unknown
+  defp memory(_), do: {:unknown, nil}
 
   defp disk(workspace) do
     with {text, 0} <- Program.cmd("/bin/df", ["-Pk", workspace]),
          [_, row] <- String.split(text, "\n", trim: true),
          [_, _, _, free | _] <- String.split(row),
          {kib, ""} <- Integer.parse(free) do
-      Capacity.disk(kib)
+      {Capacity.disk(kib), div(kib, 1024)}
     else
-      _ -> :unknown
+      _ -> {:unknown, nil}
     end
   end
 end

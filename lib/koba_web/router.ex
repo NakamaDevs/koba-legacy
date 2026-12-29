@@ -1,6 +1,8 @@
 defmodule KobaWeb.Router do
   use KobaWeb, :router
 
+  import KobaWeb.StudioRoutes
+
   pipeline :browser do
     plug :accepts, ["html"]
     plug :fetch_session
@@ -25,6 +27,10 @@ defmodule KobaWeb.Router do
     plug KobaWeb.ServerOnly
   end
 
+  pipeline :local do
+    plug KobaWeb.LocalOnly
+  end
+
   pipeline :api do
     plug :accepts, ["json"]
   end
@@ -36,13 +42,26 @@ defmodule KobaWeb.Router do
       live "/", HomeLive
       live "/repositories", RepositoriesLive
       live "/map", MapLive
+      live "/projects", ProjectsLive
+      live "/dependencies", DependenciesLive
+      live "/security", SecurityLive
+      live "/day", DayLive
+      live "/settings", SettingsLive
       live "/tasks", TasksLive
+      live "/runs-review", RunsReviewLive
       live "/tasks/:id", TaskLive
+      live "/dependabot/:id", DependabotLive
+      live "/boards/:owner/:name", BoardLive
       live "/repository-tasks", RepositoryTasksLive
+      live "/triage", TriageLive
       live "/tickets", TicketsLive
       live "/tickets/:owner/:name/:number", TicketLive
       live "/plan", PlanLive
+      live "/people", PeopleLive
+      live "/outbox", OutboxLive
+      live "/fields", FieldsLive
       live "/agents", AgentsLive
+      live "/releases", ReleasesLive
       live "/steps", StepsLive
       live "/notifications", NoticesLive
       live "/notifications/:id", NoticeLive, :ticket
@@ -50,6 +69,8 @@ defmodule KobaWeb.Router do
       live "/models", ModelsLive
       live "/computers", ComputersLive
       live "/computers/:id", ComputerLive
+      live "/simulator", SimulatorLive
+      live "/memory", MemoryLive
     end
   end
 
@@ -71,6 +92,20 @@ defmodule KobaWeb.Router do
     get "/sessions/:id/transcript", TranscriptController, :show
   end
 
+  # A group of its own, for the same reason. See `docs/specs/k45-see-what-jido-does.md`.
+  scope "/", KobaWeb do
+    pipe_through [:local, :browser]
+
+    live_session :jido, on_mount: [KobaWeb.SignedIn, KobaWeb.WorkHook, KobaWeb.NoticeHook] do
+      live "/jido", JidoLive
+    end
+  end
+
+  scope "/" do
+    pipe_through [:local, :browser]
+    studio()
+  end
+
   # See `docs/specs/k36-sign-in-to-the-server.md`. An address here can have a code, so no log has it.
   scope "/", KobaWeb do
     pipe_through [:server, :browser]
@@ -84,6 +119,9 @@ defmodule KobaWeb.Router do
       live "/sign-ins", SignInsLive
     end
   end
+
+  # The simulated outside world of a local pilot. Without KOBA_SIMULATE=1, each address answers 404.
+  forward "/simulator/api", Koba.Simulator.Plug
 
   scope "/hooks", KobaWeb do
     pipe_through :api

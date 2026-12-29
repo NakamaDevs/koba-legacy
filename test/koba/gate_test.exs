@@ -687,4 +687,48 @@ defmodule Koba.GateTest do
       assert missing["text"] == "Removes data without a way back: #{second}"
     end
   end
+
+  describe "K55-AC18 a criterion that waits for the released system" do
+    @waits [%{"id" => "T2", "text" => "The server shows it"}]
+
+    test "the push does not wait for it", context do
+      {status, proof} = gate(context, input(context.work, %{"after_release" => @waits}))
+      assert {status, proof["missing"]} == {0, []}
+      assert %{"ok" => true} = Enum.find(proof["conditions"], &(&1["name"] == "closes"))
+
+      # All criteria of the spec can wait.
+      input = input(context.work, %{"after_release" => @waits, "criteria" => []})
+      assert {0, _} = gate(context, input)
+    end
+
+    test "no commit may close the ticket with a word of GitHub", context do
+      words = ~w(close closes closed fix fixes fixed resolve resolves resolved)
+      names = ["#7", "GH-7", "example/repo#7", "https://github.com/example/repo/issues/7"]
+
+      for {word, index} <- Enum.with_index(words) do
+        name = Enum.at(names, rem(index, 4))
+        colon = if rem(index, 2) == 0, do: ":", else: ""
+        word = if rem(index, 3) == 0, do: String.capitalize(word), else: word
+        text = "#{word}#{colon} #{name}"
+        git!(context.work, ["commit", "-q", "--amend", "-m", "feat: a\n\n#{text}"])
+
+        missing = refused(context, input(context.work, %{"after_release" => @waits}), "closes")
+        assert missing["step"] == 8
+        assert missing["text"] =~ ~s("#{text}")
+      end
+    end
+
+    test "another number or another word is good", context do
+      message = "fix: 7 tests, and closes the menu\n\nRefs #7. It fixes 7 things and prefix #7"
+      git!(context.work, ["commit", "-q", "--amend", "-m", message])
+      assert {0, _} = gate(context, input(context.work, %{"after_release" => @waits}))
+    end
+
+    test "an old input without the list, and a ticket whose proofs are complete", context do
+      git!(context.work, ["commit", "-q", "--amend", "-m", "feat: a\n\nFixes #7"])
+      assert {0, proof} = gate(context, input(context.work))
+      refute Enum.any?(proof["conditions"], &(&1["name"] == "closes"))
+      assert git!(context.server, ~w(rev-parse main)) == head(context.work)
+    end
+  end
 end

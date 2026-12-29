@@ -21,6 +21,9 @@ defmodule KobaWeb.HomeLive do
      socket
      |> assign(
        timing: Koba.Analytics.Collector.snapshot(),
+       # The end of the visit before this one. Only a real page saves a visit, not its first HTML.
+       since: if(connected?(socket), do: Delivery.Visit.open()),
+       change_limit: 6,
        page_title: "Work",
        draft_limit: 3,
        row_limit: @batch,
@@ -73,6 +76,9 @@ defmodule KobaWeb.HomeLive do
   def handle_event("toggle-work-panel", %{"panel" => "filters"}, socket) do
     {:noreply, assign(socket, tools: if(socket.assigns.tools != "filters", do: "filters"))}
   end
+
+  def handle_event("more-changes", _params, socket),
+    do: {:noreply, update(socket, :change_limit, &(&1 + 20))}
 
   def handle_event("more", _params, socket),
     do: {:noreply, socket |> update(:draft_limit, &(&1 + 12)) |> draft_list()}
@@ -188,6 +194,7 @@ defmodule KobaWeb.HomeLive do
       runs: [],
       story: nil,
       asking: nil,
+      owner_test?: false,
       page_title: "Work"
     )
   end
@@ -201,6 +208,8 @@ defmodule KobaWeb.HomeLive do
         ticket: ticket,
         selected_row: row,
         asking: Work.of(work.asking, ticket),
+        owner_test?:
+          owner_test?(ticket, Work.of(work.asking, ticket), Work.of(work.active, ticket)),
         page_title: "#{number(ticket.number)} · Work"
       )
 
@@ -224,12 +233,15 @@ defmodule KobaWeb.HomeLive do
   defp load(socket) do
     board = Board.home_report()
     workspace = Workspace.report()
+    if connected?(socket), do: Delivery.Visit.still_open()
 
     assign(socket,
+      changes: Delivery.Visit.changes(board.names, socket.assigns.since),
       report: board,
       latest: Delivery.last_steps(board.names),
       unplaced: Unplaced.report(board.tickets),
       failures: Observer.failures(),
+      people: Koba.People.home(),
       key_missing?: Trackers.key_missing?(workspace.config),
       closed: Cleanup.open_pulls([], board.tickets),
       config_error: workspace.config_error
@@ -257,6 +269,30 @@ defmodule KobaWeb.HomeLive do
     """
   end
 
+  defp counts_text(rows) do
+    counts = Enum.frequencies_by(rows, & &1.kind)
+
+    [:done, :verified, :repair]
+    |> Enum.filter(&counts[&1])
+    |> Enum.map_join(" · ", &"#{plural(counts[&1], "ticket")} #{change_words(&1)}")
+  end
+
+  defp change_words(:done), do: "done"
+  defp change_words(:verified), do: "with a verified step"
+  defp change_words(:repair), do: "in repair by Koba"
+
+  defp change_icon(:repair), do: "lucide-wrench"
+  defp change_icon(:done), do: "lucide-circle-check-big"
+  defp change_icon(:verified), do: "lucide-check"
+
+  defp change_color(:repair), do: "text-amber-800 dark:text-amber-300"
+  defp change_color(_kind), do: "text-emerald-700 dark:text-emerald-400"
+
+  defp days_away(since) do
+    hours = DateTime.diff(DateTime.utc_now(), since, :hour)
+    if hours >= 48, do: "#{div(hours, 24)} days ago", else: "#{hours} hours ago"
+  end
+
   defp owner(:me), do: "Assigned to you"
   defp owner(:other), do: "Assigned to another person"
   defp owner(:nobody), do: "Unassigned"
@@ -275,6 +311,7 @@ defmodule KobaWeb.HomeLive do
       assigns
       |> assign([board: board] ++ Map.to_list(Board.home(board, assigns.choice)))
       |> assign(scope_failures: failures)
+      |> assign(since_rows: Delivery.scoped(assigns.changes.rows, assigns.filters["repo"]))
 
     ~H"""
     <Layouts.app flash={@flash} work={@work}>
@@ -297,6 +334,7 @@ defmodule KobaWeb.HomeLive do
       <.config_notice error={@config_error} />
       <.no_linear_key missing?={@key_missing?} />
       <.no_answer :if={@board.read_at} failures={@scope_failures} />
+      <KobaWeb.PeopleComponents.people_home people={@people} />
       <p
         :if={old_read?(@board.read_at)}
         id="work-read-old"
@@ -305,6 +343,64 @@ defmodule KobaWeb.HomeLive do
       >
         The oldest read of these tickets is at least a day old: {read_time(@board.read_at)}. Tickets can be different now.
       </p>
+
+      <section
+        :if={@since && !@ticket}
+        id="since-last-visit"
+        aria-labelledby="since-title"
+        class="min-w-0 space-y-2 border-b pb-3"
+      >
+        <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h2 id="since-title" class="text-lg font-semibold tracking-tight">
+            Since your last visit
+          </h2>
+          <p id="since-mark" class="text-xs text-muted-foreground">
+            since <time datetime={DateTime.to_iso8601(@since)}>{local_time(@since)}</time>
+            <span :if={old_read?(@since)}> · {days_away(@since)}</span>
+          </p>
+        </div>
+        <p :if={@since_rows == []} id="since-nothing" class="text-sm text-muted-foreground">
+          No step ended since then. Koba needs no visit to go on with the work.
+        </p>
+        <p :if={@since_rows != []} id="since-counts" class="text-sm text-muted-foreground">
+          {counts_text(@since_rows)}
+        </p>
+        <ul :if={@since_rows != []} id="since-changes" class="divide-y">
+          <li :for={change <- Enum.take(@since_rows, @change_limit)} id={"since-" <> change.attempt}>
+            <.link
+              data-change-kind={change.kind}
+              patch={work_path(@choice, Map.put(@list, "item", change.item)) <> "#selected-ticket"}
+              class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 py-2 [overflow-wrap:anywhere] hover:bg-muted/60 focus-visible:outline-ring"
+            >
+              <.lucide
+                name={change_icon(change.kind)}
+                class={"mt-0.5 size-4 " <> change_color(change.kind)}
+              />
+              <span class="min-w-0">
+                <span class="block text-xs text-muted-foreground">
+                  <span class={"font-medium " <> change_color(change.kind)}>{Delivery.Visit.text(
+                    change.kind
+                  )}</span>
+                  · {change.repository} {number(change.number)} · Step {change.step} · {local_time(
+                    change.finished_at
+                  )}
+                </span>
+                <span class="line-clamp-2 text-sm font-medium">{change.summary || change.title}</span>
+              </span>
+            </.link>
+          </li>
+        </ul>
+        <.button
+          :if={length(@since_rows) > @change_limit}
+          type="button"
+          variant="ghost"
+          class="h-11 w-full"
+          id="since-more"
+          phx-click="more-changes"
+        >
+          Show more · {length(@since_rows) - @change_limit} left
+        </.button>
+      </section>
 
       <.card
         id="recent-results"
@@ -438,11 +534,23 @@ defmodule KobaWeb.HomeLive do
               >
                 <option value="" selected={@form[:repo].value == ""}>All repositories</option>
                 <option
-                  :if={@filters["repo"] && @filters["repo"] not in @board.names}
+                  :if={
+                    @filters["repo"] && @filters["repo"] not in @board.names &&
+                      !Koba.Groups.of(String.split(@filters["repo"], ","))
+                  }
                   value={@filters["repo"]}
                   selected
                 >
-                  Unavailable repository
+                  {if @filters["repo"] =~ ",",
+                    do: "Some repositories",
+                    else: "Unavailable repository"}
+                </option>
+                <option
+                  :for={group <- Koba.Groups.all()}
+                  value={Koba.Groups.filter(group)}
+                  selected={Koba.Groups.of(String.split(@form[:repo].value || "", ",")) == group}
+                >
+                  Group: {group.name}
                 </option>
                 <option :for={name <- @board.names} value={name} selected={name == @form[:repo].value}>
                   {name}
@@ -544,6 +652,23 @@ defmodule KobaWeb.HomeLive do
         >
           <ol id="work-list" phx-update="stream" class="divide-y">
             <li :for={{id, row} <- @streams.issues} id={id}>
+              <h2
+                :if={row.group}
+                data-work-group={to_string(row.for_owner)}
+                class={[
+                  "flex items-center gap-1.5 px-1 pt-3 pb-1 text-xs font-semibold tracking-wide uppercase sm:px-2",
+                  if(row.for_owner,
+                    do: "text-amber-800 dark:text-amber-300",
+                    else: "text-muted-foreground"
+                  )
+                ]}
+              >
+                <.lucide
+                  name={if row.for_owner, do: "lucide-user", else: "lucide-bot"}
+                  class="size-3.5"
+                />
+                {row.group}
+              </h2>
               <.link
                 data-item={row.item}
                 patch={work_path(@choice, Map.put(@list, "item", row.item)) <> "#selected-ticket"}
@@ -690,7 +815,7 @@ defmodule KobaWeb.HomeLive do
             <.card_content class="flex flex-wrap items-center gap-3 px-0">
               <.work_button
                 :if={
-                  !@page.archived && @ticket.finding.state != :done &&
+                  !@owner_test? && !@page.archived && @ticket.finding.state != :done &&
                     (!@asking || !Work.of(@work.active, @ticket))
                 }
                 ticket={@ticket}
@@ -702,10 +827,27 @@ defmodule KobaWeb.HomeLive do
               >
                 Open the issue <.lucide name="lucide-external-link" class="size-4" />
               </a>
+              <%!-- An agent cannot do the test of the owner, so this button is not the first one (#75). --%>
+              <.work_button
+                :if={
+                  @owner_test? && !@page.archived && @ticket.finding.state != :done &&
+                    (!@asking || !Work.of(@work.active, @ticket))
+                }
+                ticket={@ticket}
+                work={@work}
+                label="Start an agent"
+              />
             </.card_content>
           </.card>
           <.no_work_here :if={@work.server?} />
-          <.decision :if={@asking} asking={@asking} work={@work} />
+          <.owner_test
+            :if={@owner_test?}
+            ticket={@ticket}
+            asking={@asking}
+            run={Work.of(@work.active, @ticket)}
+            work={@work}
+          />
+          <.decision :if={@asking && !only_test?(@asking)} asking={@asking} work={@work} />
           <Timeline.evidence page={@timeline} rows={@streams.results} finding={@ticket.finding} />
         </section>
         <div
@@ -746,6 +888,13 @@ defmodule KobaWeb.HomeLive do
             </dl>
             <KobaWeb.DeliveryComponents.timings sample={@timing} repository={@filters["repo"]} />
           </section>
+          <.live_component
+            module={KobaWeb.StallsComponent}
+            id="stalls"
+            drafts={@board.drafts.items}
+            repository={@filters["repo"]}
+            work={@work}
+          />
           <.card id="draft-overview" class="min-w-0 gap-3">
             <.card_header class="gap-1">
               <.card_title

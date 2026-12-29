@@ -158,4 +158,42 @@ defmodule Koba.ConfigTest do
     assert text =~ ~r/"schema_version".*"github_owners".*"linear".*"repositories"/s
     assert text =~ ~r/"repository": "example\/r1",\n\s+"path": "r1",\n\s+"github_issues": true/
   end
+
+  test "K44 the task for the board of a repository, and its errors" do
+    read = fn entry ->
+      entry = Map.put(entry, "repository", "example/app")
+      Config.normalize(%{"schema_version" => 1, "repositories" => [entry]})
+    end
+
+    schedule = %{"every" => "day", "at" => "08:30"}
+    {:ok, config} = read.(%{"board" => %{"schedule" => schedule}})
+
+    assert Config.boards(config) ==
+             [{"example/app", %{"schedule" => schedule, "model" => "claude-opus-5-6"}}]
+
+    assert config
+           |> Config.encode()
+           |> Jason.decode!()
+           |> get_in(["repositories", Access.at(0), "board"]) ==
+             %{"schedule" => schedule}
+
+    {:ok, none} = read.(%{})
+    assert Config.boards(none) == []
+    refute Config.encode(none) =~ "board"
+
+    {:ok, by_hand} = read.(%{"board" => %{"schedule" => nil}})
+    assert [{"example/app", %{"schedule" => nil}}] = Config.boards(by_hand)
+
+    for {text, entry} <- [
+          {"schedule", %{"board" => %{"schedule" => %{"every" => "hour"}}}},
+          {"schedule", %{"board" => %{"schedule" => false}}},
+          {"model", %{"board" => %{"model" => "other"}}},
+          {"unknown field \"rules\"", %{"board" => %{"rules" => []}}},
+          {"must be an object", %{"board" => true}},
+          {"needs GitHub issues", %{"board" => %{}, "github_issues" => false}}
+        ] do
+      assert {:error, "example/app: " <> message} = read.(entry)
+      assert message =~ text
+    end
+  end
 end

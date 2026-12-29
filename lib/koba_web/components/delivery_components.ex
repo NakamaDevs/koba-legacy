@@ -121,6 +121,26 @@ defmodule KobaWeb.DeliveryComponents do
           {Artifacts.clean(row["reason"])}
         </p>
         <p
+          :if={row["check"]}
+          data-check
+          class="text-xs text-muted-foreground [overflow-wrap:anywhere]"
+        >
+          {row["check"]}
+        </p>
+        <p
+          :if={row["changelog"] || row["demo"] || row["visible_test"]}
+          data-evidence
+          class="flex flex-wrap gap-x-3 text-xs text-muted-foreground [overflow-wrap:anywhere]"
+        >
+          <.evidence_link name="Changelog" at={row["changelog"]} />
+          <.evidence_link name="Demo" at={row["demo"]} />
+          <span :if={row["visible_test"]}>
+            Visible test: {Artifacts.clean(row["visible_test"]["name"])} · {row["visible_test"][
+              "outcome"
+            ]}
+          </span>
+        </p>
+        <p
           :if={row["earlier_review"]}
           data-review
           class="text-xs text-muted-foreground [overflow-wrap:anywhere]"
@@ -144,6 +164,23 @@ defmodule KobaWeb.DeliveryComponents do
         </p>
       </div>
     </div>
+    """
+  end
+
+  attr :name, :string, required: true
+  attr :at, :any, required: true
+
+  # Only an address of the web is a link. A path of the repository is a text.
+  defp evidence_link(assigns) do
+    ~H"""
+    <a
+      :if={is_binary(@at) && String.starts_with?(@at, "https://")}
+      href={@at}
+      class="underline underline-offset-4"
+    >
+      {@name}
+    </a>
+    <span :if={is_binary(@at) && !String.starts_with?(@at, "https://")}>{@name}: {@at}</span>
     """
   end
 
@@ -188,7 +225,20 @@ defmodule KobaWeb.DeliveryComponents do
           []
       end
 
-    assigns = assign(assigns, state: state, data: measurements, repairs: repairs)
+    steps =
+      case measurements do
+        %{steps: rows} when is_list(rows) -> Enum.filter(rows, &(&1.sample > 0))
+        _ -> []
+      end
+
+    assigns =
+      assign(assigns,
+        state: state,
+        data: measurements,
+        repairs: repairs,
+        steps: steps,
+        outcomes: measurements && measurements[:outcomes]
+      )
 
     ~H"""
     <details
@@ -230,8 +280,73 @@ defmodule KobaWeb.DeliveryComponents do
         <div class="flex justify-between gap-1">
           <dt>Retries</dt><dd>{@data.retries}</dd>
         </div>
+        <div :if={@data[:cost]} id="work-cost" class="flex justify-between gap-1">
+          <dt>Cost · {plural(@data.cost.sample, "sample")}</dt>
+          <dd>{if @data.cost.sample == 0, do: "Unknown", else: money(@data.cost.micros)}</dd>
+        </div>
+        <div :if={@data[:tokens]} id="work-tokens" class="flex justify-between gap-1">
+          <dt>Tokens · {plural(@data.tokens.sample, "sample")}</dt>
+          <dd>{if @data.tokens.sample == 0, do: "Unknown", else: @data.tokens.total}</dd>
+        </div>
         <div class="text-muted-foreground">
           <dt>Last sample</dt><dd>{read_time(@data.observed_at)}</dd>
+        </div>
+      </dl>
+      <div :if={@steps != []} id="work-step-timing" class="mt-2 overflow-x-auto">
+        <table class="w-full text-left tabular-nums">
+          <caption class="py-1 text-left font-medium">Each step</caption>
+          <thead class="text-muted-foreground">
+            <tr>
+              <th scope="col" class="py-1 pr-2 font-normal">Step</th>
+              <th scope="col" class="py-1 pr-2 font-normal">Attempts</th>
+              <th scope="col" class="py-1 pr-2 font-normal">Median</th>
+              <th scope="col" class="py-1 pr-2 font-normal">P95</th>
+              <th scope="col" class="py-1 pr-2 font-normal">Queue</th>
+              <th scope="col" class="py-1 pr-2 font-normal">Failed</th>
+              <th scope="col" class="py-1 font-normal">Retries</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={step <- @steps} id={"work-step-#{step.step}"} class="border-t">
+              <th scope="row" class="py-1 pr-2 font-medium">{step.step}</th>
+              <td class="py-1 pr-2">{step.sample}</td>
+              <td class="py-1 pr-2">{step_time(step.duration, :p50)}</td>
+              <td class="py-1 pr-2">{step_time(step.duration, :p95)}</td>
+              <td class="py-1 pr-2">{step_time(step.queue, :p50)}</td>
+              <td class="py-1 pr-2">{step.failures}</td>
+              <td class="py-1">{step.retries}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <dl
+        :if={@outcomes && @outcomes.samples > 0}
+        id="work-repair-outcomes"
+        class="mt-2 space-y-1 border-t pt-2 tabular-nums"
+      >
+        <div class="flex justify-between gap-1">
+          <dt>Accepted corrections</dt>
+          <dd>{@outcomes.accepted} of {plural(@outcomes.samples, "repair")}</dd>
+        </div>
+        <div class="flex justify-between gap-1">
+          <dt>Time saved for each step run</dt>
+          <dd>{if @outcomes.saved_ms, do: time(@outcomes.saved_ms / 1000), else: "Unknown"}</dd>
+        </div>
+        <div class="flex justify-between gap-1">
+          <dt>Corrections without a decision of a person</dt>
+          <dd>
+            {if @outcomes.unattended_rate,
+              do: "#{round(@outcomes.unattended_rate * 100)}%",
+              else: "Unknown"}
+          </dd>
+        </div>
+        <div class="flex justify-between gap-1">
+          <dt>Decisions for each accepted correction</dt>
+          <dd>
+            {if @outcomes.decisions_per_change,
+              do: Float.round(@outcomes.decisions_per_change * 1.0, 1),
+              else: "Unknown"}
+          </dd>
         </div>
       </dl>
       <ul :if={@repairs != []} class="mt-2 divide-y">
@@ -252,6 +367,16 @@ defmodule KobaWeb.DeliveryComponents do
           >
             View repair <.lucide name="lucide-arrow-right" class="size-4" />
           </.link>
+          <p :if={r[:budget] not in [nil, :unknown]} data-repair-budget={r.budget} class="pb-1">
+            Cost {money(r.cost_micros)}{if r.limit_micros, do: " of #{money(r.limit_micros)}"}
+          </p>
+          <p
+            :if={Koba.Analytics.Budget.stop_text(r)}
+            role="status"
+            class="pb-1 font-medium text-amber-800 dark:text-amber-300"
+          >
+            {Koba.Analytics.Budget.stop_text(r)}
+          </p>
         </li>
       </ul>
       <p :if={!@data} class="text-muted-foreground">No timing sample from DuckDB.</p>
@@ -272,4 +397,9 @@ defmodule KobaWeb.DeliveryComponents do
   defp time(n) when is_number(n) and n < 60, do: "#{round(n)} s"
   defp time(n) when is_number(n), do: "#{div(round(n), 60)} min #{rem(round(n), 60)} s"
   defp time(_), do: "Unknown"
+
+  defp step_time(%{sample: 0}, _key), do: "Unknown"
+  defp step_time(stats, key), do: time(stats[key])
+
+  defp money(micros), do: Koba.Analytics.Budget.dollars(micros)
 end

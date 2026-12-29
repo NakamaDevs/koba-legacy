@@ -26,7 +26,14 @@ defmodule Koba.Api.ToolInput do
     do: {:error, "All arguments must be in the field input, which is a JSON object."}
 
   defp fields(:tickets, input), do: known(input, [], ["repository"])
-  defp fields(:ticket, input), do: known(input, @ticket, [])
+
+  defp fields(:ticket, input) do
+    with {:ok, input} <- known(input, @ticket, ["now"]) do
+      if input["now"] in [nil, true, false],
+        do: {:ok, input},
+        else: {:error, "Koba cannot use the value of now. It must be true or false."}
+    end
+  end
 
   defp fields(:page, input), do: Pages.check(input)
 

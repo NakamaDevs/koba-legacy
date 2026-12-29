@@ -13,17 +13,31 @@ defmodule Koba.StepsFixture do
   alias Koba.Work.{Attempts, Server, Steps}
 
   @doc """
-  Committed writes, and no sandbox: a stop of Koba can end a process during a query, and that closes the one
-  shared connection of a sandbox. All tables of the test database are empty at the start and at the end.
+  Committed writes, and the pool of the real Koba in place of the sandbox. In the sandbox, a process keeps its
+  connection until it ends. Two runs that start again at the same time then need more connections than there
+  are, and each one waits for the other. The real pool takes a connection back after each query. All tables of
+  the test database are empty at the start and at the end.
   """
   def committed! do
-    Sandbox.mode(Repo, :auto)
-    empty!()
+    config = Application.fetch_env!(:koba, Repo)
+    pool!(Keyword.put(config, :pool, DBConnection.ConnectionPool))
 
     on_exit(fn ->
+      {:ok, _} = Supervisor.restart_child(Koba.Supervisor, Repo)
+      Sandbox.mode(Repo, :auto)
       empty!()
+      pool!(config)
       Sandbox.mode(Repo, :manual)
     end)
+
+    empty!()
+  end
+
+  # The old pool ends first, so this run never has more connections than its limit.
+  defp pool!(config) do
+    :ok = Supervisor.terminate_child(Koba.Supervisor, Repo)
+    Application.put_env(:koba, Repo, config)
+    {:ok, _} = Supervisor.restart_child(Koba.Supervisor, Repo)
   end
 
   defp empty! do
@@ -38,10 +52,16 @@ defmodule Koba.StepsFixture do
     Repo.query!("truncate #{Enum.map_join(rows, ", ", &hd/1)} restart identity")
   end
 
+  @doc "Turns durable steps on. The end of the test gives the setting its earlier value."
+  def durable_steps! do
+    before = Application.get_env(:koba, :durable_steps)
+    Application.put_env(:koba, :durable_steps, true)
+    on_exit(fn -> Application.put_env(:koba, :durable_steps, before) end)
+  end
+
   @doc "The workspace, with durable steps."
   def durable! do
-    Application.put_env(:koba, :durable_steps, true)
-    on_exit(fn -> Application.put_env(:koba, :durable_steps, false) end)
+    durable_steps!()
     root = agents!()
 
     for folder <- ["source", "workspace/repo"],
@@ -123,6 +143,8 @@ defmodule Koba.StepsFixture do
         started_at: now,
         changed_at: now
       })
+
+    worktree!(run)
 
     for step <- [1, 2, 3, 5], reduce: [] do
       attempts ->

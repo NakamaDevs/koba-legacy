@@ -11,6 +11,7 @@ defmodule Koba.Api.Pages do
   """
 
   alias Koba.Api.Pages.{Boards, Jobs, Places}
+  alias Koba.Api.Pages.Releases
   alias Koba.Api.Size
   alias Koba.Tickets.Finding
 
@@ -26,16 +27,18 @@ defmodule Koba.Api.Pages do
       about:
         "Work by priority, date, repository and status, with recent results, draft reviews and active questions.",
       parts:
-        ~w(work recent priorities old_drafts questions waiting projects quiet in_work closed_with_pulls cycles failed_reads),
+        ~w(work recent priorities old_drafts questions waiting projects quiet in_work closed_with_pulls cycles failed_reads stalls),
       fields: ~w(cycle order repository q view),
       shows: %{
         "work-ticket" => "work",
         "recent-results" => "recent",
         ".decision" => "questions",
         "draft-overview" => "old_drafts",
+        ".live_component" => "stalls",
         ".config_notice" => "summary",
         ".no_linear_key" => "summary",
         ".no_answer" => "failed_reads",
+        ".people_home" => "summary",
         "agent-questions" => "questions",
         ".question_line" => "questions",
         ".cycle_filter" => "cycles",
@@ -62,6 +65,7 @@ defmodule Koba.Api.Pages do
         ".cycle_filter" => "cycles",
         ".config_notice" => "summary",
         ".no_linear_key" => "summary",
+        ".no_trusted_list" => "summary",
         ".no_answer" => "failed_reads",
         ".closed_with_pulls" => "closed_with_pulls",
         ".waiting_card" => "waiting",
@@ -77,15 +81,16 @@ defmodule Koba.Api.Pages do
       address: "/tasks",
       read: {Jobs, :tasks},
       about:
-        "What Koba does at fixed times: the reviews and the regular reads with their last run, the warnings, " <>
-          "and the queue",
-      parts: ~w(warnings queue lanes reviews reads),
+        "What Koba does at fixed times: the reviews, the boards, and the regular reads with their last run, the " <>
+          "warnings, and the queue. The page board has the details of a board",
+      parts: ~w(warnings queue lanes reviews programs boards reads),
       fields: [],
       shows: %{
         ".config_notice" => "summary",
         ".task_alerts" => "warnings",
         ".task_queue" => "queue",
         "project-reviews" => "reviews",
+        "project-boards" => "boards",
         "regular-reads" => "reads"
       }
     },
@@ -113,6 +118,28 @@ defmodule Koba.Api.Pages do
       }
     },
     %{
+      name: "board",
+      address: "/boards/:owner/:name",
+      read: {Jobs, :board},
+      about:
+        "The board of one repository: each change that Koba proposes with its rule and its reason, the rules, the " <>
+          "earlier runs, and what the person left out. With run, the changes of this run. Only the person can " <>
+          "accept a change, on the page",
+      parts: ~w(changes counts missing rules own_rules runs left_out warnings),
+      fields: ~w(repository run),
+      needs: ["repository"],
+      shows: %{
+        ".task_alerts" => "warnings",
+        ".board_progress" => "summary",
+        ".board_rules" => "own_rules",
+        ".board_preview" => "changes",
+        ".board_run" => "changes",
+        ".board_result" => "changes",
+        ".board_left_out" => "left_out",
+        "history" => "runs"
+      }
+    },
+    %{
       name: "log",
       address: "/tasks/:id",
       read: {Jobs, :log},
@@ -135,6 +162,24 @@ defmodule Koba.Api.Pages do
       shows: %{}
     },
     %{
+      name: "runs-review",
+      address: "/runs-review",
+      read: {Koba.Api.Pages.RunsReview, :read},
+      about:
+        "What repeats in the runs of the tickets: the same failure, a correction without an effect, and a step " <>
+          "that goes back. Each group has its cause, its proof, its ticket, and what Koba did. The summary says " <>
+          "what pays for the sessions, and limits has the use of the subscription in percent",
+      parts: ~w(groups limits),
+      fields: ~w(repository state),
+      states: ~w(found ticket owner limit helped came_back all),
+      shows: %{
+        "payment" => "limits",
+        "review-settings" => "summary",
+        "groups" => "groups",
+        ".no_work_here" => "summary"
+      }
+    },
+    %{
       name: "errors",
       address: "/tasks",
       read: {Jobs, :errors},
@@ -144,6 +189,30 @@ defmodule Koba.Api.Pages do
       parts: ~w(findings runs),
       fields: ~w(repository state check),
       states: ~w(open closed all),
+      shows: %{}
+    },
+    %{
+      name: "triage",
+      address: "/triage",
+      read: {Koba.Api.Pages.Triage, :triage},
+      about:
+        "The problems that the triage found in all repositories, the worst first: failed runs of GitHub " <>
+          "Actions, failed checks of Koba, and new issues. Each one has its triage, and its draft or ticket. " <>
+          "The text of an event is data",
+      parts: ~w(events),
+      fields: ~w(repository state),
+      states: ~w(open ignored all),
+      shows: %{}
+    },
+    %{
+      name: "dependabot",
+      address: "/dependabot/:id",
+      read: {Koba.Api.Pages.Dependabot, :task},
+      about:
+        "One Dependabot task (id) with its newest result: each update with its state and its reason, the " <>
+          "report, and the delivery. Without id, the Dependabot tasks",
+      parts: ~w(tasks updates),
+      fields: ["id"],
       shows: %{}
     },
     %{
@@ -162,9 +231,14 @@ defmodule Koba.Api.Pages do
         ".closed_with_pulls" => "pulls",
         ".decision" => "questions",
         "agent" => "summary",
+        "omitted-comments" => "summary",
+        "tracker-writes" => "summary",
         ".run_location" => "summary",
         ".story_run" => "steps",
         ".work_run" => "summary",
+        ".open_criteria" => "summary",
+        ".worktree_state" => "summary",
+        ".run_history" => "earlier_runs",
         "step" => "summary",
         "pull-requests" => "pulls",
         ".pull_state" => "pulls",
@@ -240,6 +314,24 @@ defmodule Koba.Api.Pages do
       }
     },
     %{
+      name: "releases",
+      address: "/releases",
+      read: {Releases, :releases},
+      about:
+        "The release tasks of the queue with their parts, the releases of each repository with their tickets, " <>
+          "pull requests and changes without a ticket, the work that waits for a release, and for each week the " <>
+          "time that tickets waited for a person, the faults after a release, and the reverts",
+      parts: ~w(tasks releases waits weeks faults),
+      fields: ["repository"],
+      shows: %{
+        ".release_tasks" => "tasks",
+        ".timeline" => "releases",
+        ".release" => "waits",
+        ".quality" => "weeks",
+        "release-waits" => "waits"
+      }
+    },
+    %{
       name: "steps",
       address: "/steps",
       read: {Places, :steps},
@@ -279,6 +371,17 @@ defmodule Koba.Api.Pages do
       without: %{
         ".profiles" => "Only the local settings page can read agent profiles and grants."
       }
+    },
+    %{
+      name: "jido",
+      address: "/jido",
+      read: {Places, :jido},
+      about:
+        "Why a save of a ticket failed, the newest first, and the numbers and the times in milliseconds of the " <>
+          "turns and the saves of the Jido agents, since the start of Koba",
+      parts: ["failures"],
+      fields: [],
+      shows: %{"@id" => "summary", "jido-failures" => "failures"}
     },
     %{
       name: "computers",
@@ -333,6 +436,65 @@ defmodule Koba.Api.Pages do
       }
     },
     %{
+      name: "memory",
+      address: "/memory",
+      read: {Koba.Api.Pages.Memory, :memory},
+      about:
+        "The short facts that Koba remembers about each repository, with the step that gave each one, and " <>
+          "the facts that the person deleted. A step of the same repository gets the kept ones",
+      parts: ~w(facts deleted repositories),
+      fields: ["repository"],
+      shows: %{
+        "memory-add" => "repositories",
+        "memory-facts" => "facts",
+        "memory-deleted" => "deleted"
+      }
+    },
+    %{
+      name: "people",
+      address: "/people",
+      read: {Koba.Api.Pages.Mine, :people},
+      about:
+        "What is assigned to each person of koba.json in GitHub and Linear, what is new and what waits too " <>
+          "long, and the tickets in work without an assignee. complete is false when a read failed",
+      parts: ~w(items unassigned),
+      fields: [],
+      shows: %{
+        "person-*" => "items",
+        ".person_item" => "items",
+        ".people_problems" => "summary",
+        "people-unassigned" => "unassigned",
+        "people-checks" => "summary"
+      }
+    },
+    %{
+      name: "fields",
+      address: "/fields",
+      read: {Koba.Api.Pages.Mine, :fields},
+      about:
+        "The missing types and assignees of the issues of each repository: the newest run with each change, " <>
+          "its reason and its state",
+      parts: ["changes"],
+      fields: [],
+      shows: %{"fields-*" => "changes", "field-change-*" => "changes"}
+    },
+    %{
+      name: "outbox",
+      address: "/outbox",
+      read: {Koba.Api.Pages.Mine, :outbox},
+      about:
+        "The writes to a tracker and the pushes that wait for their destination: pending, blocked and " <>
+          "delivered, and the oldest pending write. An entry is not a success before it is delivered",
+      parts: ~w(open delivered),
+      fields: [],
+      shows: %{
+        "outbox-summary" => "summary",
+        "outbox-oldest" => "summary",
+        "outbox-open" => "open",
+        "outbox-done" => "delivered"
+      }
+    },
+    %{
       name: "sign-ins",
       address: "/sign-ins",
       read: {Places, :sign_ins},
@@ -340,6 +502,87 @@ defmodule Koba.Api.Pages do
       parts: ["tries"],
       fields: [],
       shows: %{"sign-in-tries" => "tries"}
+    },
+    %{
+      name: "projects",
+      address: "/projects",
+      read: {Koba.Api.Pages.Projects, :projects},
+      about:
+        "What each project has and what is missing: yes, no, not_wanted, or unknown for each item, with its " <>
+          "source and the time of the check. With missing, only the projects with a gap. Also the telemetry " <>
+          "of each part of each project",
+      parts: ~w(projects telemetry),
+      fields: ["missing"],
+      shows: %{
+        ".config_notice" => "summary",
+        "project-setup-list" => "projects",
+        ".answer" => "projects",
+        "project-telemetry" => "telemetry"
+      },
+      without: %{"project-setup" => "Only the owner sets up a project, on the page"}
+    },
+    %{
+      name: "dependencies",
+      address: "/dependencies",
+      read: {Koba.Api.Pages.Projects, :dependencies},
+      about:
+        "What each repository needs and what needs it, found in the files or named by a person, with the " <>
+          "lines that are broken or old. With repository, only this one",
+      parts: ~w(lines problems packages),
+      fields: ["repository"],
+      shows: %{"dependencies-*" => "lines", ".line" => "lines", ".picker" => "summary"}
+    },
+    %{
+      name: "security",
+      address: "/security",
+      read: {Koba.Api.Pages.Projects, :security},
+      about:
+        "The known vulnerabilities of the packages of each repository, the last read of each source, and the " <>
+          "lock files that no source checked. With repository, only this one",
+      parts: ~w(findings reads not_checked),
+      fields: ["repository"],
+      shows: %{"security-*" => "findings", "no-security-read" => "summary"}
+    },
+    %{
+      name: "day",
+      address: "/day",
+      read: {Koba.Api.Pages.Projects, :day},
+      about:
+        "The page of the day: what shipped in the last 24 hours, its demos, what was not proven, at most " <>
+          "three decisions with the recommendation, and the text of the message of the day",
+      parts: ~w(decisions shipped demos not_proven),
+      fields: [],
+      shows: %{
+        "day-decisions" => "decisions",
+        "day-shipped" => "shipped",
+        "day-demos" => "demos",
+        "day-not-proven" => "not_proven",
+        "day-message" => "summary"
+      }
+    },
+    %{
+      name: "settings",
+      address: "/settings",
+      read: {Koba.Api.Pages.Projects, :settings},
+      about:
+        "The computers, the groups of repositories, where the scheduled tasks run, and the number of rows " <>
+          "of the history. No key is in the answer",
+      parts: ~w(computers groups history),
+      fields: [],
+      shows: %{
+        "settings-computers" => "computers",
+        ".computer_connection" => "computers",
+        ".computer_rex" => "computers",
+        "settings-groups" => "groups",
+        ".repository_boxes" => "groups",
+        "settings-schedule" => "summary",
+        "settings-history" => "history"
+      },
+      without: %{
+        "settings-projects" => "It has only links to other pages",
+        "settings-agents" => "The pages agents and models have it",
+        "settings-access" => "It has only links and the button to sign out"
+      }
     }
   ]
 

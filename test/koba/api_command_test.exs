@@ -105,12 +105,13 @@ defmodule Koba.ApiCommandTest do
     lines =
       for number <- 1..6 do
         text = koba!(context, port, ["show", "example/repo##{number}"])
-        [_, state] = Regex.run(~r/^State: +([a-z ]+)/m, text)
+        [_, state] = Regex.run(~r/^State: +(run ended, ticket open|[a-z ]+)/m, text)
         [_, step] = Regex.run(~r/^Step: +(\d+) of 20/m, text)
 
         api = koba!(context, port, ["show", "example/repo##{number}", "--json"])
         api = Jason.decode!(api)
-        assert state == String.replace(api["state"], "_", " ")
+        words = %{"run_ended_ticket_open" => "run ended, ticket open"}
+        assert state == Map.get(words, api["state"], String.replace(api["state"], "_", " "))
         assert step == to_string(api["step"]["number"])
         {state, step}
       end
@@ -121,7 +122,7 @@ defmodule Koba.ApiCommandTest do
              {"building", "7"},
              {"waiting answer", "4"},
              {"building", "9"},
-             {"done", "20"},
+             {"run ended, ticket open", "20"},
              {"done", "20"}
            ]
   end
@@ -170,11 +171,7 @@ defmodule Koba.ApiCommandTest do
     for wrong <- [" ", "0", "65536", "80a", "127.0.0.1:80", "1@example.test"],
         do: failed.(["status"], wrong, 2, "KOBA_PORT")
 
-    # A port that was free a moment ago.
-    {:ok, socket} = :gen_tcp.listen(0, ip: {127, 0, 0, 1})
-    {:ok, free} = :inet.port(socket)
-    :gen_tcp.close(socket)
-    failed.(["status"], free, 3, "does not answer")
+    failed.(["status"], quiet_port!(), 3, "does not answer")
 
     failed.(["show", "example/repo#99"], port, 4, "does not know")
     failed.(["show", "example/repo#99", "--json"], port, 4, "does not know")
@@ -298,7 +295,7 @@ defmodule Koba.ApiCommandTest do
     if hold, do: File.write!(Path.join(root, "hold"), "")
     on_exit(fn -> File.rm_rf(Path.join(root, "hold")) end)
     tracker!([issue(1), issue(2)])
-    start_supervised!(Koba.Observer.Once)
+    start_supervised!(Koba.Observer.One)
     observe!([issue(1), issue(2)])
     :ok = Koba.Api.Key.create()
     Map.merge(context, %{root: root, home: Work.home()})
@@ -430,7 +427,7 @@ defmodule Koba.ApiCommandTest do
     end
 
     failed.("example/repo#99", 4, "does not know")
-    failed.("example/repo#98", 10, "seconds")
+    failed.("example/repo#99", 10, "seconds")
     failed.("example/none#1", 4, "does not know")
     failed.("example/repo#2", 10, "closed")
     tracker!(fn _ -> {:error, "no network"} end)
@@ -493,17 +490,18 @@ defmodule Koba.ApiCommandTest do
 
   test "K31-AC11 koba wait ends with the state of the run", context do
     ends = [
-      {[state: "waits", step: 20], 6},
+      {[state: "waits", step: 20, left_open: []], 6},
       {[state: "failed"], 7},
       {:ask, 8},
       {[state: "waits", step: 15], 8},
       {[state: "waits"], 8},
       {[state: "stopped"], 9},
       {[state: "interrupted"], 9},
-      {[state: "ended"], 9}
+      {[state: "ended"], 9},
+      {[state: "waits", step: 20], 11}
     ]
 
-    observe!(for number <- 1..9, do: issue(number))
+    observe!(for number <- 1..10, do: issue(number))
     port = told!()
 
     commands =
@@ -512,7 +510,7 @@ defmodule Koba.ApiCommandTest do
         {later(context, port, ["wait", "example/repo##{number}"]), run, change, status}
       end
 
-    for _ <- 1..30, do: assert_receive(:looked, 5_000)
+    for _ <- 1..33, do: assert_receive(:looked, 5_000)
     for {command, _, _, _} <- commands, do: refute(Task.yield(command, 0))
 
     for {_, run, change, _} <- commands do
@@ -529,9 +527,10 @@ defmodule Koba.ApiCommandTest do
       assert output =~ ~r/^Run: /m
       assert errors =~ "step 7, Tests and code"
       if change == :ask, do: assert(output =~ "Which format does the export use?")
+      if status == 11, do: assert(output =~ ~r/^ +Open: The criteria of the ticket$/m)
     end
 
-    assert {"", errors, 9} = koba(context.home, port, ["wait", "example/repo#9"], @quick)
+    assert {"", errors, 9} = koba(context.home, port, ["wait", "example/repo#10"], @quick)
     assert errors =~ "no agent"
   end
 
@@ -562,7 +561,7 @@ defmodule Koba.ApiCommandTest do
   test "K31-AC13 a restart of Koba does not end koba wait", context do
     observe!([issue(1)])
     run = run!(1, mode: "steps")
-    port = told!()
+    port = told!(:told, quiet_port!())
     command = later(context, port, ["wait", @ticket])
     looks!()
 
@@ -589,7 +588,7 @@ defmodule Koba.ApiCommandTest do
     told!(:again, port)
     looks!()
     refute Task.yield(command, 0)
-    Work.update(run, state: "waits", step: 20)
+    Work.update(run, state: "waits", step: 20, left_open: [])
     assert {output, errors, 6} = Task.await(command, 20_000)
     assert output =~ ~r/^Run: /m
     assert errors =~ "does not answer now"
@@ -598,7 +597,7 @@ defmodule Koba.ApiCommandTest do
   test "K31-AC13 koba wait ends at its limit, and at once without the first answer", context do
     observe!([issue(1)])
     run!(1, mode: "steps")
-    port = told!()
+    port = told!(:told, quiet_port!())
     short = [{"KOBA_WAIT_EVERY", "0.05"}, {"KOBA_WAIT_LIMIT", "0.5"}]
     command = later(context, port, ["wait", @ticket], short)
     looks!()
@@ -844,5 +843,41 @@ defmodule Koba.ApiCommandTest do
       assert {"", errors, ^status} = koba(context.home, port, arguments)
       assert errors =~ words
     end
+  end
+
+  test "K55-AC23 koba show --now reads one ticket", context do
+    start_supervised!({Task.Supervisor, name: Koba.Work.Programs})
+    start_supervised!(Koba.Observer.One)
+    observe!([issue(1), issue(2)])
+    tracker!([issue(1, title: "New title"), issue(9)])
+    port = server!()
+
+    assert koba!(context, port, ["show", @ticket]) =~ "Synthetic 1"
+    refute_received {:tracker, _}
+    text = koba!(context, port, ["show", @ticket, "--now"])
+    assert text =~ "New title"
+    assert text =~ ~r/^Read:  20\d\d-\d\d-\d\dT/m
+    assert_received {:tracker, "example/repo"}
+
+    # Directly after it, the state is there with the reason.
+    text = koba!(context, port, ["show", "--now", @ticket])
+    assert text =~ "New title"
+    assert text =~ "The next read is possible in"
+    refute_received {:tracker, _}
+
+    # A ticket that Koba did not know, and one that does not exist.
+    assert koba!(context, port, ["show", "example/repo#9", "--now"]) =~ "Synthetic 9"
+    assert {"", errors, 4} = koba(context.home, port, ["show", "example/repo#8", "--now"])
+    assert errors =~ "does not know"
+    assert {"", errors, 10} = koba(context.home, port, ["show", "example/repo#8", "--now"])
+    assert errors =~ "The next read is possible in"
+    assert {"", _, 2} = koba(context.home, port, ["status", "--now"])
+
+    # Only `true` is a value in the address.
+    assert {400, %{"error" => %{"code" => "wrong_address"}}} =
+             ask(:get, "/api/tickets/example/repo/1?now=yes")
+
+    assert {200, %{"read_error" => "" <> _}} = ask(:get, "/api/tickets/example/repo/1?now=true")
+    assert {404, _} = ask(:get, "/api/tickets/stranger/repo/1?now=true")
   end
 end

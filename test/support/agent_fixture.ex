@@ -80,6 +80,15 @@ defmodule Koba.AgentFixture do
       elif [ ! -e "#{root}/mute" ]; then
         file="#{root}/handoff.$step"
         [ -e "$file" ] || { file="$run/default.json"; echo '{"result":"done","summary":"Good."}' > "$file"; }
+        # Without a word of the test, the steps 2 and 3 leave out no criterion of the ticket.
+        case $step in 2|3) perl -MJSON::PP -e 'my ($step, $in, $out) = @ARGV; local $/;
+          open my $f, "<", $in; my $h = decode_json(<$f>);
+          $h->{criteria} //= [$step == 2 ? {id => "G1", text => "It works", when => "now"}
+            : {id => "G1-AC1", text => "It works"}];
+          if ($step == 3) { $_->{covers} //= ["G1"] for @{$h->{criteria}} }
+          open my $o, ">", $out; print $o encode_json($h)' "$step" "$file" "$run/whole.json"
+          file="$run/whole.json" ;;
+        esac
         { printf '{"hook_event_name":"PreToolUse","tool_name":"StructuredOutput","tool_input":'
           cat "$file"; printf '}'; } | perl "$run/event.pl" > "$run/answer"
         # The hook refuses a wrong result, as the real program does.
@@ -147,9 +156,9 @@ defmodule Koba.AgentFixture do
         echo '{"session_id":"session:1","initial_windows":[{"window_id":"w","block_ids":["block:1"]}]}' ;;
       "block call")
         [ -e "#{root}/lost" ] && { echo "Error: the server does not answer"; exit 1; }
-        [ -e "#{root}/closed" ] && { echo 'Error: block target not found'; exit 1; }
+        [ -e "#{root}/closed" ] && { echo 'Error: block target "block:1" not found'; exit 1; }
         if [ -s "#{root}/terminal.pid" ] && ! kill -0 "$(cat "#{root}/terminal.pid")" 2> /dev/null; then
-          echo 'Error: block target not found'; exit 1
+          echo 'Error: block target "block:1" not found'; exit 1
         fi
         [ -e "#{root}/ended" ] || [ -e "#{root}/stopped" ] && { echo '{"last_exit":{"exit_code":1}}'; exit 0; }
         echo '{"last_exit":null}' ;;
@@ -181,10 +190,16 @@ defmodule Koba.AgentFixture do
     """)
 
     saved =
-      for key <- [:workspace, :rex, :open, :work_environment],
+      for key <- [:workspace, :rex, :open, :work_environment, :read_ticket],
           do: {key, Application.get_env(:koba, key)}
 
     Application.put_env(:koba, :workspace, workspace)
+
+    # A ticket without criteria. No test reads GitHub.
+    Application.put_env(:koba, :read_ticket, fn _, _, _ ->
+      {:ok, %{title: "Search", body: "Add a search.", comments: []}}
+    end)
+
     Application.put_env(:koba, :rex, Path.join(bin, "rex"))
     Application.put_env(:koba, :open, Path.join(bin, "open"))
 
@@ -292,9 +307,9 @@ defmodule Koba.AgentFixture do
   end
 
   # The longest wait without a change. The first step runs many commands of Git, and it says nothing in this
-  # time, so 5 seconds are too short on a computer with much other work. A wait ends at once when its
-  # condition is true, so only a test that fails takes longer.
-  @longest :timer.seconds(30)
+  # time. The first durable step also loads all modules. On a computer with much other work, this took more than
+  # 30 seconds. A wait ends at once when its condition is true, so only a test that fails takes longer.
+  @longest :timer.seconds(60)
 
   @doc "Waits for a run with this condition."
   def wait_for(id, condition) do
@@ -309,6 +324,12 @@ defmodule Koba.AgentFixture do
         @longest -> raise "The run stays: #{inspect(Koba.Work.get(id))}"
       end
     end
+  end
+
+  @doc "Makes the worktree of a run that no program started. A later step goes on only in this folder (K55)."
+  def worktree!(%{clone: clone, branch: branch, folder: folder}) do
+    GitFixture.git!(clone, ["worktree", "add", "-q", "-b", branch, folder])
+    :ok
   end
 
   @doc "Lets Koba look at the agents again and again, because it asks Rex only in some looks."
@@ -328,6 +349,22 @@ defmodule Koba.AgentFixture do
         look_for(id, condition, left - 1)
     end
   end
+
+  @doc "The agent of this step starts, and then it works until the end of the test. See `rests!/1`."
+  def rest!(root, step) do
+    File.write!(Path.join(root, "rest"), "")
+
+    File.write!(Path.join(root, "do.#{step}"), """
+    touch "#{root}/rests"
+    while [ -e "#{root}/rest" ]; do sleep 0.05; done
+    """)
+  end
+
+  @doc """
+  Waits until the agent of `rest!/2` works. Use it before a stop: all processes of a test have one connection to
+  the database, and the end of a process in the middle of a query closes it.
+  """
+  def rests!(root), do: wait_until(fn -> File.exists?(Path.join(root, "rests")) end)
 
   @doc "Waits for something that sends no message, such as a file or a program."
   def wait_until(check, left \\ div(@longest, 20)) do

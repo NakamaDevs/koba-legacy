@@ -2,7 +2,6 @@ defmodule Koba.Api.Actions.Places do
   @moduledoc "The actions of the notifications and the computers. See `docs/specs/k84-act-through-mcp.md`."
 
   alias Koba.{Computers, Notices}
-  alias Koba.Computers.Connections
   alias Koba.Notices.Discord
 
   def done(%{"notification" => id}) do
@@ -67,8 +66,11 @@ defmodule Koba.Api.Actions.Places do
           do: {"read_folder", %{folder: folder}},
           else: {"read", %{}}
 
-      case Connections.ask(computer.id, name, Map.put(more, :id, Ecto.UUID.generate())) do
+      fields = Map.put(more, :id, Ecto.UUID.generate())
+
+      case Koba.Computers.Compatibility.ask(computer, name, fields) do
         :ok -> {:ok, %{computer: computer.id, name: computer.name, state: "reads"}}
+        {:error, {:incompatible, text}} -> {:error, "not_done", text}
         _ -> {:error, "not_done", "The computer is not connected."}
       end
     end
@@ -83,6 +85,26 @@ defmodule Koba.Api.Actions.Places do
         confirm(
           "This removes the computer and its saved state. To add it again, it needs a new code."
         )
+      end
+    end
+  end
+
+  @doc "Ends the record of a recovery that has a start and no end. It starts no repair."
+  def recovery_end(%{"computer" => id}) do
+    with {:ok, computer} <- computer(id) do
+      case Koba.Computers.Recovery.resolve(computer.id) do
+        {:ok, record} ->
+          {:ok,
+           %{computer: computer.id, name: computer.name, record: record["id"], state: "ended"}}
+
+        {:error, :none} ->
+          {:error, "not_done", "This computer has no open record of a recovery."}
+
+        {:error, :server_mode} ->
+          {:error, "not_done", "A server of Koba keeps no records of recovery."}
+
+        _error ->
+          {:error, "not_done", "Koba could not save the end of the record. Try again."}
       end
     end
   end

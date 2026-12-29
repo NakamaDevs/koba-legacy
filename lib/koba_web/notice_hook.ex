@@ -12,11 +12,14 @@ defmodule KobaWeb.NoticeHook do
   @shown 10
 
   def on_mount(:default, _params, _session, socket) do
-    if connected?(socket), do: Notices.subscribe()
+    if connected?(socket) do
+      Notices.subscribe()
+      Notices.Show.subscribe()
+    end
 
     {:cont,
      socket
-     |> put(%{count: Notices.open_count(), items: nil})
+     |> put(%{count: Notices.open_count(), items: nil, by: Notices.Show.by()})
      |> attach_hook(:notice_events, :handle_event, &event/3)
      |> attach_hook(:notice_info, :handle_info, &info/2)}
   end
@@ -26,6 +29,11 @@ defmodule KobaWeb.NoticeHook do
     # Only the page of the notifications also reads its list.
     {if(socket.view == KobaWeb.NoticesLive, do: :cont, else: :halt), socket}
   end
+
+  # Each open page sends it to its browser. The browser shows it one time, and only when the owner allowed
+  # it there. See `assets/js/notifications.js`.
+  defp info({:browser_notice, message}, socket),
+    do: {:halt, push_event(socket, "notify", message)}
 
   defp info(_message, socket), do: {:cont, socket}
 
@@ -46,6 +54,35 @@ defmodule KobaWeb.NoticeHook do
   end
 
   defp event("notices-done", _params, socket), do: act(socket, &Notices.finish_open/0)
+
+  # What shows a notification: AppleScript or the browser.
+  defp event("notify-by", %{"way" => way}, socket) do
+    if may_act?(socket) do
+      case Notices.Show.set(way) do
+        :ok ->
+          open? = socket.assigns.work.notices.items != nil
+          {:halt, socket |> load(open?) |> put_flash(:info, "Saved")}
+
+        {:error, text} ->
+          {:halt, put_flash(socket, :error, text)}
+      end
+    else
+      {:halt, put_flash(socket, :error, "Koba does not know you, so it changes nothing")}
+    end
+  end
+
+  # The owner pressed the button of the page, and the browser shows this one as a check.
+  defp event("notify-try", _params, socket) do
+    message = %{
+      tag: "koba-try-#{System.unique_integer([:positive])}",
+      title: "Koba",
+      body: "This browser shows the notifications of Koba.",
+      path: "/notifications"
+    }
+
+    {:halt, push_event(socket, "notify", message)}
+  end
+
   defp event(_name, _params, socket), do: {:cont, socket}
 
   defp act(socket, function) do
@@ -62,7 +99,7 @@ defmodule KobaWeb.NoticeHook do
 
   defp load(socket, open?) do
     items = if open?, do: Notices.open(@shown)
-    put(socket, %{count: Notices.open_count(), items: items})
+    put(socket, %{count: Notices.open_count(), items: items, by: Notices.Show.by()})
   end
 
   defp put(socket, notices),

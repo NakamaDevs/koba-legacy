@@ -34,8 +34,13 @@ defmodule KobaWeb.QueueComponents do
           </div>
         </div>
         <.card_description>
-          Local capacity · {@queue.capacity.target} now · One active ticket per repository
+          Local capacity · {@queue.capacity.target} now · Tickets of one repository work together until
+          step 11. Only one ticket of a repository integrates (steps 12 to 16) at a time.
+          <.link navigate={~p"/releases"} class="underline underline-offset-4">Add a release</.link>
         </.card_description>
+        <p id="queue-capacity-check" class="text-sm text-muted-foreground">
+          {capacity_check(@queue.capacity)}
+        </p>
       </.card_header>
       <.card_content class="space-y-4">
         <p id="queue-state" tabindex="-1" data-queue={@queue.state} class="text-sm font-medium">
@@ -125,7 +130,9 @@ defmodule KobaWeb.QueueComponents do
                   variant="ghost"
                   size="icon"
                   class="size-8"
-                  phx-click="queue-remove"
+                  phx-click={
+                    if wait.line.kind == "release", do: "release-remove", else: "queue-remove"
+                  }
                   phx-value-line={wait.line.id}
                   aria-label={"Remove #{full(wait.line)} from the queue"}
                 >
@@ -188,6 +195,18 @@ defmodule KobaWeb.QueueComponents do
 
   attr :line, :map, required: true
 
+  # A release has no ticket. The page Releases has its parts and their logs.
+  defp ticket(%{line: %{kind: "release"}} = assigns) do
+    ~H"""
+    <.link
+      navigate={~p"/releases"}
+      class="font-medium wrap-anywhere underline-offset-4 hover:underline"
+    >
+      <.lucide name="lucide-tag" class="mr-1 inline size-3.5" />{@line.repository}: Release
+    </.link>
+    """
+  end
+
   defp ticket(assigns) do
     ~H"""
     <.link
@@ -224,8 +243,37 @@ defmodule KobaWeb.QueueComponents do
     """
   end
 
+  # The age of the measurement, the next one, and what the steps that started a moment ago still need.
+  defp capacity_check(capacity) do
+    age =
+      case capacity[:age] do
+        nil -> "No measurement yet."
+        seconds -> "Measured #{seconds} s ago."
+      end
+
+    next =
+      case capacity[:next_check] do
+        nil -> "The next check starts with the next look."
+        0 -> "The next check runs now."
+        seconds -> "Next check in #{seconds} s."
+      end
+
+    reserved =
+      case capacity[:reserved] do
+        %{memory: memory, disk: disk} when memory > 0 or disk > 0 ->
+          " Reserved for new steps: #{memory} MiB of memory and #{disk} MiB of disk space."
+
+        _ ->
+          ""
+      end
+
+    "#{age} #{next}#{reserved}"
+  end
+
   defp groups, do: [{"today", "Today"}, {"week", "This week"}, {"later", "Later"}]
   defp lines(queue, due), do: Enum.filter(queue.waits, &(&1.line.due == due))
+
+  defp full(%{kind: "release"} = line), do: "the release of #{line.repository}"
 
   defp full(line),
     do: "#{line.repository} #{if line.number =~ "-", do: line.number, else: "#" <> line.number}"

@@ -2,12 +2,13 @@ defmodule Koba.Tasks do
   @moduledoc """
   The tasks that Koba does at fixed times, and their runs. See `docs/specs/k12-tasks.md`.
 
-  A review comes from `tasks` in `koba.json`. A read is one of Koba's own regular reads.
+  A review comes from `tasks` in `koba.json`. A read is one of Koba's own regular reads. A board task keeps the
+  board of one repository current, see `docs/specs/k44-keep-the-board-current.md`.
   """
 
   import Ecto.Query, only: [from: 2]
 
-  alias Koba.{Repo, ServerMode, Workspace}
+  alias Koba.{Config, Repo, ServerMode, Upkeep, Workspace}
   alias Koba.Tasks.{Checks, Item, Publisher, Run, Schedule, Server, Setting, Span, Trace, Writer}
 
   @topic "tasks"
@@ -80,15 +81,74 @@ defmodule Koba.Tasks do
     {"publish", "Publish to Discord"}
   ]
 
+  @board_steps [
+    {"read", "Read the board"},
+    {"preview", "Make the preview"},
+    {"run", "Change GitHub"}
+  ]
+
   def step_name("dry-run"), do: "Dry run of the publication"
-  def step_name(key), do: @review_steps |> List.keyfind(key, 0) |> elem(1)
+  def step_name("run"), do: "Change GitHub"
+  def step_name("back"), do: "Take back"
+
+  def step_name(key) do
+    case List.keyfind(@review_steps, key, 0) do
+      {_, name} -> name
+      nil -> key
+    end
+  end
+
+  @doc "The name of a step of a task."
+  def step_name_of(task_id, key) do
+    case find(task_id) do
+      nil -> step_name(key)
+      task -> task |> steps() |> List.keyfind(key, 0, {key, step_name(key)}) |> elem(1)
+    end
+  end
 
   def queue, do: Server.queue()
   def remove(number), do: Server.remove(number)
 
   def subscribe, do: Phoenix.PubSub.subscribe(Koba.PubSub, @topic)
 
-  def reviews, do: Workspace.config()["tasks"]
+  # Each of these modules gives its tasks with `tasks/0`, and does a run with `run/2`. A task of them has the
+  # module in "program", its steps in "steps", and its text in "about". See `Koba.Tasks.Program`.
+  @programs [Koba.Tasks.Owner, Koba.RunsReview, Koba.Triage, Koba.Dependabot]
+
+  @doc "The reviews of `tasks` in `koba.json`. An entry with a kind is a task of a program."
+  def reviews, do: Enum.reject(Workspace.config()["tasks"], & &1["kind"])
+
+  @doc "The tasks that are not a review, a board, or a read. A server has none."
+  def programs do
+    if ServerMode.on?() do
+      []
+    else
+      for module <- @programs,
+          Code.ensure_loaded?(module),
+          task <- module.tasks(),
+          do: Map.put(task, "program", module)
+    end
+  end
+
+  @doc "The task for the board of each repository that has `board` in `koba.json`. A server has none."
+  def boards do
+    if ServerMode.on?() do
+      []
+    else
+      for {repository, board} <- Config.boards(Workspace.config()) do
+        %{
+          "id" => "board:" <> repository,
+          "name" => "Board of #{repository}",
+          "about" =>
+            "Compares the board with its rules. It changes GitHub only after you accept.",
+          "repository" => repository,
+          "schedule" => board["schedule"],
+          "model" => board["model"],
+          "steps" => @board_steps
+        }
+      end
+    end
+  end
 
   # A server has no clones and no reviews. See `docs/specs/k36-sign-in-to-the-server.md`.
   @workspace "Reads koba.json, and the counts of GitHub."
@@ -101,7 +161,7 @@ defmodule Koba.Tasks do
           else: read
       end
     else
-      reviews() ++ @reads
+      reviews() ++ boards() ++ programs() ++ @reads
     end
   end
 
@@ -110,7 +170,19 @@ defmodule Koba.Tasks do
   def find(id), do: Enum.find(all(), &(&1["id"] == id))
 
   def read?(task), do: is_map_key(task, "process")
-  def steps(task), do: if(read?(task), do: task["steps"], else: @review_steps)
+  def board?(task), do: String.starts_with?(task["id"], "board:")
+  def program?(task), do: is_map_key(task, "program")
+  def review?(task), do: not (read?(task) or board?(task) or program?(task))
+  def steps(task), do: task["steps"] || @review_steps
+
+  @doc "The address of a task, with one of its runs. The task of a board has its own page."
+  def path(task_id, run_id \\ nil) do
+    case {Upkeep.repository(task_id), run_id} do
+      {nil, nil} -> "/tasks/#{task_id}"
+      {nil, run_id} -> "/tasks/#{task_id}?run=#{run_id}"
+      {repository, _} -> "/boards/#{repository}"
+    end
+  end
 
   def about(%{"about" => about}), do: about
 
@@ -132,9 +204,9 @@ defmodule Koba.Tasks do
 
   @doc "The code of a step of Koba, as text, or nil when a step has no code yet."
   def code(task, key) do
-    case {read?(task), key} do
+    case {read?(task) or program?(task), key} do
       {true, _} ->
-        nil
+        program_code(task, key)
 
       {_, "projects"} ->
         Koba.Linear.Client.review_queries()
@@ -150,6 +222,12 @@ defmodule Koba.Tasks do
           Publisher.text("<task>", "<project>", "<report>")
     end
   end
+
+  defp program_code(%{"program" => module} = task, key) do
+    if function_exported?(module, :code, 2), do: module.code(task, key)
+  end
+
+  defp program_code(_task, _key), do: nil
 
   @sources %{
     "tickets" => "observer/poller.ex",
@@ -168,18 +246,66 @@ defmodule Koba.Tasks do
   }
 
   @doc "The file of Koba that does the step."
-  def source(key), do: "lib/koba/" <> Map.fetch!(@sources, key)
+  def source(key), do: "lib/koba/" <> Map.get(@sources, key, "tasks.ex")
+
+  @doc "The file of the step of a task. A program names its own file."
+  def source(%{"source" => source}, _key), do: source
+  def source(_task, key), do: source(key)
 
   @doc "The time between two regular reads, in milliseconds."
   def read_interval, do: :timer.minutes(@read_minutes)
 
+  # The page can change the minutes of a program.
+  def schedule_text(%{"minutes" => _, "program" => _} = task),
+    do: "Every #{minutes(task)} minutes"
+
   def schedule_text(%{"minutes" => minutes}), do: "Every #{minutes} minutes"
+  def schedule_text(%{"schedule" => nil}), do: "Only by hand"
   def schedule_text(task), do: Schedule.text(task["schedule"])
+
+  @doc "The minutes between two runs of a task that has no time of the day. The page Settings can change them."
+  def minutes(task), do: option(task["id"], "minutes", task["minutes"])
+
+  @doc "A setting of a task that the page keeps, or the default."
+  def option(task_id, key, default \\ nil) do
+    case Repo.get(Setting, task_id) do
+      %{options: %{^key => value}} -> value
+      _ -> default
+    end
+  end
+
+  def put_option(task_id, key, value) do
+    setting =
+      Repo.get(Setting, task_id) || %Setting{task_id: task_id, since: DateTime.utc_now(:second)}
+
+    setting
+    |> Ecto.Changeset.change(options: Map.put(setting.options || %{}, key, value))
+    |> Repo.insert_or_update!()
+
+    broadcast(task_id)
+    :ok
+  end
+
+  @doc "If a task with minutes must run now: it has no run, or its last run ended long enough ago."
+  def interval_due?(task, now) do
+    id = task["id"]
+    last = Repo.one(from r in Run, where: r.task_id == ^id, order_by: [desc: r.id], limit: 1)
+
+    cond do
+      last == nil -> true
+      last.finished_at == nil -> false
+      true -> DateTime.diff(now, last.finished_at, :second) >= minutes(task) * 60
+    end
+  end
 
   @doc "The next time in UTC, or nil."
   def next(task, last_run, paused?, now \\ DateTime.utc_now(:second))
   def next(_task, _last_run, true, _now), do: nil
   def next(%{"minutes" => _}, nil, _paused, _now), do: nil
+  def next(%{"schedule" => nil}, _last_run, _paused, _now), do: nil
+
+  def next(%{"minutes" => _, "program" => _} = task, last_run, _paused, _now),
+    do: DateTime.add(last_run.finished_at || last_run.started_at, minutes(task), :minute)
 
   def next(%{"minutes" => minutes}, last_run, _paused, _now),
     do: DateTime.add(last_run.finished_at || last_run.started_at, minutes, :minute)
@@ -187,7 +313,7 @@ defmodule Koba.Tasks do
   def next(task, _last_run, _paused, now),
     do: task["schedule"] |> Schedule.next(Schedule.to_local(now)) |> Schedule.to_utc()
 
-  @doc "Each task with its last run and its next time."
+  @doc "Each task with its last run and its next time. A board that works on an earlier run gives this one."
   def overview do
     paused = Repo.all(from s in Setting, where: s.paused, select: s.task_id)
 
@@ -195,7 +321,11 @@ defmodule Koba.Tasks do
       Repo.all(
         from r in Run,
           distinct: r.task_id,
-          order_by: [asc: r.task_id, desc: r.id],
+          order_by: [
+            asc: r.task_id,
+            desc: like(r.task_id, "board:%") and r.state == "running",
+            desc: r.id
+          ],
           preload: :items
       )
       |> Map.new(&{&1.task_id, &1})
@@ -353,9 +483,9 @@ defmodule Koba.Tasks do
   def rest(_task), do: nil
 
   @doc "Starts a task by hand."
-  def start(task) do
+  def start(task, choice \\ nil) do
     cond do
-      not read?(task) -> Server.start(task)
+      not read?(task) -> Server.start(task, choice)
       Process.whereis(task["process"]) == nil -> {:error, "The reads of Koba are not on"}
       rest = rest(task) -> {:error, rest.text}
       true -> send(task["process"], :run_now) && {:ok, :started}
@@ -364,7 +494,7 @@ defmodule Koba.Tasks do
 
   def stop(run_id), do: Server.stop(run_id)
 
-  @doc "Runs one step by hand, for some projects of a run that ended."
+  @doc "Runs one step by hand, for some projects of a run that ended. `Koba.Upkeep` starts the steps of a board."
   def start_step(task, run, key, items) when key in ["checks", "report", "publish", "dry-run"],
     do: Server.start_step(task, run, key, Enum.map(items, & &1.id))
 
@@ -455,12 +585,13 @@ defmodule Koba.Tasks do
   end
 
   @doc "Opens a run."
-  def open(task_id, trigger, slot \\ nil) do
+  def open(task_id, trigger, slot \\ nil, choice \\ nil) do
     run =
       Repo.insert!(%Run{
         task_id: task_id,
         trigger: trigger,
         slot: slot,
+        choice: choice,
         state: "running",
         started_at: DateTime.utc_now(:second)
       })
@@ -480,6 +611,7 @@ defmodule Koba.Tasks do
             item |> Ecto.Changeset.change(steps: close_steps(item.steps, state)) |> Repo.update!()
 
       Trace.close(run_id, state)
+      Upkeep.close_run(run_id, state)
 
       run
       |> Ecto.Changeset.change(
@@ -493,9 +625,13 @@ defmodule Koba.Tasks do
 
       broadcast(run.task_id)
 
-      # A bad end gives a warning, and `Koba.Tasks.Watcher` keeps it.
-      if state == "done" and not String.starts_with?(run.task_id, "read-"),
-        do: Koba.Notices.review(run, (find(run.task_id) || %{"name" => run.task_id})["name"])
+      # A bad end gives a warning, and `Koba.Tasks.Watcher` keeps it. A board also says only by a warning that it waits.
+      task = find(run.task_id) || %{"name" => run.task_id}
+
+      # A task that runs many times each day would fill the list.
+      if state == "done" and not String.starts_with?(run.task_id, "read-") and
+           Upkeep.repository(run.task_id) == nil and task["minutes"] == nil,
+         do: Koba.Notices.review(run, task["name"])
     end
 
     :ok
@@ -515,7 +651,7 @@ defmodule Koba.Tasks do
     for id <- Repo.all(from r in Run, where: r.state == "running", select: r.id),
         do: close(id, "interrupted")
 
-    :ok
+    Upkeep.interrupt()
   end
 
   @doc "Saves the state of one step of a run or of an item, and more changes."
@@ -636,6 +772,131 @@ defmodule Koba.Tasks do
       stopped = Enum.find(~w(stopped interrupted), &(&1 in states)) -> stopped
       "waiting" in states -> "waiting"
       true -> Enum.find(~w(failed problem done tried), "skipped", &(&1 in states))
+    end
+  end
+
+  ## The projects of a review that the owner selected on the page
+
+  @focus "focus"
+
+  @doc """
+  The saved choice of a task, or nil when `koba.json` decides. A choice is `%{"mode" => mode, "projects" => names}`.
+  The mode "started" is the rule "all started projects", so a new project is in the next run. "list" has only
+  its projects, "focus" has the projects in focus, and "none" has no project.
+  """
+  def choice(task_id) do
+    case Repo.get(Setting, task_id) do
+      %{choice: %{"mode" => _} = choice} -> choice
+      _ -> nil
+    end
+  end
+
+  @doc "Saves the choice of a task for each scheduled run. `nil` takes `koba.json` again."
+  def save_choice(task, choice) do
+    setting(task, DateTime.utc_now(:second))
+    |> Ecto.Changeset.change(choice: choice && clean_choice(choice))
+    |> Repo.update!()
+
+    broadcast(task["id"])
+    :ok
+  end
+
+  @doc "A choice with a known mode and with names as text, or nil."
+  def clean_choice(%{"mode" => mode} = choice) when mode in ~w(started list focus none) do
+    names =
+      for name <- List.wrap(choice["projects"]), is_binary(name), name != "", uniq: true, do: name
+
+    %{"mode" => mode, "projects" => if(mode == "list", do: Enum.sort(names), else: [])}
+  end
+
+  def clean_choice(_choice), do: nil
+
+  @doc "The projects in focus. They are the same for all tasks."
+  def focus, do: option(@focus, "projects", [])
+  def save_focus(names), do: put_option(@focus, "projects", Enum.sort(Enum.uniq(names)))
+
+  @doc "What a choice says in words."
+  def choice_text(nil, task),
+    do:
+      if(task["projects"] == "open",
+        do: "Each project that is not finished (koba.json)",
+        else: "All started projects (koba.json)"
+      )
+
+  def choice_text(%{"mode" => "started"}, _task), do: "All started projects"
+  def choice_text(%{"mode" => "none"}, _task), do: "No project"
+  def choice_text(%{"mode" => "focus"}, _task), do: "The projects in focus (#{length(focus())})"
+
+  def choice_text(%{"mode" => "list", "projects" => names}, _task),
+    do:
+      if(length(names) == 1, do: "Only #{hd(names)}", else: "#{length(names)} selected projects")
+
+  @doc """
+  The projects that the page can show for a task: those of the last runs, those of `koba.json`, and those of the
+  choice. `known?` is false for a name that only the choice has: the project ended, or it has another name now.
+  """
+  def known_projects(task, choice \\ nil) do
+    runs =
+      from r in Run,
+        where: r.task_id == ^task["id"],
+        order_by: [desc: r.id],
+        limit: 5,
+        select: r.id
+
+    last =
+      Repo.all(from i in Item, where: i.run_id in subquery(runs), distinct: true, select: i.name)
+
+    config = Workspace.config()
+
+    listed =
+      for entry <- config["repositories"],
+          project <- Config.linear_projects(config, entry["repository"]),
+          do: project["name"]
+
+    known = Enum.uniq(last ++ listed)
+    chosen = (choice || %{})["projects"] || []
+    skipped = Enum.map(task["skip_projects"] || [], &String.downcase/1)
+
+    for name <- Enum.sort_by(Enum.uniq(known ++ chosen ++ focus()), &String.downcase/1) do
+      %{
+        name: name,
+        known?: name in known,
+        focus?: name in focus(),
+        skipped?: String.downcase(name) in skipped
+      }
+    end
+  end
+
+  @doc "About how long a run with this number of projects takes, in seconds, from the earlier runs. Or nil."
+  def estimate(task_id, count) do
+    runs =
+      Repo.all(
+        from r in Run,
+          where: r.task_id == ^task_id and r.state == "done" and not is_nil(r.finished_at),
+          order_by: [desc: r.id],
+          limit: 20,
+          preload: :items
+      )
+
+    each =
+      for %{items: [_ | _] = items} = run <- runs,
+          do: DateTime.diff(run.finished_at, run.started_at) / length(items)
+
+    case Koba.Tasks.Watch.median(each) do
+      nil -> nil
+      seconds -> %{seconds: round(seconds * count), runs: length(each)}
+    end
+  end
+
+  @doc "Starts a review for the Linear projects of one repository, with the first review of `koba.json`."
+  def review_now(repository) do
+    config = Workspace.config()
+    names = for project <- Config.linear_projects(config, repository), do: project["name"]
+
+    case {reviews(), names} do
+      {[], _} -> {:error, "Add a review to tasks in koba.json first"}
+      {_, []} -> {:error, "This repository has no Linear project in koba.json"}
+      {[task | _], names} -> start(task, %{"mode" => "list", "projects" => names})
     end
   end
 

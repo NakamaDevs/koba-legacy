@@ -7,7 +7,7 @@ defmodule Koba.Work.Heavy do
 
   import Ecto.Query, only: [from: 2]
 
-  alias Koba.{Repo, Work}
+  alias Koba.{Releases, Repo, Work}
   alias Koba.Work.{Attempt, Capacity, Run, Sampler}
 
   @steps [9, 12, 14, 16]
@@ -91,7 +91,12 @@ defmodule Koba.Work.Heavy do
   """
   def refusal(run, measure) do
     Repo.query!("select pg_advisory_xact_lock($1)", [@lock])
-    reason(run, measure, working(), waiting(), limits())
+    reason(run, measure, working() ++ Releases.heavy(), in_order(waiting()), limits())
+  end
+
+  # The Check and the Build of a release have a place too. See `docs/specs/k86-release-in-the-queue.md`.
+  defp in_order(waiting) do
+    Enum.sort_by(waiting ++ Releases.heavy_waiting(), & &1.queued_at, DateTime)
   end
 
   @doc "The same from its parts. Each computer has its own places, and Koba knows only the load of this one."
@@ -121,32 +126,40 @@ defmodule Koba.Work.Heavy do
   defp full(here, nil), do: {:places, here}
   defp full(here, cause), do: {:limited, cause, here}
 
-  @doc "What the page says about a step that waits."
+  @doc "What the page says about a step that waits. For a part of a release, `step` is its name."
   def text(step, {:places, working}) do
-    "Step #{step} is in the queue. Koba does only a few heavy steps at the same time, for example tests. " <>
+    "#{subject(step)} is in the queue. Koba does only a few heavy steps at the same time, for example tests. " <>
       first(working)
   end
 
   def text(step, {:limited, cause, working}) do
-    "Step #{step} is in the queue. The limit is one heavy step, because #{Capacity.limit_text(cause)}. " <>
+    "#{subject(step)} is in the queue. The limit is one heavy step, because #{Capacity.limit_text(cause)}. " <>
       first(working)
   end
 
-  def text(step, {:turn, 1}), do: "Step #{step} is in the queue. 1 ticket is before it."
-  def text(step, {:turn, n}), do: "Step #{step} is in the queue. #{n} tickets are before it."
+  def text(step, {:turn, 1}), do: "#{subject(step)} is in the queue. 1 ticket is before it."
+  def text(step, {:turn, n}), do: "#{subject(step)} is in the queue. #{n} tickets are before it."
 
   def text(step, {:load, highest}),
-    do: "Step #{step} waits until this computer is less busy. Its load is above #{highest}."
+    do:
+      "#{subject(step)} is in the queue until this computer is less busy. Its load is above #{highest}. It starts by itself."
 
-  def text(step, {:capacity, :memory}), do: "Step #{step} waits for more free memory."
+  def text(step, {:capacity, :memory}),
+    do:
+      "#{subject(step)} is in the queue until this computer has more free memory. It starts by itself."
 
   def text(step, {:capacity, :disk}),
-    do: "Step #{step} waits for more disk space in the workspace."
+    do: "#{subject(step)} is in the queue until the workspace has more disk space."
 
-  def text(step, {:capacity, :saturated}), do: "Step #{step} waits until the CPU is less busy."
+  def text(step, {:capacity, :saturated}),
+    do: "#{subject(step)} is in the queue until the CPU is less busy. It starts by itself."
 
   def text(step, {:capacity, :recovering}),
-    do: "Step #{step} waits for one more CPU reading below 90%."
+    do:
+      "#{subject(step)} is in the queue for one more CPU reading below 90%. It starts by itself."
+
+  defp subject(step) when is_integer(step), do: "Step #{step}"
+  defp subject(part), do: "The part #{part}"
 
   defp first(working) do
     {names, are} =
@@ -158,7 +171,9 @@ defmodule Koba.Work.Heavy do
     "#{names} #{are} first."
   end
 
-  @doc "The ticket of a run."
+  @doc "The ticket of a run, or the release of a repository."
+  def name(%{number: "release" <> _} = run), do: "The release of #{run.repository}"
+
   def name(run),
     do: "#{run.repository} #{if run.number =~ "-", do: run.number, else: "#" <> run.number}"
 
@@ -170,11 +185,11 @@ defmodule Koba.Work.Heavy do
 
       waiting ->
         limits = limits()
-        {measure, working} = {measure(), working()}
+        {measure, working} = {measure(), working() ++ Releases.heavy()}
 
         {ready, _} =
           Enum.reduce(waiting, {[], working}, fn run, {ready, working} ->
-            others = Enum.reject(waiting, &(&1.id in ready))
+            others = waiting |> Enum.reject(&(&1.id in ready)) |> in_order()
 
             case reason(run, measure, working, others, limits) do
               nil ->

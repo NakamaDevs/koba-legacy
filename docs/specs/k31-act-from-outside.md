@@ -1,6 +1,8 @@
 # K31: Start, follow, and answer a ticket from the API and the command
 
 Issue: #62, part 2 of #43. Release: `v0.24.0`. State: released.
+Changed by [K55](k90-one-true-state.md): `koba show --now` reads one ticket from its tracker, and the status 11 of `koba wait` says that all steps
+ended while the ticket is still open.
 
 ## Goal
 

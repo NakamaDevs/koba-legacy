@@ -6,6 +6,10 @@ defmodule Koba.Analytics do
   @keys ~w(workspace repository number run attempt step try state queued_at started_at finished_at observed_at)a
   @text ~w(workspace repository number run attempt state)a
   @dates ~w(queued_at started_at finished_at observed_at)a
+  # A fact can have these. An export has them, and an import keeps them (#148). The cost is in millionths
+  # of a dollar, and `tokens` is a count. Nil says that the value is unknown.
+  @optional ~w(origin revision cost_micros tokens)a
+  @origins [nil, "program/headless", "program/rex", "claude/headless", "claude/rex"]
   @max_batch 500
 
   @doc "Save typed facts. A newer observation cannot reopen a finished attempt."
@@ -15,21 +19,30 @@ defmodule Koba.Analytics do
 
   @doc false
   def collect(config, rows) do
-    facts = Enum.map(rows, &Map.drop(&1, [:origin, :revision]))
-
-    with :ok <- valid_facts(facts),
-         true <- Enum.all?(rows, &measured?/1) || {:error, :invalid} do
-      Store.record(config, rows)
+    with :ok <- valid_facts(rows),
+         true <- Enum.all?(rows, &match?(%{origin: _, revision: _}, &1)) || {:error, :invalid} do
+      Store.record(config, Enum.map(rows, &complete/1), :measured)
     end
   end
 
-  defp measured?(%{origin: origin, revision: revision}) do
-    origin in [nil, "program/headless", "program/rex", "claude/headless", "claude/rex"] and
+  defp measured?(fact) do
+    origin = fact[:origin]
+    revision = fact[:revision]
+
+    origin in @origins and
       (is_nil(revision) or
-         (is_binary(revision) and revision =~ ~r/\A[0-9a-f]{40}(?:[0-9a-f]{24})?\z/))
+         (is_binary(revision) and revision =~ ~r/\A[0-9a-f]{40}(?:[0-9a-f]{24})?\z/)) and
+      count?(fact[:cost_micros]) and count?(fact[:tokens])
   end
 
-  defp measured?(_), do: false
+  defp count?(nil), do: true
+  defp count?(number), do: is_integer(number) and number in 0..1_000_000_000_000
+
+  # Each fact of one batch has the same keys, so one statement can have all of them.
+  defp complete(fact), do: Map.merge(Map.new(@optional, &{&1, nil}), fact)
+
+  @doc "The keys that a fact must have, and the ones that it can have."
+  def keys, do: {@keys, @optional}
 
   @doc "Read a summary for one workspace and optional repository and ticket."
   def summary(config, scope) do
@@ -54,7 +67,10 @@ defmodule Koba.Analytics do
   end
 
   @doc "Import typed facts. No SQL or file path is accepted as input."
-  def import(config, facts), do: record(config, facts)
+  def import(config, facts) do
+    with :ok <- valid_facts(facts),
+         do: Store.record(config, Enum.map(facts, &complete/1), :imported)
+  end
 
   @doc "Import facts only when every fact is in the requested scope."
   def import(config, scope, facts) do
@@ -64,7 +80,7 @@ defmodule Koba.Analytics do
            Enum.all?(facts, fn fact ->
              Enum.all?(scope, fn {key, value} -> fact[key] == value end)
            end) || {:error, :invalid} do
-      Store.record(config, facts)
+      Store.record(config, Enum.map(facts, &complete/1), :imported)
     end
   end
 
@@ -79,7 +95,8 @@ defmodule Koba.Analytics do
   defp valid_facts(_), do: {:error, :invalid}
 
   defp valid_fact?(fact) when is_map(fact) do
-    Enum.sort(Map.keys(fact)) == Enum.sort(@keys) and
+    Enum.sort(Map.keys(fact) -- @optional) == Enum.sort(@keys) and
+      measured?(fact) and
       Enum.all?(@text, &valid_text?(fact[&1])) and
       is_integer(fact.step) and fact.step in 1..1_000_000 and
       is_integer(fact.try) and fact.try in 1..1_000_000 and

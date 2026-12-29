@@ -236,6 +236,25 @@ defmodule Koba.Workspace.Local do
         do: {number, stage["name"]}
   end
 
+  @doc """
+  The time of the newest commit for a ticket of GitHub, or nil: one that names it, or one of its branches in
+  `work`, from `ticket_work/4`. A branch without its own commit does not count.
+  """
+  def worked_at(directory, number, work) do
+    names = "(Refs|Fixes|Closes) ##{number}([^0-9]|$)"
+    named = ["log", "--all", "-1", "--format=%cI", "-E", "--grep=#{names}"]
+
+    own =
+      for %{"branch" => "" <> branch, "commits" => count} when count > 0 <- work,
+          do: ["log", "-1", "--format=%cI", "refs/heads/#{branch}"]
+
+    [named | own]
+    |> Enum.map(&presence(git(directory, &1)))
+    |> Enum.reject(&is_nil/1)
+    |> Enum.map(fn text -> text |> DateTime.from_iso8601() |> elem(1) end)
+    |> Enum.max(DateTime, fn -> nil end)
+  end
+
   @doc "The tickets that the message of one commit names, with the same rules."
   def tickets(message, teams), do: numbers("subject: " <> message, teams)
 

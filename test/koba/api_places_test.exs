@@ -357,6 +357,26 @@ defmodule Koba.ApiPlacesTest do
     missing("steps", %{"repository" => "example/none"})
   end
 
+  test "K52-AC11 the failures and the numbers of Jido, without a private text", %{conn: conn} do
+    start_supervised!(Koba.Tickets.Activity)
+    assert %{"parts" => %{"failures" => []}} = page("jido")
+
+    Koba.JidoFixture.refuse!("INSERT")
+    capture_log(fn -> assert {:error, _} = Koba.JidoFixture.save(7) end)
+    Koba.JidoFixture.activity()
+
+    answer = page("jido")
+    assert %{"turns" => _, "saves" => %{"failures" => 1}, "already" => 0} = answer["summary"]
+    assert answer["summary"]["idle_minutes"] == Koba.Jido.idle_minutes()
+
+    assert [%{"agent" => "example/repo#7", "number" => 7, "reason" => reason}] =
+             answer["parts"]["failures"]
+
+    {:ok, view, _html} = live(conn, "/jido")
+    assert has_element?(view, "#failures li", reason)
+    for text <- Koba.JidoFixture.private(), do: refute(Jason.encode!(answer) =~ text)
+  end
+
   test "K52-AC11 the computers, without a key", %{conn: conn} do
     start_supervised!(Computers.Connections)
     {:ok, code} = Computers.new_code("laptop", DateTime.utc_now())

@@ -3,6 +3,11 @@ defmodule KobaWeb.TasksLive do
   use KobaWeb, :live_view
 
   alias Koba.{Tasks, Workspace}
+  alias Koba.Planner.Source
+  alias Koba.Tasks.{Findings, Fix}
+
+  # The open findings that the page shows.
+  @findings 30
 
   @impl true
   def mount(_params, _session, socket) do
@@ -32,6 +37,32 @@ defmodule KobaWeb.TasksLive do
     {:noreply, load(socket)}
   end
 
+  # The draft of a ticket from a finding. A second click opens the first draft.
+  def handle_event("finding", %{"do" => "draft"} = params, socket),
+    do: handle_event("draft", params, socket)
+
+  def handle_event("finding", params, socket), do: handle_event("fix", params, socket)
+
+  def handle_event("draft", %{"finding" => id} = params, socket) do
+    case Fix.draft_only(String.to_integer(id), blank(params["repository"])) do
+      {:ok, plan, _new} -> {:noreply, push_navigate(socket, to: Source.path(plan))}
+      {:error, _code, text} -> {:noreply, socket |> put_flash(:error, text) |> load()}
+    end
+  end
+
+  # The ticket and its place in the queue. The tracker can be slow, so the page does not wait for it.
+  def handle_event("fix", %{"finding" => id} = params, socket) do
+    page = self()
+    id = String.to_integer(id)
+    repository = blank(params["repository"])
+
+    Task.Supervisor.start_child(Koba.Work.Programs, fn ->
+      send(page, {:fixed, id, Fix.run(id, repository)})
+    end)
+
+    {:noreply, assign(socket, fixing: MapSet.put(socket.assigns.fixing, id))}
+  end
+
   def handle_event("unqueue", %{"number" => number}, socket) do
     Tasks.remove(String.to_integer(number))
     {:noreply, load(socket)}
@@ -43,6 +74,28 @@ defmodule KobaWeb.TasksLive do
   end
 
   @impl true
+  def handle_info({:fixed, id, result}, socket) do
+    socket = assign(socket, fixing: MapSet.delete(socket.assigns.fixing, id))
+
+    socket =
+      case result do
+        {:ok, %{added_to_queue: true} = ticket} ->
+          put_flash(socket, :info, "Ticket #{ticket.number} is in the queue now")
+
+        {:ok, ticket} ->
+          put_flash(
+            socket,
+            :info,
+            "Ticket #{ticket.number} is already in the queue, or it had a run"
+          )
+
+        {:error, _code, text} ->
+          put_flash(socket, :error, text)
+      end
+
+    {:noreply, load(socket)}
+  end
+
   def handle_info({:task_changed, _}, socket),
     do: {:noreply, KobaWeb.Refresh.soon(socket, &load/1)}
 
@@ -50,11 +103,27 @@ defmodule KobaWeb.TasksLive do
   def handle_info(:workspace_observed, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
-    {reads, reviews} = Enum.split_with(Tasks.overview(), &Tasks.read?(&1.task))
+    {reads, others} = Enum.split_with(Tasks.overview(), &Tasks.read?(&1.task))
+    {boards, others} = Enum.split_with(others, &Tasks.board?(&1.task))
+    {programs, reviews} = Enum.split_with(others, &Tasks.program?(&1.task))
+
+    findings =
+      if socket.assigns.work.server?,
+        do: [],
+        else:
+          Findings.all()
+          |> Enum.filter(&(&1.state == "open"))
+          |> Enum.take(@findings)
+          |> Findings.with_tickets()
 
     assign(socket,
       reads: reads,
       reviews: reviews,
+      programs: programs,
+      boards: boards,
+      findings: findings,
+      fixing: socket.assigns[:fixing] || MapSet.new(),
+      repositories: Source.repositories(%{}),
       alerts: Tasks.Watch.open_alerts(),
       config_error: Workspace.config_error(),
       queue: Tasks.queue(),
@@ -62,7 +131,11 @@ defmodule KobaWeb.TasksLive do
     )
   end
 
+  defp blank(""), do: nil
+  defp blank(text), do: text
+
   defp next_text(%{paused?: true}), do: "Paused"
+  defp next_text(%{next: nil, task: %{"schedule" => nil}}), do: "None"
   defp next_text(%{next: nil}), do: "Soon"
   defp next_text(row), do: local_time(row.next)
 
@@ -86,7 +159,7 @@ defmodule KobaWeb.TasksLive do
         <.table_row :for={row <- @rows} id={"task-" <> row.task["id"]}>
           <.table_cell class="min-w-56">
             <.link
-              navigate={~p"/tasks/#{row.task["id"]}"}
+              navigate={task_path(row.task["id"])}
               class="font-medium underline-offset-4 hover:underline"
             >
               {row.task["name"]}
@@ -163,6 +236,119 @@ defmodule KobaWeb.TasksLive do
           <p :if={@reviews == []} id="no-reviews" class="text-sm text-muted-foreground">
             There is no review yet. Add one to <code>tasks</code> in <code>koba.json</code>.
           </p>
+        </.card_content>
+      </.card>
+
+      <.card :if={@programs != []} id="programs">
+        <.card_header>
+          <.card_title class="text-lg">Programs</.card_title>
+          <.card_description>
+            Work that Koba does by itself, and the tasks of <code>tasks</code>
+            in <code>koba.json</code>
+            that have a <code>kind</code>. A task with your sign-ins starts only from this page.
+          </.card_description>
+        </.card_header>
+        <.card_content class="relative overflow-x-auto">
+          <.task_table id="program-tasks" rows={@programs} act?={true} />
+        </.card_content>
+      </.card>
+
+      <.card :if={@findings != []} id="findings">
+        <.card_header>
+          <.card_title class="text-lg">Open findings ({length(@findings)})</.card_title>
+          <.card_description>
+            What failed in the tasks, and did not pass again. The same failure on many days is one finding.
+            A draft writes to no tracker. "Correct" makes the ticket in the repository of the finding, and adds
+            it to the queue.
+          </.card_description>
+        </.card_header>
+        <.card_content>
+          <ul class="divide-y">
+            <li
+              :for={finding <- @findings}
+              id={"finding-#{finding.id}"}
+              class="flex flex-wrap items-center justify-between gap-3 py-3"
+            >
+              <div class="min-w-0 text-sm">
+                <.link
+                  navigate={task_path(finding.task) <> "?run=#{finding.run}"}
+                  class="font-medium break-words underline-offset-4 hover:underline"
+                >
+                  {finding.name}
+                </.link>
+                <p class="text-xs text-muted-foreground">
+                  {finding.repository || finding.project || finding.task}. Failed {if finding.count ==
+                                                                                        1,
+                                                                                      do: "one time",
+                                                                                      else:
+                                                                                        "#{finding.count} times since #{local_time(finding.first_at)}"}, the last one {local_time(
+                    finding.last_at
+                  )}.
+                </p>
+                <p :if={finding.ticket} class="text-xs" data-ticket={finding.ticket.state}>
+                  <%= if finding.ticket.number do %>
+                    Ticket <a
+                      href={finding.ticket.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="underline underline-offset-4"
+                    >{finding.ticket.number}</a>{if finding.ticket.done?, do: " is done."}
+                  <% else %>
+                    It has a draft.
+                  <% end %>
+                </p>
+              </div>
+              <form
+                id={"finding-form-#{finding.id}"}
+                phx-submit="finding"
+                class="flex shrink-0 flex-wrap items-center gap-2"
+              >
+                <input type="hidden" name="finding" value={finding.id} />
+                <select
+                  :if={finding.repository == nil and finding.ticket == nil}
+                  name="repository"
+                  aria-label={"Repository for the ticket of " <> finding.name}
+                  class="h-9 rounded-md border bg-background px-2 text-sm"
+                >
+                  <option value="">Select the repository</option>
+                  <option :for={name <- @repositories} value={name}>{name}</option>
+                </select>
+                <.button
+                  id={"draft-#{finding.id}"}
+                  size="sm"
+                  variant="outline"
+                  name="do"
+                  value="draft"
+                >
+                  {if finding.ticket, do: "Open the draft", else: "Make a draft"}
+                </.button>
+                <.button
+                  id={"fix-#{finding.id}"}
+                  size="sm"
+                  name="do"
+                  value="fix"
+                  disabled={finding.id in @fixing}
+                >
+                  <.lucide name="lucide-wrench" class="mr-1.5 size-3.5" />
+                  {if finding.id in @fixing, do: "Koba works", else: "Correct"}
+                </.button>
+              </form>
+            </li>
+          </ul>
+        </.card_content>
+      </.card>
+
+      <.card :if={@boards != []} id="project-boards">
+        <.card_header>
+          <.card_title class="text-lg">Boards</.card_title>
+          <.card_description>
+            The boards with <code>board</code>
+            in <code>koba.json</code>. Koba shows each change first, and
+            changes GitHub only after you accept it.
+          </.card_description>
+        </.card_header>
+        <.card_content class="relative overflow-x-auto">
+          <.task_table id="boards" rows={@boards} act?={true} />
         </.card_content>
       </.card>
 

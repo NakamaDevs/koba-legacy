@@ -1,6 +1,6 @@
 defmodule Koba.RunnerTest do
   @moduledoc "A run goes from step to step. See `docs/specs/k23-steps-to-the-end.md`."
-  use Koba.DataCase, async: false
+  use Koba.RunnerCase, async: false
 
   import Koba.AgentFixture
   import Koba.ApiFixture, only: [ask: 2, ask: 3, issue: 1, observe!: 1]
@@ -125,12 +125,15 @@ defmodule Koba.RunnerTest do
         title: "Search",
         place: place,
         mode: "steps",
+        engine: Koba.Flow.Engine.new(),
         clone: Path.join(root, "workspace/repo"),
         folder: ".worktrees/GH-7-search",
         branch: "feat/GH-7-search",
         started_at: now,
         changed_at: now
       })
+
+    worktree!(run)
 
     for step <- [1, 2, 3, 5], reduce: [] do
       attempts ->
@@ -157,6 +160,19 @@ defmodule Koba.RunnerTest do
 
   defp waits(run), do: wait_for(run.id, &(&1.state == "waits"))
   defp main(source), do: git!(source, ~w(rev-parse main))
+
+  # `runner_durable_test.exs` compiles this file again as `Koba.RunnerDurableTest`.
+  test "K85-AC1 the module gives the mode: the engine of a run, and the writes", %{root: root} do
+    durable = __MODULE__ == Koba.RunnerDurableTest or System.get_env("KOBA_TEST_DURABLE") == "1"
+
+    assert middle!(root, "headless").engine == if(durable, do: "flow", else: "runner")
+    # A connection outside the pool sees only committed writes.
+    options = Keyword.take(Repo.config(), ~w(hostname port username password database)a)
+    connection = start_supervised!({Postgrex, options})
+
+    rows = Postgrex.query!(connection, "select repository from repository_tasks", []).rows
+    assert rows == if(durable, do: [["example/repo"]], else: [])
+  end
 
   test "K23-AC9 K23-AC8 K23-AC24 from step 1 to 20 without a question", context do
     %{root: root, source: source} = context
@@ -966,7 +982,15 @@ defmodule Koba.RunnerTest do
     start_supervised!({Server, tick: nil})
     ended(run)
     assert Enum.count(steps(run), &(elem(&1, 0) == 7)) == 1
-    assert read(root, "prompt.7") =~ "Koba started again"
+
+    # With durable steps, the session goes on without Koba, so it starts only one time (K48-AC2).
+    if run.engine == "flow" do
+      refute read(root, "prompt.7") =~ "Koba started again"
+      starts = String.split(read(root, "claude.steps"), "\n", trim: true)
+      assert Enum.count(starts, &(&1 == "7")) == 1
+    else
+      assert read(root, "prompt.7") =~ "Koba started again"
+    end
   end
 
   test "a live headless agent survives a work server restart without a duplicate", %{root: root} do
@@ -1174,6 +1198,13 @@ defmodule Koba.RunnerTest do
     assert Attempts.open(Attempts.list(run)) != nil
     before = read(root, "rex.log")
     Runner.resume(run)
+
+    # The durable turn already waits. So the next look of the server asks Rex, and not this start.
+    if run.engine == "flow" do
+      assert read(root, "rex.log") == before
+      Runner.look(run, true)
+    end
+
     assert read(root, "rex.log") == before <> "window ls -s session:1 --json\n"
   end
 

@@ -173,7 +173,7 @@ defmodule Koba.ApiTest do
       for number <- 1..6 do
         {:ok, view, _} = live(conn, "/tickets/example/repo/#{number}")
         answer = ticket(number)
-        text = String.replace(answer["state"], "_", " ")
+        text = KobaWeb.CoreComponents.words(String.to_existing_atom(answer["state"]))
         assert has_element?(view, "[data-state-badge]", text)
 
         # A run with steps has them in its own list.
@@ -194,7 +194,7 @@ defmodule Koba.ApiTest do
              {"building", 7},
              {"waiting_answer", 4},
              {"building", 9},
-             {"done", 20},
+             {"run_ended_ticket_open", 20},
              {"done", 20}
            ]
   end
@@ -332,7 +332,7 @@ defmodule Koba.ApiTest do
   end
 
   test "K31-AC11 the run has its ID and the phase of the page" do
-    observe!(for number <- 1..9, do: issue(number))
+    observe!(for number <- 1..10, do: issue(number))
     ended = [finished_at: @now]
 
     for {{fields, phase}, number} <-
@@ -342,7 +342,8 @@ defmodule Koba.ApiTest do
               {[state: "starting"], "works"},
               {[state: "asks", place: "rex"], "decision"},
               {[state: "waits", step: 15], "test"},
-              {[state: "waits", step: 20], "done"},
+              {[state: "waits", step: 20, left_open: []], "done"},
+              {[state: "waits", step: 20], "open"},
               {[state: "waits"], "message"},
               {[state: "failed"] ++ ended, "failed"},
               {[state: "stopped"] ++ ended, "stopped"},
@@ -358,20 +359,20 @@ defmodule Koba.ApiTest do
     # An open question that a later step needs does not stop the run, and one of an earlier run does
     # not count.
     run =
-      run!(1, [mode: "steps", state: "stopped", number: "10"] ++ ended, [
+      run!(1, [mode: "steps", state: "stopped", number: "11"] ++ ended, [
         {3, "claude", "done", []}
       ])
 
     ask!(run)
-    observe!([issue(10)])
-    assert ticket(10)["run"]["phase"] == "decision"
-    run = run!(10, [mode: "steps", state: "waits", step: 11], [{3, "claude", "done", []}])
-    assert %{"id" => id, "phase" => "message"} = ticket(10)["run"]
+    observe!([issue(11)])
+    assert ticket(11)["run"]["phase"] == "decision"
+    run = run!(11, [mode: "steps", state: "waits", step: 11], [{3, "claude", "done", []}])
+    assert %{"id" => id, "phase" => "message"} = ticket(11)["run"]
     assert id == run.id
     ask!(run)
-    assert ticket(10)["run"]["phase"] == "decision"
+    assert ticket(11)["run"]["phase"] == "decision"
     Work.update(run, state: "working")
-    assert ticket(10)["run"]["phase"] == "works"
+    assert ticket(11)["run"]["phase"] == "works"
   end
 
   test "K29-AC9 messages, events, folders, and differences stay in Koba" do

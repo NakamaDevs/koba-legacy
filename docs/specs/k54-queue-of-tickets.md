@@ -1,6 +1,8 @@
 # K54: Work through a queue of tickets
 
 Issue: #53. Release: not decided.
+Changed by [K55](k90-one-true-state.md): a line that waits for another ticket waits until this ticket is really done, and not only until its steps
+ended.
 
 ## Goal
 
@@ -9,23 +11,26 @@ The owner puts tickets in an order. Koba works through them, and says for each o
 ## Decisions
 
 1. **One queue for all repositories, in the database.** So a new start of Koba keeps the order. Each ticket has at most
-   one open line in it.
+   one open line in it. [K86](k86-release-in-the-queue.md) adds a line for a release, without a ticket.
 2. **Each line is for today, for this week, or for later.** Koba takes the lines for today first, and then the ones for
    this week. It never starts a line for later. "Next" puts a line first, for today.
 3. **The owner starts and pauses the queue.** A new queue is paused, and it adds and moves tickets also then.
 4. **In a pause, the open step ends, and the next one does not start.** No work is lost. After the pause, the ticket goes
    on with this step. This is only for tickets that the queue started.
 5. **The free resources of the computer decide how many tickets work** ([K61](k61-adaptive-capacity.md)). There is no
-   limit for a repository, because each ticket has its own worktree. A number that the owner saves is a maximum. The
-   owner decided this on 2026-12-29. The first version had two tickets and one for each repository. Agents that the owner started by hand count too. A
-   ticket that waits for a person has no place. The heavy steps keep their own places
+   limit for a repository, because each ticket has its own worktree. An agent mostly waits for its model, so the free
+   processors do not limit the agents. Low memory, a full disk, and a saturated processor stop new starts. A number that
+   the owner saves is a maximum, and the safety ceiling is 20. The owner decided this on 2026-12-29. Agents that the
+   owner started by hand count too. A ticket that waits for a person has no place. A started ticket that waits for the
+   computer keeps its place in the queue. The heavy steps keep their own places
    ([K46](k46-stay-up-on-a-busy-computer.md)).
 6. **After an answer, a ticket goes on at once.** Then there can be one more than the places for some time, and nothing new
    starts.
 7. **"After #N"** waits until the run of #N did all its steps, with the release, or until #N is closed. It is a ticket of
    the same repository. Koba refuses a circle.
-8. **Two tickets of one repository do not change the same file at the same time.** The files are the ones of the plans
-   (steps 3 and 5). The second ticket waits before step 6 until the first one is done or stopped. It has no place then.
+8. **Two tickets of one repository can change the same file at the same time.** Each one has its own worktree. The
+   integration joins the changes with a rebase, and Claude corrects a conflict (K23). The first version held the second
+   ticket before step 6. The owner decided this on 2026-12-29.
 9. **The queue starts nothing** in a pause, after three failures one after the other, at the limit of the cost for the
    day, and while Claude has a usage limit. Tickets that work go on, except in a pause. After three failures only the
    owner starts the queue again. A failure is an error, or the question after the last try of K23.
@@ -64,8 +69,7 @@ Scenario: K54-AC2 A new start of Koba
 
 Scenario: K54-AC3 The same file
   Given two tickets whose plans name the same file
-  Then the second one waits before step 6, and says for which ticket and file
-  And it goes on when the first one is done
+  Then both work at the same time, each in its worktree
 
 Scenario: K54-AC4 The limit of the cost
   When the cost of the day is at the limit

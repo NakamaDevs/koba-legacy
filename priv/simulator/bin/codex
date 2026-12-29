@@ -1,0 +1,10 @@
+#!/bin/sh
+# The simulated Codex of a local pilot of Koba. No model reads anything. It says what it is, and it changes no
+# file. A run of the pilot uses the simulated Claude Code. See docs/local.md.
+case "$*" in
+  *--version*) echo "codex-cli 0.0.0 (simulated by the Koba pilot)"; exit 0 ;;
+  "login status"*) echo "Logged in to the simulator of the pilot"; exit 0 ;;
+esac
+# The request can be on the input.
+[ -t 0 ] || cat > /dev/null
+echo "This is the simulated Codex of the pilot. No model read the request."

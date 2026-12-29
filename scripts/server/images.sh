@@ -26,6 +26,7 @@ no_program() {
 check "K37-AC2 app has no program of decision 2" no_program
 check "K37-AC2 app has no source of Koba, and no private file" \
   not grep -E '^app/.*(\.(ex|pl|heex)$|/(koba\.json|\.env.*|mise.*\.toml|\.git|\.koba|docs|test|evidence)(/|$))' "$WORK/files"
+check "K45-AC7 app has no file of Jido Studio" not grep -i 'jido_studio' "$WORK/files"
 check "K37-AC2 app has no value of a setting" \
   not sh -c "docker inspect --format '{{json .Config.Env}}' '$(id_of one)' | grep -E 'SECRET|TOKEN|DATABASE_URL|OPENID|PASSWORD'"
 

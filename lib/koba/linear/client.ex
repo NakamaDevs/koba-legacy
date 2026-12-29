@@ -13,11 +13,13 @@ defmodule Koba.Linear.Client do
   team { cyclesEnabled activeCycle { name number startsAt endsAt } }
   state { name type }
   project { id }
-  assignee { isMe }
+  assignee { isMe name displayName }
+  creator { name displayName }
+  botActor { name }
   priority
   labels(first: 20) { nodes { name } }
   attachments(first: 20) { nodes { url } }
-  comments(last: 10) { nodes { body url createdAt } }
+  comments(last: 10) { nodes { body url createdAt user { name displayName } botActor { name } } }
   """
 
   @open_query """
@@ -47,6 +49,8 @@ defmodule Koba.Linear.Client do
 
   # Linear also finds an issue by a number that it had in another team.
   @issue_query "query($id: String!) { issue(id: $id) { #{@closed_fields} } }"
+
+  @one_query "query($id: String!) { issue(id: $id) { #{@fields} } }"
 
   @workspace_query """
   query($after: String) {
@@ -120,6 +124,29 @@ defmodule Koba.Linear.Client do
     |> read_open(linear, options)
   end
 
+  @doc "One issue in any state, in the form of `open/3` with `closed_at`, which is nil for an open one."
+  def one(number, linear, options) do
+    case post(@one_query, %{id: number}, options) do
+      {:ok, %{"issue" => %{} = node}} ->
+        closed = node["completedAt"] || node["canceledAt"] || node["updatedAt"]
+        closed? = node["state"]["type"] in @closed
+
+        {:ok,
+         node
+         |> found(linear["statuses"] || %{})
+         |> Map.put(:closed_at, if(closed?, do: time(closed)))}
+
+      {:ok, _} ->
+        {:error, :not_found}
+
+      {:error, {:graphql, ["Entity not found" <> _]}} ->
+        {:error, :not_found}
+
+      error ->
+        error
+    end
+  end
+
   @doc "The open issues that have none of these projects, as maps with text keys."
   def elsewhere(projects, linear, options) do
     other = %{or: [%{project: %{null: true}}, %{project: %{id: %{nin: projects}}}]}
@@ -146,17 +173,18 @@ defmodule Koba.Linear.Client do
     read = &pages(@open_query, %{filter: &1}, "issues", options)
 
     with {:ok, nodes} <- collect(filters, read) do
-      {:ok,
-       for node <- nodes do
-         %{
-           issue: issue(node, statuses),
-           # A repository can have its own meaning for this name.
-           status: node["state"]["name"],
-           project: node["project"] && node["project"]["id"],
-           pulls: pulls(node)
-         }
-       end}
+      {:ok, Enum.map(nodes, &found(&1, statuses))}
     end
+  end
+
+  defp found(node, statuses) do
+    %{
+      issue: issue(node, statuses),
+      # A repository can have its own meaning for this name.
+      status: node["state"]["name"],
+      project: node["project"] && node["project"]["id"],
+      pulls: pulls(node)
+    }
   end
 
   @doc "The closed issues with these numbers, for example `[\"APP-7\"]`."
@@ -266,9 +294,9 @@ defmodule Koba.Linear.Client do
     {key, options} = Keyword.pop!(options, :key)
 
     request =
-      Req.new(
+      Koba.Outside.new(
         [
-          url: "https://api.linear.app/graphql",
+          url: Koba.Outside.url(:linear),
           headers: [authorization: key || ""],
           user_agent: "koba",
           receive_timeout: 30_000,
@@ -310,16 +338,32 @@ defmodule Koba.Linear.Client do
       board_status: meaning(node["state"], statuses),
       board_status_at: time(node["startedAt"]) || created_at,
       assigned: assigned(node["assignee"]),
+      assignees: for(%{} = person <- [node["assignee"]], name = person_name(person), do: name),
+      author: person_name(node["creator"]) || node["botActor"]["name"],
+      author_kind: member(node["creator"], node["botActor"]),
       priority: priority(node["priority"]),
       cycle: cycle(node["team"], node["cycle"]),
       due: node["dueDate"],
       updated_at: time(node["updatedAt"]),
       comments:
         for comment <- node["comments"]["nodes"] do
-          %{body: comment["body"], url: comment["url"], created_at: time(comment["createdAt"])}
+          %{
+            body: comment["body"],
+            url: comment["url"],
+            created_at: time(comment["createdAt"]),
+            author: person_name(comment["user"]) || comment["botActor"]["name"],
+            kind: member(comment["user"], comment["botActor"])
+          }
         end
     }
   end
+
+  defp person_name(nil), do: nil
+  defp person_name(person), do: person["displayName"] || person["name"]
+
+  # A member of the workspace wrote it. An app, an integration, or a person outside has no member.
+  defp member(%{}, nil), do: :member
+  defp member(_user, _bot), do: :unknown
 
   defp assigned(nil), do: :nobody
   defp assigned(%{"isMe" => me?}), do: if(me?, do: :me, else: :other)

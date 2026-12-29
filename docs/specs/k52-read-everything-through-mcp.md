@@ -82,6 +82,9 @@ What a page of Koba shows, MCP can read. The owner asks in a conversation, and g
 22. **`notifications`** has the kept notifications (K49) with their delivery, and which repositories send to Discord. A
     read marks nothing as seen, and no tool can mark one, turn on Discord, or try a delivery again.
 
+23. **`board`** has the board of one `repository` (K44). With `run`, it has the changes of this run. `tasks` names the
+    boards in their own part, and `task` does not know them, because their steps have no code.
+
 ## Parts
 
 | Part | Pages |

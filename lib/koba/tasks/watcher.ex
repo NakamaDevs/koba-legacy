@@ -40,13 +40,15 @@ defmodule Koba.Tasks.Watcher do
   end
 
   @doc """
-  Shows a notification, if the configuration does not turn them off. With `terminal-notifier`, a click
-  opens this path of Koba.
+  Shows a notification, if the configuration does not turn them off. One setting selects what shows it:
+  AppleScript on this computer, or the browsers that the owner allowed (#87). Never both, so that nothing
+  comes two times. With `terminal-notifier`, a click opens this path of Koba. A browser does not get the
+  title and the text, because they can have private content: `Koba.Notices.Show` makes its text from the path.
   """
   def tell(title, text, path \\ "/notifications") do
     case Application.get_env(:koba, :notify, true) do
       false -> :off
-      true -> show(title, text, path)
+      true -> by(Koba.Notices.Show.by(), title, text, path)
       show when is_function(show, 3) -> show.(title, text, path)
       # A test looks at the text.
       show -> show.(title, text)
@@ -55,6 +57,9 @@ defmodule Koba.Tasks.Watcher do
 
   # The text goes in as arguments, so it is never a part of the script.
   @script ~s|on run a\ndisplay notification (item 2 of a) with title (item 1 of a) sound name "Glass"\nend run|
+
+  defp by("browser", _title, _text, path), do: Koba.Notices.Show.push(path)
+  defp by(_applescript, title, text, path), do: show(title, text, path)
 
   defp show(title, text, path) do
     cond do

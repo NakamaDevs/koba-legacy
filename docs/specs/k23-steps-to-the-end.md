@@ -4,6 +4,8 @@ Issue: #33. Release: v0.22.0. State: released. Its first real ticket was #42. On
 an action of the owner. Only something that the spec does not answer may stop the work.
 Correction: #60, release v0.23.2, decisions 115 to 118. State: released, and seen
 on the real Koba.
+Changed by [K55](k90-one-true-state.md): step 20 alone is not "done". The gate asks about each criterion of the ticket, the report names the open
+ones, a ticket that closes ends its waiting run, and a run without its worktree cannot go on.
 
 ## Goal
 
@@ -41,7 +43,7 @@ A ticket has one Rex session, with one tab for each step that starts. A step is 
 | 12 | `koba:pull-request` (the default) pushes the branch, opens a pull request, and merges it when GitHub permits it. A repository can select `koba:push-main` |
 | 13 | Waits until the main branch of the server has the work |
 | 14 | Reads the automated tests of exactly the commit on main. When the repository has none, it runs the checks on this commit in a clean copy |
-| 16 | `koba:release` pushes the version commit and the tag, and makes the release. Without a program, Claude prepares the version and the notes. Without a program and without a text for this step, it is "not needed" |
+| 16 | `koba:release` pushes the version commit and the tag, and makes the release. Without a program, Claude prepares the version and the notes. Without a program and without a text for this step, it is "not needed". ([K86](k86-release-in-the-queue.md) says when it waits for a release of the queue.) |
 | 17 | Has no default. Without a program, the step is "not needed" |
 | 19 | Has no default. Claude looks at the real system, and only reads |
 | 20 | Makes the report from the handoffs, and saves it in Koba |

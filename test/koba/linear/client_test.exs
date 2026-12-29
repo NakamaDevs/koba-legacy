@@ -327,4 +327,32 @@ defmodule Koba.Linear.ClientTest do
     assert {:ok, [%{"id" => "one"}]} = Client.projects(@options)
     assert {:ok, [%{"id" => "one"}]} = Client.activity(~U[2026-12-25 09:00:00Z], @options)
   end
+
+  test "K55-AC11 one issue in any state, with one request" do
+    stub(fn %{"id" => "APP-7"} -> %{data: %{issue: issue_node(7)}} end)
+
+    assert {:ok, %{issue: %{number: "APP-7"}, closed_at: nil}} =
+             Client.one("APP-7", %{}, @options)
+
+    assert_received {:request, %{"query" => query}, _}
+    refute query =~ "mutation"
+    refute_received {:request, _, _}
+
+    for {type, field} <- [{"completed", :completedAt}, {"canceled", :canceledAt}] do
+      node =
+        issue_node(7, %{
+          :state => %{name: "Ended", type: type},
+          field => "2026-12-28T09:00:00.123Z"
+        })
+
+      stub(fn _ -> %{data: %{issue: node}} end)
+      assert {:ok, %{closed_at: closed_at}} = Client.one("APP-7", %{}, @options)
+      assert DateTime.truncate(closed_at, :second) == ~U[2026-12-28 09:00:00Z]
+    end
+  end
+
+  test "K55-AC13 an issue that Linear does not have" do
+    stub(fn _ -> %{data: nil, errors: [%{message: "Entity not found: Issue"}]} end)
+    assert Client.one("APP-99", %{}, @options) == {:error, :not_found}
+  end
 end

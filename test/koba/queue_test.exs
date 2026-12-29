@@ -44,6 +44,8 @@ defmodule Koba.QueueTest do
         "Program: touch \"#{root}/works.$(basename \"$PWD\")\"; while [ -e \"#{root}/hold\" ]; do sleep 0.05; done"
     })
 
+    # Two places, so that a test can see a ticket that waits.
+    Work.save_setting(heavy_steps: 2)
     Process.put(:root, root)
     %{root: root}
   end
@@ -85,11 +87,14 @@ defmodule Koba.QueueTest do
     wait_until(fn -> File.exists?(file) end)
   end
 
-  # A run at the end of all its steps, without the work of them.
-  defp done!(line) do
+  # A run at the end of all its steps, without the work of them. `open` has the criteria without a proof.
+  defp done!(line, open \\ []) do
     run = run_of(line)
     :ok = Work.stop(run)
-    run.id |> Work.get() |> Work.update(state: "waits", step: 20, finished_at: nil)
+
+    run.id
+    |> Work.get()
+    |> Work.update(state: "waits", step: 20, left_open: open, finished_at: nil)
   end
 
   defp fail!(line) do
@@ -117,6 +122,9 @@ defmodule Koba.QueueTest do
       started_at: now(),
       changed_at: now()
     }
+
+    # A step goes on only in the worktree of its first step (K55).
+    worktree!(run)
 
     run = Repo.insert!(struct!(run, changes))
 
@@ -249,31 +257,16 @@ defmodule Koba.QueueTest do
     assert Repo.aggregate(Run, :count) == 3
   end
 
-  test "K54-AC3 two tickets do not change the same file at the same time" do
-    first = run!(1, [1, 2, 3, 5, 6], ["lib/a.ex", "lib/b.ex"])
+  test "K54-AC3 two tickets that change the same file work at the same time" do
+    run!(1, [1, 2, 3, 5, 6], ["lib/a.ex", "lib/b.ex"])
     second = run!(2, [1, 2, 3, 5], ["lib/b.ex"])
-    other = run!(3, [1, 2, 3, 5], ["lib/c.ex"])
     line!(second)
-    line!(other)
     Queue.start()
+    assert Queue.hold(second, 6, Attempts.list(second), "program") == nil
 
-    assert {:files, %{number: "1"}, "lib/b.ex"} = Queue.hold(second, 6, Attempts.list(second))
-    assert Queue.hold(second, 5, Attempts.list(second)) == nil
-    assert Queue.hold(other, 6, Attempts.list(other)) == nil
-
-    :ok = Server.launch(second)
-    held = wait_for(second.id, &(&1.held == "files"))
-    assert held.message == "Step 6 waits for example/repo #1, because both change lib/b.ex."
-    assert Work.wait(held) == :files
-    # It has no place, so another ticket of its repository can start.
-    line = add!("repo", 4)
-    refute text(line) =~ "repository"
-
-    Work.update(first, state: "waits", step: 20)
-    :ok = Server.places()
-    goes_on = wait_for(second.id, &(&1.held == nil and &1.queued_at == nil))
-    assert goes_on.finished_at == nil
-    wait_until(fn -> Enum.any?(Attempts.list(second), &(&1.step == 6)) end)
+    # The version before could hold a ticket for a file. It goes on.
+    Work.update(second, held: "files", queued_at: DateTime.utc_now(), step: 6)
+    assert Queue.ready() == [second.id]
   end
 
   test "K54-AC4 the limit of the cost stops new tickets" do
@@ -290,7 +283,7 @@ defmodule Koba.QueueTest do
     Work.save_setting(day_cost: 5.0)
     assert started() == ["one#1"]
     # The settings of the page stay.
-    assert %{queue: "on", heavy_steps: nil} = Work.setting()
+    assert %{queue: "on", heavy_steps: 2} = Work.setting()
   end
 
   test "K54-AC4 the cost of yesterday does not count" do
@@ -422,12 +415,13 @@ defmodule Koba.QueueTest do
     assert Queue.hold(waiting, 2, [], "claude") == nil
   end
 
-  test "The queue uses measured capacity and honors a smaller explicit cap" do
+  test "K54-AC5 agents have no fixed number, and the owner can save a smaller one" do
     for name <- ~w(one two three four), do: add!(name, 1)
-    Application.put_env(:koba, :work_measure, %{cores: 8, load: 1.0, processor: 0})
-    Queue.start()
-    assert Queue.places() == 4
+
+    # Half of a small computer is busy. An agent mostly waits for its model, so this does not stop it.
+    Application.put_env(:koba, :work_measure, %{cores: 4, load: 2.0, processor: 50})
     Work.save_setting(heavy_steps: 3)
+    Queue.start()
     assert started() == ["one#1", "two#1", "three#1"]
     assert %{capacity: %{target: 3, running: 3, available: 0}} = Queue.view()
     assert started() == []
@@ -446,6 +440,20 @@ defmodule Koba.QueueTest do
     Application.put_env(:koba, :work_measure, %{cores: 8, processor: 0, stale: true})
     assert started() == ["one#1"]
     assert started() == []
+  end
+
+  test "K54-AC5 a started ticket that waits for the computer keeps its place in the queue" do
+    run = run!(5, [], [])
+    Work.update(run, held: "capacity", queued_at: DateTime.utc_now())
+    add!("one", 1)
+    add!("two", 1)
+    Queue.start()
+    assert started() == ["one#1"]
+    assert waits() == ["two#1"]
+
+    # A wait for the Claude account can be long, so it frees the place.
+    Work.update(Work.get(run.id), held: "quota")
+    assert started() == ["two#1"]
   end
 
   test "An account wait frees a slot, also for its repository" do
@@ -550,5 +558,56 @@ defmodule Koba.QueueTest do
     :ok = Work.stop(run)
     started()
     assert line(a).ended_at
+  end
+
+  test "K55-AC22 an open end frees the place, and the ticket after it waits for the real end" do
+    a = add!("one", 1)
+    b = add!("one", 2, %{"after" => "1"})
+    c = add!("one", 3)
+    Queue.start()
+    assert started() == ["one#1"]
+    open = [%{"id" => "T2", "text" => "SECRET words", "reason" => "No test"}]
+    run = done!(a, open)
+
+    # Ticket 3 gets the place and the repository, and ticket 2 does not start.
+    assert started() == ["one#3"]
+    assert %{done_at: nil, failed_at: nil, ended_at: %DateTime{}} = ended = line(a)
+    assert Queue.end_text(ended) == "All steps ended. The ticket was still open"
+    assert text(b) == "Waits until #1 is done. All its steps ended, and the ticket is still open"
+    done!(c)
+    assert started() == []
+
+    :ok = Koba.Work.Notice.stopped(run, :open)
+    assert [notice] = Enum.filter(Koba.Notices.open(10), &(&1.number == "1"))
+    assert notice.kind == "open"
+    assert notice.text == "All steps ended. The ticket is still open. 1 criterion is open."
+
+    # The next read has only the open tickets.
+    issues = for number <- 2..5, do: issue("one", number)
+    :ok = Observer.observe("example/one", fn _ -> {:ok, %{issues: issues, tags: []}} end)
+    Koba.ApiFixture.close!("example/one", 1)
+    assert started() == ["one#2"]
+  end
+
+  test "K55-AC22 an open end holds no file, and it ends a line of failures" do
+    first = run!(1, [1, 2, 3, 5, 6], ["lib/a.ex"])
+    second = run!(2, [1, 2, 3, 5], ["lib/a.ex"])
+    line!(second)
+    Queue.start()
+    assert {:files, _, "lib/a.ex"} = Queue.hold(second, 6, Attempts.list(second))
+    Work.update(first, state: "waits", step: 20, left_open: [%{"text" => "It works"}])
+    assert Queue.hold(second, 6, Attempts.list(second)) == nil
+
+    [a, b, c, d] = for name <- ~w(one two three four), do: add!(name, 1)
+    Work.update(second, state: "stopped", finished_at: now())
+    started()
+    fail!(a)
+    started()
+    done!(b, [%{"text" => "It works"}])
+    started()
+    fail!(c)
+    fail!(d)
+    started()
+    assert %{state: "on"} = Queue.view()
   end
 end

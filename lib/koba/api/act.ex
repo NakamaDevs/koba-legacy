@@ -72,7 +72,8 @@ defmodule Koba.Api.Act do
          {:ok, name, ticket, numbers} <- find(repository, number),
          nil <- active(name, numbers),
          :ok <- permitted(name, numbers) do
-      case Work.start_steps(ticket, form(fields)) do
+      # The API has no preview, so the start looks at the workspace itself. See K71.
+      case Work.start_checked(ticket, form(fields)) do
         {:ok, run} -> {:ok, started(run, true)}
         # Another request can be first.
         {:error, text} -> given(active(name, numbers) || error("not_started", Answer.clean(text)))
@@ -166,7 +167,7 @@ defmodule Koba.Api.Act do
     end
   end
 
-  # The open ticket, after a read of its repository when Koba does not know it.
+  # The open ticket, after a read of it when Koba does not know it.
   defp ticket(repository, number) do
     cond do
       found = open(repository, number) -> Board.ticket(repository, found.number)
@@ -176,7 +177,7 @@ defmodule Koba.Api.Act do
   end
 
   defp read(repository, number) do
-    result = Observer.Once.read(repository)
+    result = Observer.One.read(repository, number)
 
     # Another request can have the read that this one could not start.
     case {open(repository, number), result} do
@@ -184,17 +185,20 @@ defmodule Koba.Api.Act do
         Board.ticket(repository, number)
 
       {nil, :ok} ->
+        error("closed", "This ticket is closed.")
+
+      {nil, {:error, :not_found}} ->
         error("not_found", "Koba does not know this ticket.")
 
       {nil, {:error, {:early, seconds}}} ->
         error(
           "too_early",
-          "Koba does not know this ticket, and it read this repository a moment ago. " <>
+          "Koba does not know this ticket, and it read it a moment ago. " <>
             "It can read it again in #{seconds} seconds."
         )
 
       {nil, {:error, _}} ->
-        error("tracker", "Koba does not know this ticket, and could not read its repository now.")
+        error("tracker", "Koba does not know this ticket, and could not read it now.")
     end
   end
 

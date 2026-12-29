@@ -24,6 +24,7 @@ Do not ask the owner to tune a load number every day.
   Stop a measurement after ten seconds. Show the time of the probe, including the one-second CPU reading.
   A probe that takes three seconds or more limits concurrency to one. This measures the response of the probes.
   It gives no measure of the response time of a page or a remote server.
+- An agent does not reserve a processor. It is not a heavy step. See decision 5 of [K54](k54-queue-of-tickets.md).
 - Reserve approximately two idle logical processors per heavy step, within the configured maximum.
   A single high reading can reduce concurrency to one. Two readings at or above 95% stop new starts.
   Three consecutive CPU readings at or above 80% also stop new starts, even with a low load average.

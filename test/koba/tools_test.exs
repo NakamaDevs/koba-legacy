@@ -18,7 +18,7 @@ defmodule Koba.ToolsTest do
     for name <- ~w(hold silent), do: File.write!(Path.join(root, name), "")
     Work.save_setting(place: "rex", server: nil, folders: %{})
     tracker!([issue(1)])
-    start_supervised!(Observer.Once)
+    start_supervised!(Observer.One)
     observe!([issue(1), issue(2)])
     on_exit(fn -> File.rm_rf(Path.join(root, "hold")) end)
     :ok

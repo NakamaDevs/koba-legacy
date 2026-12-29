@@ -11,7 +11,11 @@ defmodule Koba.Work.Handoff do
   @limit 6_000
   @results ~w(done nothing_to_do changes_needed failed)
   @reasons ~w(release_without_evidence destroys_data cost_or_public product_choice)
+  # When a proof of a criterion of the ticket is possible.
+  @times ["now", "after the release", "not possible"]
   @lists ~w(decisions files evidence criteria findings questions)
+  # What the acceptance of step 15 says about one criterion. See `Koba.Work.Acceptance`.
+  @verdicts ~w(passed failed not_proven)
 
   # What each step gets, by the number of the step that made it. `:all` leaves out the reasons and
   # the other options of the decisions.
@@ -59,7 +63,15 @@ defmodule Koba.Work.Handoff do
     ],
     13 => [{12, ~w(commit pull_request)}],
     14 => [{13, ~w(commit)}],
-    15 => [{3, ~w(criteria)}, {7, ~w(summary)}, {14, ~w(summary)}],
+    # The acceptance gets the criteria and the evidence, and not the words of the session that built the change.
+    15 => [
+      {3, ~w(criteria)},
+      {7, ~w(evidence)},
+      {9, ~w(evidence)},
+      {11, ~w(evidence)},
+      {13, ~w(commit)},
+      {14, ~w(commit evidence)}
+    ],
     16 => [
       {3, ~w(criteria)},
       {5, ~w(files)},
@@ -74,14 +86,23 @@ defmodule Koba.Work.Handoff do
     17 => [{14, ~w(evidence)}, {16, ~w(commit version)}],
     18 => [{16, ~w(version)}, {17, ~w(summary)}],
     19 => [{3, ~w(criteria)}, {16, ~w(version)}, {17, ~w(evidence)}, {18, ~w(summary)}],
-    20 => for(step <- 1..19, do: {step, ~w(summary questions)})
+    # The report says first what is true now: the version, and what step 19 saw on the real system.
+    20 =>
+      for(
+        step <- 1..19,
+        do:
+          {step,
+           ~w(summary questions) ++ Map.get(%{16 => ~w(version), 19 => ~w(evidence)}, step, [])}
+      )
   }
 
   # These sources exist only after a return or a correction, so their absence is not news.
-  @sometimes [{8, 11}, {10, 10}, {10, 11}, {12, 11}, {16, 11}]
+  @sometimes [{8, 11}, {10, 10}, {10, 11}, {12, 11}, {15, 11}, {16, 11}]
 
   def reasons, do: @reasons
   def needs, do: @needs
+  def times, do: @times
+  def verdicts, do: @verdicts
 
   @doc "Gives only the parts that Koba knows, or each wrong part."
   def check(%{} = given, step) do
@@ -94,9 +115,12 @@ defmodule Koba.Work.Handoff do
         list(data["decisions"], "decisions", 20, &decision/2) ++
         list(data["files"], "files", 100, &file/2) ++
         list(Map.get(data, "artifacts", []), "artifacts", 12, &artifact/2) ++
+        list(Map.get(data, "facts", []), "facts", 5, &text(&1, &2, 200)) ++
         list(data["evidence"], "evidence", 40, &evidence/2) ++
-        list(data["criteria"], "criteria", 40, &criterion/2) ++
+        list(data["criteria"], "criteria", 40, &criterion(&1, &2, step)) ++
         list(data["findings"], "findings", 20, &finding/2) ++
+        list(Map.get(data, "acceptance", []), "acceptance", 40, &verdict/2) ++
+        growth(data["growth"]) ++
         data(data["data"]) ++
         questions(data["questions"])
 
@@ -124,7 +148,8 @@ defmodule Koba.Work.Handoff do
     end
   end
 
-  defp take(handoff, :all), do: handoff |> Map.delete("questions") |> short()
+  # The facts go to `Koba.Memory`, and a later step gets them from there.
+  defp take(handoff, :all), do: handoff |> Map.drop(~w(questions facts)) |> short()
   defp take(handoff, parts), do: handoff |> Map.take(parts) |> short()
 
   defp short(%{"decisions" => decisions} = handoff),
@@ -205,21 +230,102 @@ defmodule Koba.Work.Handoff do
 
   defp artifact(_, at), do: ["#{at} is not an object"]
 
-  defp criterion(%{} = criterion, at) do
+  # Triage answers for a criterion of the ticket. It writes the text only when the ticket has none.
+  defp criterion(%{} = criterion, at, 2) do
+    answer = criterion["when"]
+
     identifier(criterion["id"], "#{at}.id") ++
-      text(criterion["text"], "#{at}.text", 300) ++
-      flag(criterion["owner"] || false, "#{at}.owner")
+      if(criterion["text"] == nil, do: [], else: text(criterion["text"], "#{at}.text", 300)) ++
+      if(answer in @times,
+        do: [],
+        else: ["#{at}.when is not one of #{Enum.join(@times, ", ")}"]
+      ) ++
+      if(answer == "now" and criterion["reason"] == nil,
+        do: [],
+        else: text(criterion["reason"], "#{at}.reason", 300)
+      )
   end
 
-  defp criterion(_, at), do: ["#{at} is not an object"]
+  defp criterion(%{} = criterion, at, _step) do
+    identifier(criterion["id"], "#{at}.id") ++
+      text(criterion["text"], "#{at}.text", 300) ++
+      flag(criterion["owner"] || false, "#{at}.owner") ++
+      owner_reason(criterion, at) ++
+      list(criterion["covers"] || [], "#{at}.covers", 40, &identifier/2)
+  end
+
+  defp criterion(_, at, _step), do: ["#{at} is not an object"]
+
+  # Only the owner tests a criterion with `owner`, so it must say why no program and no agent can prove it.
+  defp owner_reason(%{"owner" => true} = criterion, at) do
+    case text(criterion["reason"], "#{at}.reason", 300) do
+      [] ->
+        []
+
+      [error | _] ->
+        [
+          "#{error}. A criterion with owner needs the reason why no program and no agent can prove it"
+        ]
+    end
+  end
+
+  defp owner_reason(%{"reason" => reason}, at) when reason != nil,
+    do: text(reason, "#{at}.reason", 300)
+
+  defp owner_reason(_criterion, _at), do: []
 
   defp finding(%{} = finding, at) do
     text(finding["text"], "#{at}.text", 300) ++
       if(finding["file"] == nil, do: [], else: file(finding["file"], "#{at}.file")) ++
-      flag(finding["open"], "#{at}.open")
+      flag(finding["open"], "#{at}.open") ++
+      if(finding["repeat"] == nil, do: [], else: text(finding["repeat"], "#{at}.repeat", 300)) ++
+      if(finding["reason"] == nil, do: [], else: text(finding["reason"], "#{at}.reason", 300)) ++
+      remove(finding["remove"], finding["open"], at)
   end
 
   defp finding(_, at), do: ["#{at} is not an object"]
+
+  # A removal says why the behavior stays the same, and if it touches a check that protects the owner. No
+  # agent removes such a check, so this finding is never open. See `docs/specs/k88-look-for-what-can-go.md`.
+  defp remove(nil, _open, _at), do: []
+
+  defp remove(%{} = remove, open, at) do
+    text(remove["same"], "#{at}.remove.same", 300) ++
+      flag(remove["guard"], "#{at}.remove.guard") ++
+      if(remove["guard"] == true and open == true,
+        do: [
+          "#{at} is open and removes a check of permissions, of secrets, or of a loss of data. " <>
+            "Give it with open false. Only the owner can decide it"
+        ],
+        else: []
+      )
+  end
+
+  defp remove(_, _open, at), do: ["#{at}.remove is not an object"]
+
+  defp growth(nil), do: []
+  defp growth(value), do: text(value, "growth", 300)
+
+  # Words without evidence prove nothing, and the evidence is for one commit.
+  defp verdict(%{} = verdict, at) do
+    result = verdict["result"]
+
+    identifier(verdict["criterion"], "#{at}.criterion") ++
+      if(result in @verdicts,
+        do: [],
+        else: ["#{at}.result is not one of #{Enum.join(@verdicts, ", ")}"]
+      ) ++
+      if(result == "not_proven" and verdict["evidence"] == nil,
+        do: [],
+        else: text(verdict["evidence"], "#{at}.evidence", 300)
+      ) ++
+      if(result == "not_proven" and verdict["commit"] == nil,
+        do: [],
+        else: commit(verdict["commit"] || "", "#{at}.commit")
+      )
+  end
+
+  defp verdict(_, at), do: ["#{at} is not an object"]
 
   defp data(nil), do: []
 
@@ -325,13 +431,14 @@ defmodule Koba.Work.Handoff do
       end
 
     data
-    |> Map.take(~w(result summary files data artifacts) ++ @lists)
+    |> Map.take(~w(result summary files data artifacts facts acceptance growth) ++ @lists)
+    |> Map.replace_lazy("acceptance", &each(&1, ~w(criterion result evidence commit)))
     |> Map.replace_lazy("artifacts", &each(&1, ~w(kind label ref)))
     |> Map.merge(%{
       "decisions" => each(data["decisions"], ~w(text reason options evidence)),
       "evidence" => each(data["evidence"], ~w(criterion test command checked text)),
-      "criteria" => each(data["criteria"], ~w(id text owner)),
-      "findings" => each(data["findings"], ~w(text file open)),
+      "criteria" => each(data["criteria"], ~w(id text owner when reason covers)),
+      "findings" => each(data["findings"], ~w(text file open remove repeat reason)),
       "questions" => questions
     })
   end

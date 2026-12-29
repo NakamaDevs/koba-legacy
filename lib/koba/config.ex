@@ -21,6 +21,19 @@ defmodule Koba.Config do
     "skip_folders" => [],
     "tasks" => [],
     "discord" => nil,
+    # The items of the setup list, and what the owner does not want. See `Koba.Projects`.
+    "setup" => nil,
+    # The trusted accounts and the permitted apps of each GitHub organization. See `Koba.Trusted`.
+    "trusted" => %{},
+    # The people of the page People, and its checks. The first person is the owner. See `Koba.People`.
+    "people" => [],
+    "people_checks" => %{
+      "new" => true,
+      "stale" => true,
+      "review" => true,
+      "unassigned" => true,
+      "busy" => true
+    },
     "repositories" => []
   }
 
@@ -51,16 +64,28 @@ defmodule Koba.Config do
     "branch_names" => nil,
     "worktrees" => nil,
     "statuses" => %{},
-    "sources" => []
+    "sources" => [],
+    # The items of the setup list that this project does not need, and its health pages. See `Koba.Projects`.
+    "not_wanted" => [],
+    "health" => [],
+    # The task that keeps the board current. See K44.
+    "board" => nil,
+    # False turns off what Koba writes to the tracker at the start and at the end of a run. See
+    # `Koba.TrackerWrites`.
+    "tracker_writes" => true
   }
   @entry Map.merge(@entry, @own)
+
+  @board %{"schedule" => nil, "model" => "claude-opus-5-6"}
 
   @branch_names "{type}/{ticket}-{title}"
   @worktrees ".worktrees"
 
   # The order in the file.
   @order ~w(schema_version github_owners linear flow first_view skip_folders tasks discord url guild threads feed page
-    repositories repository path github_issues linear_projects flow default_branch
+    setup items not_wanted check files health
+    trusted accounts apps people people_checks github
+    repositories repository path github_issues linear_projects flow board tracker_writes default_branch
     branch_names worktrees sources submodules related branches production_tag workspace teams tickets statuses id name why)
 
   def empty, do: @empty
@@ -104,13 +129,18 @@ defmodule Koba.Config do
          :ok <- meanings("linear.statuses", linear["statuses"]),
          :ok <- tasks(map["tasks"] || []),
          :ok <- discord(map["discord"]),
+         :ok <- setup(map["setup"]),
+         :ok <- trusted(map["trusted"] || %{}),
+         :ok <- people(map["people"] || []),
+         :ok <- people_checks(map["people_checks"] || %{}),
          :ok <- entries(entries) do
       {:ok,
        @empty
        |> Map.merge(map)
        |> Map.merge(%{
+         "people_checks" => Map.merge(@empty["people_checks"], map["people_checks"] || %{}),
          "linear" => linear,
-         "tasks" => Enum.map(map["tasks"] || [], &Map.merge(@task, &1)),
+         "tasks" => Enum.map(map["tasks"] || [], &Koba.Tasks.Entry.defaults(&1, @task)),
          "repositories" => Enum.map(entries, &Map.merge(@entry, &1))
        })}
     end
@@ -147,6 +177,12 @@ defmodule Koba.Config do
   @doc "The meaning of each status that this repository has for itself."
   def statuses(config, repository), do: value(config, repository, "statuses") || %{}
 
+  @doc "The schedule and the model of the task for the board of each repository that has one."
+  def boards(config) do
+    for %{"board" => %{} = board} = entry <- config["repositories"],
+        do: {entry["repository"], Map.merge(@board, board)}
+  end
+
   # A file that an older Koba saved in the database does not have the new fields.
   defp value(config, repository, field), do: (find(config, repository) || %{})[field]
 
@@ -171,7 +207,16 @@ defmodule Koba.Config do
   defp ordered(%{} = map) do
     map
     |> Map.reject(
-      &(&1 in [{"flow", nil}, {"first_view", "cycle"}, {"tasks", []}, {"discord", nil}])
+      &(&1 in [
+          {"flow", nil},
+          {"first_view", "cycle"},
+          {"tasks", []},
+          {"discord", nil},
+          {"setup", nil},
+          {"trusted", %{}},
+          {"people", []},
+          {"people_checks", @empty["people_checks"]}
+        ])
     )
     |> Enum.map(fn {key, value} -> {key, ordered(value)} end)
     |> Enum.sort_by(fn {key, _} -> {Enum.find_index(@order, &(&1 == key)), key} end)
@@ -222,6 +267,7 @@ defmodule Koba.Config do
              {"linear_projects", ~s("id" and "name")}
            ),
          :ok <- own(name, entry),
+         :ok <- tracked(name, entry),
          :ok <- list("#{name}: submodules", entry["submodules"], &is_binary/1, "text"),
          do: list("#{name}: ", entry["related"], related?, {"related", ~s("repository")})
   end
@@ -232,8 +278,30 @@ defmodule Koba.Config do
     end)
   end
 
-  @doc "Whether a repository can have this value in one of the fields of K22."
-  def check(field, nil) when field in ~w(default_branch branch_names worktrees), do: :ok
+  # The task reads and changes only GitHub.
+  defp tracked(name, %{"board" => %{}, "github_issues" => false}),
+    do: {:error, "#{name}: board needs GitHub issues, and github_issues is false"}
+
+  defp tracked(_name, _entry), do: :ok
+
+  @doc "Whether a repository can have this value in one of the fields of K22 or K44."
+  def check(field, nil) when field in ~w(default_branch branch_names worktrees board), do: :ok
+
+  def check("board", %{} = board) do
+    board = Map.merge(@board, board)
+
+    with :ok <- fields("board", board, @board),
+         {:schedule, :ok} <- {:schedule, by_hand_or_time(board["schedule"])} do
+      if model?(board["model"]),
+        do: :ok,
+        else: {:error, ~s(board: model must be a Claude model, such as "claude-opus-5-6")}
+    else
+      {:schedule, {:error, message}} -> {:error, "board: schedule #{message}"}
+      error -> error
+    end
+  end
+
+  def check("board", _value), do: {:error, "board must be an object"}
 
   def check("default_branch", value) do
     if branch?(value), do: :ok, else: {:error, "default_branch must be the name of a branch"}
@@ -264,6 +332,16 @@ defmodule Koba.Config do
   end
 
   def check("statuses", value), do: meanings("statuses", value)
+
+  def check("tracker_writes", value) when is_boolean(value), do: :ok
+  def check("tracker_writes", _value), do: {:error, "tracker_writes must be true or false"}
+
+  def check("not_wanted", value), do: list("not_wanted", value, &is_binary/1, "names of items")
+
+  def check("health", value) do
+    address? = &(is_binary(&1) and &1 =~ ~r{\Ahttps?://[\w.-]+(:\d+)?(/[\w./~%-]*)?\z})
+    list("health", value, address?, "addresses of health pages")
+  end
 
   def check("sources", value) do
     path? =
@@ -316,6 +394,9 @@ defmodule Koba.Config do
 
   defp tasks(_), do: {:error, "tasks must be a list"}
 
+  # A task of the owner or of Dependabot. A review has no kind.
+  defp task({%{"kind" => _} = task, _index}), do: Koba.Tasks.Entry.validate(task)
+
   defp task({%{"id" => id, "name" => name} = task, _index}) when is_binary(id) do
     task = Map.merge(@task, task)
     label = "tasks: #{id}"
@@ -339,7 +420,7 @@ defmodule Koba.Config do
         not is_boolean(task["only_changes"]) ->
           {:error, "#{label}: only_changes must be true or false"}
 
-        not (is_binary(task["model"]) and task["model"] =~ ~r/\Aclaude-[\w.-]+\z/) ->
+        not model?(task["model"]) ->
           {:error, ~s(#{label}: model must be a Claude model, such as "claude-opus-5-6")}
 
         not is_binary(task["prompt"]) ->
@@ -356,8 +437,44 @@ defmodule Koba.Config do
 
   defp task({_, index}), do: {:error, ~s(tasks: item #{index} needs "id" and "name")}
 
+  # Without a time, only a person starts the task.
+  defp by_hand_or_time(nil), do: :ok
+  defp by_hand_or_time(schedule), do: Schedule.validate(schedule)
+
+  defp model?(name), do: is_binary(name) and name =~ ~r/\Aclaude-[\w.-]+\z/
+
   # `feed` takes what has no thread, and `page` is the address of Koba for a phone. Both are optional.
   @discord Map.from_keys(~w(url guild threads feed page), nil)
+
+  # `items` changes or adds an item of the setup list. `not_wanted` has, for the ID of an item, the
+  # repositories that do not need it, or "*" for all of them.
+  @setup %{"items" => [], "not_wanted" => %{}}
+  @item %{"id" => nil, "name" => nil, "check" => "files", "files" => []}
+
+  defp setup(nil), do: :ok
+
+  defp setup(%{} = setup) do
+    setup = Map.merge(@setup, setup)
+    names? = &(is_list(&1) and Enum.all?(&1, fn name -> is_binary(name) end))
+
+    item? = fn item ->
+      is_map(item) and Map.keys(item) -- Map.keys(@item) == [] and is_binary(item["id"]) and
+        item["id"] =~ ~r/\A[a-z0-9][a-z0-9_-]*\z/ and
+        (item["name"] == nil or is_binary(item["name"])) and
+        Map.get(item, "check", "files") in ~w(files discord github_issues linear catalog) and
+        names?.(Map.get(item, "files", []))
+    end
+
+    with :ok <- fields("setup", setup, @setup),
+         :ok <-
+           list("setup: ", setup["items"], item?, {"items", ~s("id", and "files" or "check")}) do
+      if is_map(setup["not_wanted"]) and Enum.all?(Map.values(setup["not_wanted"]), names?),
+        do: :ok,
+        else: {:error, "setup.not_wanted needs a list of repositories for each item"}
+    end
+  end
+
+  defp setup(_), do: {:error, "setup must be an object"}
 
   defp discord(nil), do: :ok
 
@@ -384,6 +501,64 @@ defmodule Koba.Config do
   end
 
   defp discord(_), do: {:error, ~s(discord needs "url", "guild", and "threads")}
+
+  @doc "If Koba writes the assignee, the status, and the end of a run to the tracker of this repository."
+  def tracker_writes?(config, repository),
+    do: value(config, repository, "tracker_writes") != false
+
+  # One list of accounts for each GitHub organization. A name of GitHub has letters, digits, and "-".
+  defp trusted(%{} = organizations) do
+    account? = &(is_binary(&1) and &1 =~ ~r/\A[\w.-]+(\[bot\])?\z/)
+
+    each(organizations, fn
+      {name, %{} = list} ->
+        with :ok <- fields("trusted: #{name}", list, %{"accounts" => nil, "apps" => nil}),
+             :ok <-
+               list(
+                 "trusted: #{name}: accounts",
+                 list["accounts"] || [],
+                 account?,
+                 "account names"
+               ),
+             do: list("trusted: #{name}: apps", list["apps"] || [], account?, "app names")
+
+      {name, _other} ->
+        {:error, ~s(trusted: #{name} must be an object with "accounts", and "apps" if you want)}
+    end)
+  end
+
+  defp trusted(_),
+    do: {:error, "trusted must be an object, with one list for each GitHub organization"}
+
+  @person %{"name" => nil, "github" => nil, "linear" => nil}
+
+  defp people(people) when is_list(people) do
+    text? = &(is_nil(&1) or (is_binary(&1) and &1 != ""))
+
+    each(Enum.with_index(people, 1), fn
+      {%{"name" => "" <> name} = person, _index} when name != "" ->
+        with :ok <- fields("people: #{name}", person, @person) do
+          if text?.(person["github"]) and text?.(person["linear"]),
+            do: :ok,
+            else: {:error, "people: #{name}: github and linear must be text"}
+        end
+
+      {_person, index} ->
+        {:error, ~s(people: item #{index} needs "name")}
+    end)
+  end
+
+  defp people(_), do: {:error, "people must be a list"}
+
+  defp people_checks(%{} = checks) do
+    with :ok <- fields("people_checks", checks, @empty["people_checks"]) do
+      if Enum.all?(Map.values(checks), &is_boolean/1),
+        do: :ok,
+        else: {:error, "people_checks: each check must be true or false"}
+    end
+  end
+
+  defp people_checks(_), do: {:error, "people_checks must be an object"}
 
   defp tickets(value) when value in ["all", "active"], do: :ok
   defp tickets(_), do: {:error, ~s(linear.tickets must be "all" or "active")}

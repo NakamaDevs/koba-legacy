@@ -24,6 +24,7 @@ defmodule Koba.Api.Pages.Places do
 
   alias Koba.Tasks.Catalog
   alias Koba.Inspection.Location
+  alias Koba.Tickets.Activity
   alias Koba.Work.{Capacity, Heavy, History, Models, Queue}
 
   # The most plans, and the most notifications, that the page has.
@@ -49,13 +50,19 @@ defmodule Koba.Api.Pages.Places do
         answer
         |> Map.drop([:pulls, :questions, :earlier_runs, :closed_questions])
         |> Map.put(:outcome, Map.take(outcome, [:last, :recovered]))
+        # The same facts as the evidence timeline of the page (#139).
+        |> Map.put(:correction, Koba.Delivery.Review.correction(history))
+        |> Map.put(:overlapping_attempts, Koba.Delivery.Review.overlaps(history))
+        |> Map.put(:attempt_locations, Koba.Delivery.Review.places(runs))
         |> Map.put(:checks, outcome.workflow && Map.drop(outcome.workflow, [:steps]))
+        # Why each check of step 9 ran, waited, repeated, or did not apply (#140).
+        |> Map.put(:check_graph, check_graph(repository, ticket.number))
+        # The one grouped problem of the newest run, and how the owner comes back to its work (#126, #125).
+        |> Map.merge(recovery(List.first(runs)))
         |> Map.put(:delivery_unavailable, outcome.targets == :invalid)
+        |> Map.put(:first_release, Koba.Api.Pages.Releases.first(repository, ticket.number))
         |> Map.put(:rex_location, if(run = List.first(runs), do: Location.read(run)))
-        |> Map.put(
-          :run,
-          if(answer.run, do: Map.put(run, :message, List.first(runs) && hd(runs).message))
-        )
+        |> Map.put(:run, if(answer.run, do: Map.merge(run, newest(repository, ticket))))
 
       {:ok, summary,
        [
@@ -72,6 +79,18 @@ defmodule Koba.Api.Pages.Places do
     else
       _ -> {:error, :not_found}
     end
+  end
+
+  defp check_graph(repository, number) do
+    case Koba.Workflow.Checks.view(repository, number) do
+      {:ok, view} -> view
+      _ -> nil
+    end
+  end
+
+  defp newest(repository, ticket) do
+    [run | _] = Work.runs(repository, ticket.number)
+    %{message: run.message, worktree: run.worktree, environment: Koba.Work.Environment.show(run)}
   end
 
   defp local_work(work),
@@ -240,7 +259,11 @@ defmodule Koba.Api.Pages.Places do
       queue: queue && Queue.state_text(queue),
       queue_capacity: queue && queue.capacity,
       queue_cost_today: queue && queue.cost,
-      queue_cost_limit: queue && queue.limit
+      queue_cost_limit: queue && queue.limit,
+      # The interruptions, the recoveries, and the oldest waits. See `Koba.Work.Metrics`.
+      numbers: if(!server?, do: Koba.Work.Metrics.read()),
+      # The last start, the time without service before it, and the time of the reconciliation.
+      service: Koba.Service.read(1).current
     }
 
     waits = Enum.map(waiting, &{&1, &1.step})
@@ -297,9 +320,17 @@ defmodule Koba.Api.Pages.Places do
       title: line.title,
       due: line.due,
       after: line.after && Answer.number(line.after),
-      text: text
+      text: text,
+      kind: line.kind,
+      # A release has no ticket: a program does its parts.
+      release: release(line)
     }
   end
+
+  defp release(%{kind: "release", release: %{} = task}),
+    do: Koba.Api.Actions.Releases.about(task)
+
+  defp release(_line), do: nil
 
   @doc "Only reads: a notification that is new stays new."
   def notifications(fields) do
@@ -363,16 +394,47 @@ defmodule Koba.Api.Pages.Places do
     }
   end
 
+  # A read must not fail because a clone or a file of the run is not there.
+  defp recovery(nil), do: %{problem: nil, problems: [], continuation: nil}
+
+  defp recovery(run) do
+    attempts = Koba.Work.Attempts.list(run)
+    groups = Koba.Work.Problem.groups(run, attempts)
+
+    checkpoint =
+      run
+      |> Koba.Work.Continuation.of()
+      |> Map.drop([:thread, :evidence])
+
+    %{
+      problem: Koba.Work.Problem.view(Koba.Work.Problem.current(run, attempts)),
+      problems: Enum.map(groups, &Koba.Work.Problem.view/1),
+      continuation: checkpoint
+    }
+  rescue
+    _ -> %{problem: nil, problems: [], continuation: nil}
+  end
+
   def models(_fields) do
     setting = Work.setting()
+    profiles = Koba.Work.Profiles.settings()
 
     {:ok,
      %{
        after_a_failure: setting.models["better"],
        short_reviews: setting.short_reviews,
+       paid_keys: setting.paid_keys,
+       paid_fallback: setting.paid_fallback,
+       paid_keys_in_environment: Koba.Work.Subscriptions.paid_keys(),
+       choices: setting.choices,
+       policies: profiles.policies,
+       optional_tools_missing: Koba.Work.Profiles.optional_missing(),
        server: Koba.ServerMode.on?()
      },
      [
+       {"subscriptions", Size.part(Koba.Work.Subscriptions.view())},
+       {"profiles", Size.part(profiles.profiles |> Map.values() |> Enum.sort_by(& &1["id"]))},
+       {"workload", Size.part(Koba.Work.Workload.view())},
        {"models",
         Size.part(Models.places(), fn place ->
           %{step: place.name, model: setting.models[place.key], simple: place.simple?}
@@ -419,6 +481,19 @@ defmodule Koba.Api.Pages.Places do
 
   defp file(file), do: Map.take(file, [:path, :part, :kind, :program, :text])
 
+  def jido(_fields) do
+    {failures, numbers} = Map.pop(Activity.read(), :failures)
+
+    {:ok, Map.put(numbers, :idle_minutes, Koba.Jido.idle_minutes()),
+     [{"failures", Size.part(failures, &failure/1)}]}
+  end
+
+  defp failure(failure) do
+    failure
+    |> Map.take(~w(id at agent repository number type code turn_id)a)
+    |> Map.put(:reason, Activity.reason(failure.kind))
+  end
+
   def computers(_fields) do
     computers = Computers.list()
     connected = Connections.list()
@@ -452,10 +527,34 @@ defmodule Koba.Api.Pages.Places do
       connected: computer.id in connected,
       last_seen_at: computer.last_seen_at,
       version: state && state.version,
+      # Nil when Koba can send each request. See `Koba.Computers.Compatibility`.
+      incompatible: Koba.Computers.Compatibility.text(computer),
       rex: state && state.rex,
       read_at: state && state.read_at,
       clones: state && length(state.clones),
-      worktrees: state && state.clones |> Enum.map(&length(&1["worktrees"])) |> Enum.sum()
+      worktrees: state && state.clones |> Enum.map(&length(&1["worktrees"])) |> Enum.sum(),
+      recovery: recovery(computer, connected)
+    }
+  end
+
+  # The cause, the next check, and the saved attempts of a recovery (#144).
+  defp recovery(computer, connected) do
+    page = Koba.Computers.Recovery.page(computer, connected)
+
+    %{
+      status: page.status,
+      cause: page.cause,
+      next_step: page.next_step,
+      open: page.open && page.open["id"],
+      attempts:
+        for record <- Enum.take(page.records, 10) do
+          %{
+            id: record["id"],
+            at: record["at"],
+            state: record["state"],
+            result: Koba.Computers.Recovery.result(record)
+          }
+        end
     }
   end
 

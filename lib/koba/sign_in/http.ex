@@ -37,6 +37,8 @@ defmodule Koba.SignIn.Http do
       connect_options: [timeout: @limit],
       into: &collect/2
     ]
+    |> Req.new()
+    |> Koba.Outside.guard()
     |> Req.request()
     |> case do
       {:ok, %{private: %{too_long: true}}} -> {:error, :too_long}

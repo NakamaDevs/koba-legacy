@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "text_from": [
+    "hectorddmx",
+    "Lecksfrawen",
+    "kei-kusanagi",
+    "dependabot"
+  ],
+  "milestones": [
+    {
+      "name": "Chrome extension v1",
+      "labels": [
+        "component:extension"
+      ],
+      "about": "The first complete Chrome extension: save, list, sync, and sign-in."
+    },
+    {
+      "name": "Mobile app v1",
+      "labels": [
+        "component:mobile"
+      ],
+      "about": "The first Flutter app for iOS and Android, with the share extension."
+    },
+    {
+      "name": "Desktop app v1",
+      "labels": [
+        "component:desktop"
+      ],
+      "about": "The first Flutter desktop app for macOS and Linux, which can host the local MCP server."
+    },
+    {
+      "name": "MCP server v1",
+      "labels": [
+        "component:mcp"
+      ],
+      "about": "The first Dart MCP server, local (stdio) and remote (Streamable HTTP)."
+    },
+    {
+      "name": "CLI v1",
+      "labels": [
+        "component:cli"
+      ],
+      "about": "The first Dart command-line tool: save, search, and import links."
+    },
+    {
+      "name": "Alfred workflow v1",
+      "labels": [
+        "component:alfred"
+      ],
+      "about": "The first Alfred workflow: save and search links from Alfred."
+    },
+    {
+      "name": "Tooling and setup",
+      "labels": [
+        "component:tooling"
+      ],
+      "about": "Repository, build, test, release, and local development tooling. Not a released component."
+    },
+    {
+      "name": "Server v1",
+      "labels": [
+        "component:server"
+      ],
+      "about": "The first complete Serverpod server: accounts, tokens, sync, rate limits, and hosting."
+    },
+    {
+      "name": "Web app v1",
+      "labels": [
+        "component:web"
+      ],
+      "about": "The first Jaspr web app."
+    },
+    {
+      "name": "Infra v1",
+      "labels": [
+        "component:infra"
+      ],
+      "about": "Hosting, DNS, TLS, deploy, release, and deployment records: exe.dev, Cloudflare, and the release workflow."
+    },
+    {
+      "name": "Admin site v1",
+      "labels": [],
+      "about": "The private admin site for the owner: GitHub sign-in with the admin list, accounts, clients, revoke, and invites. It runs on port 8090 behind the exe.dev login."
+    },
+    {
+      "name": "Backup and restore v1",
+      "labels": [],
+      "about": "Scheduled full backups to the user's own cloud storage, and restore from them."
+    },
+    {
+      "name": "Desktop reader",
+      "labels": [],
+      "about": "A richer reader in the macOS desktop app. The phone app stays the on-the-go reader."
+    },
+    {
+      "name": "Windows desktop app",
+      "labels": [],
+      "about": "A separate desktop app for Windows: build, installer, signing, release asset, and E2E on a Windows runner. Not part of Desktop app v1 (macOS and Linux)."
+    },
+    {
+      "name": "Safari extension for macOS",
+      "labels": [],
+      "about": "A Safari web extension for macOS, separate from the Chrome extension and the iPhone share extension: the app that contains it, Apple signing, and distribution."
+    },
+    {
+      "name": "Localization v1",
+      "labels": [],
+      "about": "The clients in Spanish and English: es, es-419, en and en-US."
+    }
+  ]
+}

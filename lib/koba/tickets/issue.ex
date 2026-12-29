@@ -10,7 +10,13 @@ defmodule Koba.Tickets.Issue do
   date as text, `"2026-12-31"`.
   """
 
-  @type comment :: %{body: String.t(), url: String.t(), created_at: DateTime.t()}
+  @type comment :: %{
+          body: String.t(),
+          url: String.t(),
+          created_at: DateTime.t(),
+          author: String.t() | nil,
+          kind: atom()
+        }
   @type t :: %__MODULE__{}
 
   @enforce_keys [:number, :title, :url, :created_at]
@@ -27,6 +33,14 @@ defmodule Koba.Tickets.Issue do
     :cycle,
     :due,
     :updated_at,
+    # The account that made the issue, and its kind: `:user` or `:app` of GitHub, `:member` of Linear, or
+    # `:unknown`. See `Koba.Trusted`.
+    :author,
+    :author_kind,
+    # The number and the accounts of the comments that `Koba.Trusted` left out, or nil without a list.
+    :omitted,
+    # The names of the assignees in the tracker.
+    assignees: [],
     body: "",
     labels: [],
     aliases: [],

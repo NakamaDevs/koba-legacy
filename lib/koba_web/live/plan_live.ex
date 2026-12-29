@@ -170,6 +170,8 @@ defmodule KobaWeb.PlanLive do
         </.link>
       </div>
 
+      <KobaWeb.GroupComponents.picker page={~p"/plan"} selected={@only} />
+
       <.no_work_here :if={@work.server?} />
 
       <.config_notice error={@config_error} />

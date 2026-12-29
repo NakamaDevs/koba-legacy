@@ -238,6 +238,8 @@ defmodule Koba.GitHub.ClientTest do
              closed: 2,
              issue: 2,
              issue: 3,
+             one: 2,
+             one: 3,
              pulls: 2,
              pulls: 3,
              read: 1,
@@ -561,5 +563,62 @@ defmodule Koba.GitHub.ClientTest do
 
     assert {:ok, [%{"number" => 9, "title" => "Old", "closed_at" => "2026-12-20T10:00:00Z"}]} =
              Client.closed("example/repo", token: "synthetic", plug: {Req.Test, __MODULE__})
+  end
+
+  describe "one issue" do
+    defp one!(found, more \\ %{}) do
+      test = self()
+      repository = %{refs: %{nodes: [%{name: "v1"}]}, issueOrPullRequest: found}
+
+      Req.Test.stub(__MODULE__, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test, {:request, Jason.decode!(body)})
+        Req.Test.json(conn, Map.merge(%{data: %{repository: repository}}, more))
+      end)
+
+      Client.one("example/repo", 7, token: "synthetic", plug: {Req.Test, __MODULE__})
+    end
+
+    test "K55-AC11 open or closed, with one request for one repository" do
+      open = Map.merge(issue_node(7), %{__typename: "Issue", state: "OPEN", closedAt: nil})
+      assert {:ok, %{issue: issue, tags: ["v1"], closed_at: nil}} = one!(open)
+      assert %{number: 7, board_status: "In Progress", comments: [%{body: "Note"}]} = issue
+      assert_received {:request, %{"query" => query, "variables" => variables}}
+      assert variables == %{"owner" => "example", "name" => "repo", "number" => 7}
+      refute query =~ "mutation"
+      refute_received {:request, _}
+
+      closed = Map.merge(open, %{state: "CLOSED", closedAt: "2026-12-28T09:00:00Z"})
+      assert {:ok, %{closed_at: ~U[2026-12-28 09:00:00Z]}} = one!(closed)
+    end
+
+    test "K55-AC13 a pull request gives a text, and a wrong number no ticket" do
+      assert {:error, "7 is a pull request, and not a ticket"} =
+               one!(%{__typename: "PullRequest"})
+
+      error = %{
+        type: "NOT_FOUND",
+        path: ["repository", "issueOrPullRequest"],
+        message: "Could not resolve to an issue or pull request with the number of 7."
+      }
+
+      assert one!(nil, %{errors: [error]}) == {:error, :not_found}
+    end
+
+    test "a board that the token cannot read does not hide the issue" do
+      node = Map.merge(issue_node(7), %{__typename: "Issue", state: "OPEN", closedAt: nil})
+      node = %{node | projectItems: %{nodes: [nil]}}
+      path = ["repository", "issueOrPullRequest", "projectItems", "nodes", 0]
+      error = %{type: "FORBIDDEN", path: path, message: "Resource not accessible"}
+
+      capture_log(fn ->
+        assert {:ok, %{issue: %{number: 7, board_status: nil}}} = one!(node, %{errors: [error]})
+      end)
+    end
+
+    test "another error is an error" do
+      error = %{type: "INTERNAL", path: ["repository"], message: "It broke"}
+      assert {:error, _} = one!(nil, %{errors: [error]})
+    end
   end
 end

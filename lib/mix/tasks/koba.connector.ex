@@ -56,14 +56,38 @@ defmodule Mix.Tasks.Koba.Connector do
     end
   end
 
-  # In this mode, a terminal does not show the code. Without a terminal, for example with a pipe, the
-  # mode does not change.
+  # In the raw mode, a terminal does not show the code. Without a terminal, for example with a pipe, the
+  # mode does not change, and that is not an error. A terminal that cannot change the mode shows the
+  # code, and the command says so before it asks (#73).
   defp code do
-    Mix.shell().info("The code of the page Computers (the terminal does not show it):")
-    :shell.start_interactive({:noshell, :raw})
+    terminal? = terminal?()
+    mode = if terminal?, do: :shell.start_interactive({:noshell, :raw}), else: :no_terminal
+    Mix.shell().info(question(terminal?, mode, System.get_env("TERM")))
     result = characters("")
-    :shell.start_interactive({:noshell, :cooked})
+    if terminal?, do: :shell.start_interactive({:noshell, :cooked})
     result
+  end
+
+  @doc """
+  The text before the command asks for the code. `terminal?` says if the input is a terminal, `mode` is
+  the result of the change to the raw mode, and `term` is the value of `TERM`.
+  """
+  def question(false, _mode, _term), do: "The code of the page Computers:"
+
+  def question(true, :ok, term) when term not in [nil, "", "dumb"],
+    do: "The code of the page Computers (the terminal does not show it):"
+
+  def question(true, _mode, _term) do
+    "This terminal cannot hide the text, so it SHOWS the code while you type it. " <>
+      "Make sure that nobody sees the screen, and clear it afterward.\n" <>
+      "The code of the page Computers:"
+  end
+
+  defp terminal? do
+    case :io.getopts(:standard_io) do
+      options when is_list(options) -> Keyword.get(options, :stdin, false) == true
+      _error -> false
+    end
   end
 
   defp characters(code) do

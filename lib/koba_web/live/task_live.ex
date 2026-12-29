@@ -24,6 +24,9 @@ defmodule KobaWeb.TaskLive do
          |> put_flash(:error, "Koba has no task with this name")
          |> push_navigate(to: ~p"/tasks")}
 
+      %{"id" => "board:" <> _} ->
+        {:ok, push_navigate(socket, to: task_path(id))}
+
       task ->
         {:ok,
          assign(socket,
@@ -58,6 +61,58 @@ defmodule KobaWeb.TaskLive do
   def handle_event(event, _params, %{assigns: %{work: %{server?: true}}} = socket)
       when event not in ~w(more log open-span open-all open-item cancel),
       do: {:noreply, put_flash(socket, :error, Koba.ServerMode.text())}
+
+  # The list of the projects. A project that the search hides stays in the form, so it keeps its mark.
+  def handle_event("choice-change", params, socket) do
+    pick = picked(params, socket.assigns.pick)
+
+    pick =
+      if params["_target"] == ["projects", ""] or params["_target"] == ["projects"],
+        do: %{pick | mode: "list"},
+        else: pick
+
+    {:noreply, assign(socket, pick: pick)}
+  end
+
+  def handle_event("choice-submit", %{"do" => what} = params, socket) do
+    %{task: task} = socket.assigns
+    pick = picked(params, socket.assigns.pick)
+    choice = if pick.mode == "koba", do: nil, else: Tasks.clean_choice(pick_choice(pick))
+    socket = assign(socket, pick: pick)
+
+    case what do
+      "save" ->
+        Tasks.save_choice(task, choice)
+        Tasks.put_option(task["id"], "never_publish", Enum.sort(pick.never))
+        {:noreply, socket |> put_flash(:info, "Koba saved the choice") |> load()}
+
+      "focus" ->
+        Tasks.save_focus(MapSet.to_list(pick.names))
+        {:noreply, socket |> put_flash(:info, "These projects are in focus now") |> load()}
+
+      "run" ->
+        started(socket, Tasks.start(task, choice))
+    end
+  end
+
+  def handle_event("choice-reset", _params, socket) do
+    Tasks.save_choice(socket.assigns.task, nil)
+    {:noreply, socket |> assign(pick: nil) |> load()}
+  end
+
+  def handle_event("focus-run", _params, socket),
+    do: started(socket, Tasks.start(socket.assigns.task, %{"mode" => "focus", "projects" => []}))
+
+  # The publication without a person. It starts as off, and its first post is a pilot.
+  def handle_event("publish-mode", %{"on" => on}, socket) do
+    Tasks.put_option(
+      socket.assigns.task["id"],
+      "publish",
+      if(on == "true", do: "on", else: "off")
+    )
+
+    {:noreply, load(socket)}
+  end
 
   def handle_event("run", _params, socket) do
     case Tasks.start(socket.assigns.task) do
@@ -153,6 +208,60 @@ defmodule KobaWeb.TaskLive do
     {:noreply, socket |> assign(task: task) |> load()}
   end
 
+  defp started(socket, result) do
+    case result do
+      {:ok, :started} ->
+        {:noreply, push_patch(socket, to: ~p"/tasks/#{socket.assigns.task["id"]}")}
+
+      {:ok, :queued} ->
+        {:noreply, load(socket)}
+
+      {:error, message} ->
+        {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
+  # What the form of the projects has now.
+  defp picked(params, pick) do
+    %{
+      mode:
+        if(params["mode"] in ~w(koba started list focus none),
+          do: params["mode"],
+          else: pick.mode
+        ),
+      names: params |> Map.get("projects", []) |> Enum.reject(&(&1 == "")) |> MapSet.new(),
+      never: params |> Map.get("never", []) |> Enum.reject(&(&1 == "")) |> MapSet.new(),
+      search: params["search"] || pick.search
+    }
+  end
+
+  defp pick(nil, never), do: %{mode: "koba", names: MapSet.new(), never: never, search: ""}
+
+  defp pick(%{"mode" => mode} = choice, never),
+    do: %{mode: mode, names: MapSet.new(choice["projects"] || []), never: never, search: ""}
+
+  defp pick_choice(pick), do: %{"mode" => pick.mode, "projects" => MapSet.to_list(pick.names)}
+
+  defp shown?(project, search),
+    do: search == "" or String.contains?(String.downcase(project.name), String.downcase(search))
+
+  # The number of projects of a run with this choice, for the time that the page says.
+  defp pick_count(pick, projects, run) do
+    case pick.mode do
+      "list" ->
+        MapSet.size(pick.names)
+
+      "focus" ->
+        Enum.count(projects, & &1.focus?)
+
+      "none" ->
+        0
+
+      _ ->
+        if(run && run.items != [], do: length(run.items), else: Enum.count(projects, & &1.known?))
+    end
+  end
+
   defp chosen_items(%{assigns: %{run: nil}}, _params), do: []
 
   defp chosen_items(%{assigns: %{run: run}}, %{"key" => key, "item" => id}),
@@ -243,7 +352,20 @@ defmodule KobaWeb.TaskLive do
     trace = if run, do: Trace.tree(run.id), else: []
     now = DateTime.utc_now()
 
+    review? = Tasks.review?(task)
+    saved = if review?, do: Tasks.choice(task["id"])
+    never = MapSet.new(Tasks.option(task["id"], "never_publish", []))
+    pick = socket.assigns[:pick] || pick(saved, never)
+    projects = if review?, do: Tasks.known_projects(task, pick_choice(pick)), else: []
+
     assign(socket,
+      review?: review?,
+      saved: saved,
+      pick: pick,
+      projects: projects,
+      estimate: review? && Tasks.estimate(task["id"], pick_count(pick, projects, run)),
+      publish: Tasks.option(task["id"], "publish", "off"),
+      pilot: Tasks.option(task["id"], "pilot", "open"),
       runs: runs,
       count: count,
       alerts: Enum.filter(Watch.open_alerts(), &(&1.task_id == task["id"])),
@@ -410,6 +532,258 @@ defmodule KobaWeb.TaskLive do
       <.no_work_here :if={@work.server?} />
       <.task_alerts alerts={@alerts} act?={!@work.server?} />
       <.task_queue queue={@queue} lanes={@lanes} act?={!@work.server?} />
+
+      <.link
+        :if={@task["page"]}
+        id="task-page"
+        navigate={@task["page"]}
+        class="inline-flex items-center gap-1.5 text-sm font-medium underline-offset-4 hover:underline"
+      >
+        <.lucide name="lucide-arrow-right" class="size-4" />
+        Open the page of this task, with its results
+      </.link>
+
+      <.card :if={@task["kind"] == "owner"} id="owner-task">
+        <.card_header>
+          <.card_title class="text-lg">A task with your sign-ins</.card_title>
+          <.card_description>
+            <code>mise run {@task["task"]}</code>
+            of {@task["repository"]}, from its default branch, for at most {@task["limit_minutes"]} minutes.
+          </.card_description>
+        </.card_header>
+        <.card_content class="space-y-4 text-sm">
+          <.alert id="owner-warning">
+            <.lucide name="lucide-triangle-alert" />
+            <.alert_title>This task gets your HOME.</.alert_title>
+            <.alert_description>
+              A program with your <code>HOME</code>
+              can read each sign-in that is there. So only a person adds such a task to <code>koba.json</code>, and only a person starts it, on this page. The task must only read. Use
+              sign-ins that can only read.
+            </.alert_description>
+          </.alert>
+          <p id="owner-variables">
+            The task gets only these variables:
+            <code :for={name <- ["HOME", "PATH" | @task["variables"]]} class="mr-1.5">{name}</code>
+            Koba never shows their values.
+          </p>
+          <p
+            :if={Koba.Tasks.Owner.missing(@task) != []}
+            id="owner-missing"
+            class="text-amber-700 dark:text-amber-400"
+          >
+            This Koba does not have: {Enum.join(Koba.Tasks.Owner.missing(@task), ", ")}. The task runs without them.
+          </p>
+          <p id="owner-agents" class="text-muted-foreground">
+            {if @task["agents_read"],
+              do:
+                "An agent can read the cleaned output through the API and MCP. It cannot start the task.",
+              else: "An agent cannot read the output, and it cannot start the task."}
+          </p>
+          <div :if={@run && @run.result} id="owner-result" class="space-y-3">
+            <p class="text-xs text-muted-foreground">
+              Run {@run.id}, commit {@run.result["commit"]}, {Tasks.time_text(
+                @run.result["seconds"] || 0
+              )}, exit status {@run.result[
+                "status"
+              ]}. Koba removed the values of the variables, and what looks like a key.
+            </p>
+            <div :if={@run.result["summary"]} id="owner-summary" class="rounded-lg border p-3">
+              <p class="text-xs text-muted-foreground">Summary of the model</p>
+              <div class="prose prose-sm max-w-none dark:prose-invert">
+                {KobaWeb.Markdown.html(@run.result["summary"])}
+              </div>
+            </div>
+            <div
+              :if={@run.result["format"] == "markdown"}
+              id="owner-output"
+              class="prose prose-sm max-h-[32rem] max-w-none overflow-auto rounded-lg border p-3 dark:prose-invert"
+            >
+              {KobaWeb.Markdown.html(@run.result["output"] || "")}
+            </div>
+            <pre
+              :if={@run.result["format"] != "markdown"}
+              id="owner-output"
+              class="max-h-[32rem] overflow-auto rounded-lg bg-muted p-3 text-xs"
+              phx-no-format
+            >{@run.result["output"]}</pre>
+          </div>
+        </.card_content>
+      </.card>
+
+      <.card :if={@review? and !@work.server?} id="choice">
+        <.card_header>
+          <.card_title class="text-lg">Projects</.card_title>
+          <.card_description>
+            Each scheduled run reviews: <span id="choice-text" class="font-medium text-foreground">{Tasks.choice_text(@saved, @task)}</span>.
+            <span :if={@saved} id="choice-differs">
+              This is different from <code>koba.json</code>.
+            </span>
+          </.card_description>
+        </.card_header>
+        <.card_content class="space-y-4">
+          <div class="flex flex-wrap gap-2">
+            <.button
+              :if={@saved}
+              id="choice-reset"
+              size="sm"
+              variant="outline"
+              phx-click="choice-reset"
+            >
+              <.lucide name="lucide-rotate-ccw" class="mr-1.5 size-3.5" /> Take koba.json again
+            </.button>
+            <.button
+              :if={Enum.any?(@projects, & &1.focus?)}
+              id="focus-run"
+              size="sm"
+              variant="outline"
+              phx-click="focus-run"
+            >
+              <.lucide name="lucide-crosshair" class="mr-1.5 size-3.5" />
+              Review the {plural(Enum.count(@projects, & &1.focus?), "project")} in focus now
+            </.button>
+          </div>
+
+          <details
+            id="choice-list"
+            phx-mounted={JS.ignore_attributes("open")}
+            class="rounded-lg border"
+          >
+            <summary class="cursor-pointer px-3 py-2 text-sm font-medium">
+              Choose the projects
+              <span id="choice-count" class="font-normal text-muted-foreground">
+                <%= if @pick.mode == "list" do %>
+                  ({MapSet.size(@pick.names)} of {plural(length(@projects), "project")})
+                <% else %>
+                  ({Tasks.choice_text(if(@pick.mode != "koba", do: pick_choice(@pick)), @task)})
+                <% end %>
+              </span>
+            </summary>
+            <form
+              id="choice-form"
+              phx-change="choice-change"
+              phx-submit="choice-submit"
+              class="space-y-3 border-t p-3 text-sm"
+            >
+              <fieldset class="flex flex-wrap gap-x-4 gap-y-2">
+                <legend class="sr-only">Which projects</legend>
+                <label
+                  :for={
+                    {value, text} <- [
+                      {"koba", "As koba.json says"},
+                      {"started", "All started projects"},
+                      {"focus", "The projects in focus"},
+                      {"list", "Only the marked ones"},
+                      {"none", "None"}
+                    ]
+                  }
+                  class="inline-flex min-h-9 items-center gap-1.5"
+                >
+                  <input type="radio" name="mode" value={value} checked={@pick.mode == value} /> {text}
+                </label>
+              </fieldset>
+              <input
+                type="search"
+                name="search"
+                value={@pick.search}
+                placeholder="Search a project"
+                aria-label="Search a project"
+                phx-debounce="150"
+                autocomplete="off"
+                class="h-9 w-full rounded-md border bg-background px-3 sm:max-w-sm"
+              />
+              <input type="hidden" name="projects[]" value="" />
+              <input type="hidden" name="never[]" value="" />
+              <ul id="choice-projects" class="max-h-72 divide-y overflow-y-auto rounded-md border">
+                <li
+                  :for={project <- @projects}
+                  id={"choice-" <> Base.url_encode64(project.name, padding: false)}
+                  class={[
+                    "flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2",
+                    !shown?(project, @pick.search) && "hidden"
+                  ]}
+                >
+                  <label class="inline-flex min-h-9 min-w-0 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      name="projects[]"
+                      value={project.name}
+                      checked={project.name in @pick.names}
+                    />
+                    <span class="break-words">{project.name}</span>
+                    <.badge :if={project.focus?} variant="secondary">In focus</.badge>
+                  </label>
+                  <label class="inline-flex min-h-9 items-center gap-1.5 text-xs text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      name="never[]"
+                      value={project.name}
+                      checked={project.name in @pick.never}
+                    /> Never publish
+                  </label>
+                  <p :if={!project.known?} class="w-full text-xs text-amber-700 dark:text-amber-400">
+                    The last runs and koba.json do not have this project. It ended, or it has another name
+                    now. A run goes on without it.
+                  </p>
+                </li>
+                <li :if={@projects == []} class="px-3 py-2 text-muted-foreground">
+                  Koba knows no project yet. Run the task one time.
+                </li>
+              </ul>
+              <p id="choice-estimate" class="text-xs text-muted-foreground">
+                <%= if @estimate do %>
+                  A run with this choice takes about {Tasks.time_text(@estimate.seconds)}, from the last {plural(
+                    @estimate.runs,
+                    "run"
+                  )}.
+                <% else %>
+                  Koba does not know yet how long a run takes.
+                <% end %>
+              </p>
+              <div class="flex flex-wrap gap-2">
+                <.button id="choice-save" size="sm" name="do" value="save">
+                  Save for each scheduled run
+                </.button>
+                <.button id="choice-run" size="sm" variant="outline" name="do" value="run">
+                  <.lucide name="lucide-play" class="mr-1.5 size-3.5" /> Run one time with this choice
+                </.button>
+                <.button id="choice-focus" size="sm" variant="outline" name="do" value="focus">
+                  Put the marked ones in focus
+                </.button>
+              </div>
+            </form>
+          </details>
+
+          <div
+            id="auto-publish"
+            class="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3"
+          >
+            <div class="min-w-0 text-sm">
+              <p class="font-medium">Publish each report to Discord without you</p>
+              <p class="text-xs text-muted-foreground">
+                <%= cond do %>
+                  <% @publish != "on" -> %>
+                    Off. You publish each report by hand.
+                  <% @pilot != "done" -> %>
+                    On, and the first post is a pilot: publish one report by hand, and look at it in Discord.
+                    After that, Koba publishes each new report by itself.
+                  <% true -> %>
+                    On. Koba publishes each new report to the thread of its project. A project without a
+                    thread, or with "Never publish", gets no post.
+                <% end %>
+              </p>
+            </div>
+            <.button
+              id="publish-mode"
+              size="sm"
+              variant="outline"
+              phx-click="publish-mode"
+              phx-value-on={to_string(@publish != "on")}
+            >
+              {if @publish == "on", do: "Turn off", else: "Turn on"}
+            </.button>
+          </div>
+        </.card_content>
+      </.card>
 
       <.card id="workflow">
         <.card_header>
@@ -723,11 +1097,11 @@ defmodule KobaWeb.TaskLive do
             <.code_block :if={text = Tasks.code(@task, key)} title="Code" text={text} />
             <p class="mt-3 text-sm">
               <a
-                href={"https://github.com/NakamaDevs/koba/blob/main/" <> Tasks.source(key)}
+                href={"https://github.com/NakamaDevs/koba/blob/main/" <> Tasks.source(@task, key)}
                 target="_blank"
                 rel="noopener noreferrer"
                 class="font-mono text-xs underline underline-offset-4"
-              >{Tasks.source(key)}</a>
+              >{Tasks.source(@task, key)}</a>
             </p>
           </details>
         </.card_content>

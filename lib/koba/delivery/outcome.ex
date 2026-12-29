@@ -34,10 +34,21 @@ defmodule Koba.Delivery.Outcome do
 
     case result do
       {:ok, report} ->
-        for row <- report["destinations"], row["required"] do
-          row = row |> Map.take(@target) |> Map.put("candidate_version", report["version"])
-          if report["source"] == "synthetic", do: Map.put(row, "source", "synthetic"), else: row
-        end
+        rows =
+          for row <- report["destinations"], row["required"] do
+            row =
+              row
+              |> Map.take(@target)
+              |> Map.merge(links(row))
+              |> Map.put("candidate_version", report["version"])
+
+            if report["source"] == "synthetic", do: Map.put(row, "source", "synthetic"), else: row
+          end
+
+        # A sample has no real destination, so Koba looked at nothing.
+        if report["source"] == "synthetic",
+          do: rows,
+          else: Koba.Delivery.Destinations.with_checks(rows, ticket.repository)
 
       {:error, :not_found} ->
         []
@@ -45,6 +56,19 @@ defmodule Koba.Delivery.Outcome do
       {:error, _} ->
         :invalid
     end
+  end
+
+  # The links of the evidence that a receipt gave: the changelog, the demo, and the test that a person can see.
+  defp links(row) do
+    proof = row["proof"] || %{}
+
+    %{
+      "revision" => row["revision"],
+      "digest" => row["digest"],
+      "changelog" => proof["changelog"],
+      "demo" => proof["demo"],
+      "visible_test" => proof["visible_test"]
+    }
   end
 
   defp workflow(ticket) do

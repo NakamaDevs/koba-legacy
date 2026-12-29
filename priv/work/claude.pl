@@ -5,6 +5,10 @@
 #
 # Its folder has prompt, schema.json, settings.json, and event.pl. It works in the worktree. On Rex it
 # waits for a message after a turn without a result, and each line of the terminal is one message.
+#
+# The input of Claude Code stays open during a step. So the agent gets a message while it works: Koba writes
+# one file for each message in the folder `messages`, and on Rex the owner types a line in the tab. A line
+# that starts with `!` interrupts the current command. See docs/specs/k85-write-to-a-working-agent.md.
 use strict;
 use warnings;
 use Cwd qw(getcwd);
@@ -26,12 +30,25 @@ my $end = $ENV{KOBA_END} // 60;
 my ($look, $silent, $dead, $long) = split / /, $ENV{KOBA_COMMANDS} // '10 300 600 1800';
 my ($errors, $missing) = (0, 0);
 my ($plain, $resets, $error, $result, $worked);
+# The last result that agrees with the schema, and when it came. A later turn without one does not replace it.
+my ($valid, $gave_at);
+# The messages that Claude Code has now: its identifier of each one, with the name that Koba knows.
+my (%given, %taken, $to_claude, $interrupted, $typed);
+# The seconds that Koba waits for the commands in the background after a valid result, and for the proof of
+# a message.
+my ($grace, $proof) = ($ENV{KOBA_GRACE} // 10, 30);
+# The last word of the subscription about its limit, or nothing.
+my $limit;
 # The model that Claude Code said last. It can change it by itself.
 my $said = '';
 
 umask 077;
 $| = 1;
 binmode(STDOUT, ':encoding(UTF-8)');
+# Claude Code can end while Koba writes a message to it.
+$SIG{PIPE} = 'IGNORE';
+mkdir "$run/messages";
+known();
 
 if (!trusted()) {
     my $text = "The owner did not say yet that Claude Code can trust this repository. Run `claude` one "
@@ -68,27 +85,62 @@ while (1) {
 # One turn, until its program ended. The next step uses the same worktree.
 sub turn {
     ($plain, $resets, $error, $result, $worked) = ('', undef, undef, undef, 0);
+    ($valid, $gave_at, $interrupted) = (undef, undef, 0);
+    %given = ();
     open(my $file, '<:raw', "$run/schema.json") or die "Koba has no schema for this step\n";
     my $schema = do { local $/; <$file> };
     my @command = ('claude', '--print', ($how eq 'start' ? '--session-id' : '--resume'), $id,
         '--settings', "$run/settings.json", '--name', $name, '--output-format', 'stream-json',
+        '--input-format', 'stream-json', '--replay-user-messages',
         '--verbose', '--json-schema', $schema, '--permission-mode', 'auto',
         '--permission-prompts', 'none', length($model // '') ? ('--model', $model) : ());
+    # The second reviewer has no connector and no tool that writes. start.sh sets this, and its settings refuse
+    # the same tools.
+    push @command, '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+        '--disallowedTools', 'Bash Edit Write NotebookEdit WebFetch WebSearch Agent Task'
+        if $ENV{KOBA_LOCKED};
 
     pipe(my $from, my $to) or die "no pipe: $!\n";
+    pipe(my $input, $to_claude) or die "no pipe: $!\n";
     my $pid = fork() // die "no process: $!\n";
     if ($pid == 0) {
-        open(STDIN,  '<', "$run/prompt") or POSIX::_exit(126);
+        close $to_claude;
+        open(STDIN,  '<&', $input)       or POSIX::_exit(126);
         open(STDOUT, '>&', $to)          or POSIX::_exit(126);
         open(STDERR, '>&', $to)          or POSIX::_exit(126);
+        # The second reviewer gets no secret of this computer. Claude Code keeps its own sign-in.
+        if ($ENV{KOBA_LOCKED}) {
+            delete @ENV{ grep { /TOKEN|SECRET|PASSWORD|CREDENTIAL|_KEY\b|\AGH_|\AGITHUB_|\AAWS_|\ALINEAR_|\ADISCORD_/i
+                && !/\A(?:ANTHROPIC_|CLAUDE_)/ } keys %ENV };
+        }
         { no warnings; exec @command; }
         POSIX::_exit(127);
     }
     close $to;
+    close $input;
+    { my $old = select($to_claude); $| = 1; select($old); }
+    open(my $first, '<:raw', "$run/prompt") or die "Koba has no prompt for this step\n";
+    tell_claude('prompt', do { local $/; <$first> }, 0);
+    close $first;
+    show("Type a line here to write to the agent while it works. A line that starts with ! interrupts its "
+        . "command.\n") if $place eq 'rex' && -t STDIN;
 
     my ($buffer, $status, $last, $open) = ('', undef, time, 1);
     my ($looked, %commands) = (time);
+    my ($keys, $checked) = ('', 0);
     while (1) {
+        if ($to_claude && !defined $status) {
+            if (time - $checked >= 1) { $checked = time; files() }
+            $keys = typed($keys) if $place eq 'rex' && -t STDIN;
+            # The agent gave its result. After a short time for its commands, Koba ends them and the session.
+            if ($valid && defined $gave_at && time - $gave_at >= $grace && !waits_for_proof()) {
+                close_input();
+                $status = end_all($pid);
+                last;
+            }
+            # A turn without a result. Claude Code ends by itself, after its commands in the background.
+            close_input() if $result && !defined $gave_at && !waits_for_proof();
+        }
         if (!defined $status && time - $looked >= $look) {
             # The computer can sleep between two looks, and this is not work.
             my $seconds = time - $looked;
@@ -125,7 +177,146 @@ sub turn {
         $status = $? if !defined $status && waitpid($pid, WNOHANG) == $pid;
     }
     line($buffer) if length $buffer;
+    close_input();
+    # The last turn that has a correct result is the result of the step.
+    $result = $valid if $valid;
     return given($status & 127 ? 128 + ($status & 127) : $status >> 8);
+}
+
+# The messages that an earlier program of this attempt gave, and that the agent has.
+sub known {
+    open(my $in, '<:raw', "$run/events.jsonl") or return;
+    while (my $line = <$in>) {
+        my $event = eval { $json->decode($line) } or next;
+        $taken{ $event->{text} } = 1 if ($event->{event} // '') eq 'got' && defined $event->{text};
+    }
+}
+
+# Gives each new file of Koba to Claude Code. A file that is not complete waits for the next look.
+sub files {
+    opendir(my $folder, "$run/messages") or return;
+    my @names = sort grep { /\.json\z/ } readdir $folder;
+    closedir $folder;
+    for my $name (@names) {
+        next if $taken{$name};
+        open(my $in, '<:raw', "$run/messages/$name") or next;
+        my $message = eval { local $/; $json->decode(<$in>) };
+        close $in;
+        next unless ref $message eq 'HASH' && defined $message->{id} && defined $message->{text};
+        $taken{$name} = 1;
+        next if $taken{ $message->{id} };
+        tell_claude("$message->{id}", "$message->{text}", $message->{interrupt} ? 1 : 0);
+    }
+}
+
+# The lines that the owner typed in the tab. Each one is a message.
+sub typed {
+    my ($keys) = @_;
+    my $ready = '';
+    vec($ready, 0, 1) = 1;
+    return $keys unless select($ready, undef, undef, 0) > 0;
+    return $keys unless sysread(STDIN, $keys, 4096, length $keys);
+    while ((my $end = index($keys, "\n")) >= 0) {
+        my $text = substr($keys, 0, $end);
+        substr($keys, 0, $end + 1) = '';
+        next unless $text =~ /\S/;
+        my $now = $text =~ s/\A\s*!\s*// ? 1 : 0;
+        next unless $text =~ /\S/;
+        my $key = 'tab-' . time . '-' . ++$typed;
+        system($^X, "$run/event.pl", 'typed', $key, $now ? 'interrupt' : 'after', $text);
+        utf8::decode($text);
+        tell_claude($key, $text, $now);
+    }
+    return $keys;
+}
+
+# One message as one line of JSON. An interruption ends only the command that works now.
+sub tell_claude {
+    my ($key, $text, $now) = @_;
+    return unless $to_claude;
+    utf8::decode($text) unless utf8::is_utf8($text);
+    my $uuid = uuid();
+    if ($now) {
+        $interrupted = 1;
+        print {$to_claude} $json->encode({ type => 'control_request', request_id => "koba-$uuid",
+            request => { subtype => 'interrupt' } }) . "\n";
+        $text .= "\n\nThis message interrupted your command. The step is not done. Do what the message "
+            . 'says, and then go on with the step. At the end, give your result with the tool StructuredOutput.';
+    }
+    $given{$uuid} = { key => $key, at => time, text => $text };
+    print {$to_claude} $json->encode({ type => 'user', uuid => $uuid, parent_tool_use_id => undef,
+        message => { role => 'user', content => [ { type => 'text', text => $text } ] } }) . "\n";
+}
+
+sub uuid {
+    my @hex = map { sprintf '%02x', int rand 256 } 1 .. 16;
+    $hex[6] = sprintf '%02x', (hex($hex[6]) & 0x0f) | 0x40;
+    $hex[8] = sprintf '%02x', (hex($hex[8]) & 0x3f) | 0x80;
+    return join '-', join('', @hex[0 .. 3]), join('', @hex[4, 5]), join('', @hex[6, 7]),
+        join('', @hex[8, 9]), join('', @hex[10 .. 15]);
+}
+
+# Claude Code gave a message back, so the agent has it. A new turn starts with it.
+sub got {
+    my ($data) = @_;
+    my $uuid = $data->{uuid} // '';
+    my $message = $given{$uuid};
+    if (!$message) {
+        my $parts = ref $data->{message} eq 'HASH' ? $data->{message}{content} : undef;
+        my $text = ref $parts eq 'ARRAY' ? join('', map { ref eq 'HASH' ? $_->{text} // '' : '' } @$parts)
+            : $parts // '';
+        ($message) = grep { !$_->{got} && $_->{text} eq $text } values %given;
+    }
+    return if !$message || $message->{got}++;
+    return if $message->{key} eq 'prompt';
+    $taken{ $message->{key} } = 1;
+    ($result, $gave_at) = (undef, undef);
+    system($^X, "$run/event.pl", 'got', $message->{key});
+}
+
+# The agent wrote a text, or gave a result, after it got these messages.
+sub answered {
+    for my $message (grep { $_->{got} && !$_->{answered} && $_->{key} ne 'prompt' } values %given) {
+        $message->{answered} = 1;
+        system($^X, "$run/event.pl", 'answered', $message->{key});
+    }
+}
+
+# If Claude Code still must give a message back. After some seconds, Koba does not wait for it.
+sub waits_for_proof {
+    return scalar grep { !$_->{got} && $_->{key} ne 'prompt' && time - $_->{at} < $proof } values %given;
+}
+
+sub close_input {
+    return unless $to_claude;
+    close $to_claude;
+    $to_claude = undef;
+}
+
+# Ends Claude Code and all processes below it: first with a request, and then without one.
+sub end_all {
+    my ($pid) = @_;
+    my ($parents) = processes();
+    my %children;
+    push @{ $children{ $parents->{$_} } }, $_ for keys %$parents;
+    my @tree = ($pid);
+    for (my $i = 0; $i < @tree; $i++) { push @tree, @{ $children{ $tree[$i] } || [] } }
+    my $status;
+    # Claude Code ends by itself when its input is closed and nothing works.
+    for (1 .. 20) {
+        return $? if waitpid($pid, WNOHANG) == $pid;
+        select(undef, undef, undef, 0.1);
+    }
+    kill 'TERM', @tree;
+    for (1 .. 50) {
+        $status = $? if !defined $status && waitpid($pid, WNOHANG) == $pid;
+        last if defined $status && !grep { kill 0, $_ } @tree;
+        select(undef, undef, undef, 0.1);
+    }
+    kill 'KILL', grep { kill 0, $_ } @tree;
+    if (!defined $status) { waitpid($pid, 0); $status = $? }
+    # The result is there, so the way that the program ended is not an error.
+    return 0;
 }
 
 # Looks at the shell commands of the agent. `shell.sh` wrote the number of each one.
@@ -203,6 +394,13 @@ sub server {
     return $? == -1 || $? >> 8 > 1 ? undef : 0;
 }
 
+# If one of these processes ended since the look at all processes, for example a server directly before the look at
+# its port. Then the command goes on, and the next look sees it. Also when `ps` says nothing, Koba ends nothing.
+sub moved {
+    my ($now) = processes();
+    return scalar grep { !exists $now->{$_} } @_;
+}
+
 # The shell first, so that the rest of its command does not run with a missing part.
 sub finish {
     my @tree = @_;
@@ -250,6 +448,13 @@ sub given {
         cost    => $result->{total_cost_usd},
         seconds => int(($result->{duration_ms} // 0) / 1000),
     );
+    my $usage = ref $result->{usage} eq 'HASH' ? $result->{usage} : {};
+    $given{tokens} = {
+        input  => ($usage->{input_tokens} // 0) + ($usage->{cache_creation_input_tokens} // 0)
+            + ($usage->{cache_read_input_tokens} // 0),
+        output => $usage->{output_tokens} // 0,
+    } if %$usage;
+    $given{limit} = $limit if $limit;
     if ($result->{is_error}) {
         $given{error}  = $error // 'session';
         $given{resets} = $resets if $resets;
@@ -275,11 +480,25 @@ sub line {
     my ($type, $sub) = map { $_ // '' } @$data{qw(type subtype)};
 
     says_model($data->{model}) if $type eq 'system' && $sub eq 'init';
-    if ($type eq 'result') { $result = $data }
+    if ($type eq 'result') {
+        # Koba asked for this interruption, so its error is not an error of the step.
+        if ($data->{is_error} && $interrupted) { $interrupted = 0; return }
+        $result = $data;
+        answered();
+        if (!$data->{is_error} && ref $data->{structured_output} eq 'HASH') {
+            ($valid, $gave_at) = ($data, time);
+            show("\nThe agent gave its result. Koba ends its commands.\n");
+            note('gave', 'The agent gave its result. Koba ends its commands.');
+        }
+    }
     elsif ($type eq 'rate_limit_event') {
         my $info = $data->{rate_limit_info} || {};
         $resets = ($info->{status} // '') eq 'rejected' && ($info->{resetsAt} // '') =~ /\A(\d+)/
             ? $1 + 0 : undef;
+        # What the subscription says about its limit, for the page of the subscriptions. No secret is in it.
+        $limit = { map { $_ => $info->{$_} }
+            grep { defined $info->{$_} && !ref $info->{$_} }
+            qw(status rateLimitType resetsAt utilization overageStatus isUsingOverage) };
     }
     elsif ($type eq 'system' && $sub eq 'api_retry') {
         my $text = sprintf 'Claude does not answer (%s). Try %s of %s.',
@@ -291,10 +510,13 @@ sub line {
 }
 
 # The result of a tool can be a full file, and only an error of it goes to the terminal.
-sub result_of_tool { return $_[0] !~ /^\{"type":"user"/ || $_[0] =~ /"is_error":\s*true/ }
+sub result_of_tool {
+    return $_[0] !~ /^\{"type":"user"/ || $_[0] =~ /"is_error":\s*true/ || $_[0] =~ /"isReplay":\s*true/;
+}
 
 sub message {
     my ($data, $type) = @_;
+    return got($data) if $type eq 'user' && $data->{isReplay};
     my $inside = $data->{parent_tool_use_id};
     $error = $data->{error} if $data->{error} && !$inside;
     says_model($data->{message}{model})
@@ -307,6 +529,7 @@ sub message {
             next unless $text =~ /\S/;
             show("\n$text\n");
             note('say', $text);
+            answered();
         }
         elsif ($kind eq 'tool_use') {
             $worked = 1;

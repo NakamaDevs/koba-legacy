@@ -7,5 +7,8 @@ defmodule Koba.Tasks.Setting do
     field :schedule, :map
     field :since, :utc_datetime
     field :paused, :boolean, default: false
+    # The projects that the owner selected on the page. Without it, `koba.json` decides.
+    field :choice, :map
+    field :options, :map, default: %{}
   end
 end

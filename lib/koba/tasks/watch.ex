@@ -6,7 +6,7 @@ defmodule Koba.Tasks.Watch do
 
   import Ecto.Query, only: [from: 2]
 
-  alias Koba.{Repo, Tasks}
+  alias Koba.{Repo, Tasks, Upkeep}
   alias Koba.Tasks.{Alert, Run, Span}
 
   @compared 20
@@ -18,7 +18,12 @@ defmodule Koba.Tasks.Watch do
     do: Repo.all(from a in Alert, where: is_nil(a.resolved_at), order_by: [desc: a.id])
 
   def dismiss(id) do
-    resolve(from a in Alert, where: a.id == ^id)
+    now = DateTime.utc_now(:second)
+
+    Repo.update_all(from(a in Alert, where: a.id == ^id and is_nil(a.resolved_at)),
+      set: [resolved_at: now, dismissed: true]
+    )
+
     Tasks.broadcast(:alerts)
   end
 
@@ -48,11 +53,61 @@ defmodule Koba.Tasks.Watch do
 
     if run.state in ["done", "failed"] do
       name = name(run.task_id)
-      judge_run(run, name) ++ Enum.flat_map(checks(run), &judge_check(&1, run))
+
+      judge_run(run, name) ++
+        Enum.flat_map(checks(run), &judge_check(&1, run)) ++ judge_preview(run)
     else
       []
     end
   end
+
+  # A preview of the schedule waits for the owner. The digest of its rows is the subject of the warning, so the
+  # same rows give no second notification. When Koba closed their warning, it opens again. When the owner closed it, it
+  # stays closed.
+  defp judge_preview(run) do
+    repository = Upkeep.repository(run.task_id)
+    preview = repository && run.state == "done" && Upkeep.current(repository)
+
+    cond do
+      !preview or preview.task_run_id != run.id ->
+        []
+
+      preview.state != "open" ->
+        close_preview(run.task_id)
+        []
+
+      true ->
+        # The model can select another value each time, and this is not news.
+        rows =
+          for row <- preview.rows,
+              do: [row.item["id"], row.key, row.before, row.sure && row.after]
+
+        subject = Upkeep.Rules.digest(rows)
+        open = from a in Alert, where: a.task_id == ^run.task_id and a.kind == "preview"
+        resolve(from a in open, where: a.subject != ^subject)
+        count = length(preview.rows)
+        text = if count == 1, do: "1 change waits for you", else: "#{count} changes wait for you"
+
+        same = from a in open, where: a.subject == ^subject
+
+        cond do
+          run.trigger != "schedule" ->
+            []
+
+          Repo.exists?(same) ->
+            again = from a in same, where: not is_nil(a.resolved_at) and not a.dismissed
+            Repo.update_all(again, set: [resolved_at: nil, run_id: run.id])
+            []
+
+          true ->
+            check(run, "preview", subject, text)
+        end
+    end
+  end
+
+  @doc "Closes the warning about a preview, because the owner decided or nothing waits."
+  def close_preview(task_id),
+    do: resolve(from a in Alert, where: a.task_id == ^task_id and a.kind == "preview")
 
   defp judge_run(run, name) do
     seconds = DateTime.diff(run.finished_at, run.started_at)

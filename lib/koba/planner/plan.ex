@@ -10,6 +10,9 @@ defmodule Koba.Planner.Plan do
     field :message, :string
     field :cost, :float, default: 0.0
     field :created_at, :utc_datetime
+
+    # The finding, the notification, or the event that the draft comes from. One source has one plan.
+    field :source, :string
     has_many :items, Koba.Planner.Item, preload_order: [asc: :position, asc: :id]
   end
 end

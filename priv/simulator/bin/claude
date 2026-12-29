@@ -1,0 +1,375 @@
+#!/usr/bin/perl
+# The simulated Claude Code of a local pilot of Koba. No model reads anything. See docs/local.md.
+#
+# For a step of a run (`claude --print --settings RUN/settings.json ...`, from priv/work/claude.pl), it does
+# what the step asks in a small way: it writes a spec, a file and a test in the worktree, and it gives a valid
+# handoff. The simulator says which scenario the ticket has:
+#
+#   happy      each step is done
+#   fix-once   step 7 writes a defect, the check of step 9 fails, and the correction removes it
+#   question   step 3 asks the owner one question, one time
+#   quota      step 7 ends one time with the limit of the account
+#
+# For a model without a run (a plan, a report, a choice), it gives a short fixed answer in the asked form.
+use strict;
+use warnings;
+use File::Basename;
+use File::Path qw(make_path);
+use JSON::PP;
+
+$| = 1;
+my $json = JSON::PP->new->utf8->canonical;
+my %value = map { $_ => 1 } qw(--settings --json-schema --session-id --resume --name --model
+    --output-format --system-prompt --append-system-prompt --tools --allowed-tools --permission-mode
+    --permission-prompts --max-turns --input-format --mcp-config --add-dir);
+my (%option, @words);
+my @arguments = @ARGV;
+while (@arguments) {
+    my $word = shift @arguments;
+    if ($word eq '--') { push @words, @arguments; last }
+    if ($value{$word}) { $option{$word} = shift @arguments }
+    elsif ($word =~ /\A--/) { $option{$word} = 1 }
+    else { push @words, $word }
+}
+if (grep { $_ eq '--version' } @ARGV) { print "0.0.0 (simulated Claude Code of the Koba pilot)\n"; exit 0 }
+
+my $pace = $ENV{KOBA_PILOT_PACE} // 1;
+my $run = $option{'--settings'} ? dirname($option{'--settings'}) : undef;
+# With `--input-format stream-json` the input stays open: each line is one message, and the first one is the
+# request. See priv/work/claude.pl.
+my $stream = ($option{'--input-format'} // '') eq 'stream-json';
+my $prompt = !$option{'--print'} ? join(' ', @words)
+    : $stream ? message(scalar <STDIN>)
+    : do { local $/; <STDIN> // '' };
+
+model() unless $run;
+legacy() unless -e "$run/claude.pl";
+step();
+
+# A model without a run.
+sub model {
+    my %result = (
+        type => 'result', subtype => 'success', is_error => JSON::PP::false,
+        result => 'This is the simulated answer of the pilot. No model read the request.',
+        total_cost_usd => 0, duration_ms => 100,
+        usage => { input_tokens => 1, output_tokens => 1, cache_read_input_tokens => 0 },
+    );
+    if ($option{'--json-schema'}) {
+        my $schema = eval { $json->decode($option{'--json-schema'}) };
+        $result{structured_output} = instance($schema) if ref $schema eq 'HASH';
+    }
+    if (($option{'--output-format'} // '') eq 'stream-json') {
+        line({ type => 'system', subtype => 'init', model => 'claude-simulated' });
+        say_text($result{result});
+    }
+    line(\%result);
+    exit 0;
+}
+
+# The smallest value that a schema permits.
+sub instance {
+    my ($schema) = @_;
+    return undef unless ref $schema eq 'HASH';
+    return $schema->{const} if exists $schema->{const};
+    return $schema->{enum}[0] if ref $schema->{enum} eq 'ARRAY';
+    for my $key (qw(anyOf oneOf)) { return instance($schema->{$key}[0]) if ref $schema->{$key} eq 'ARRAY' }
+    my $type = ref $schema->{type} eq 'ARRAY' ? $schema->{type}[0] : $schema->{type} // 'object';
+    if ($type eq 'object') {
+        my $properties = $schema->{properties} || {};
+        my @names = ref $schema->{required} eq 'ARRAY' ? @{ $schema->{required} } : ();
+        return { map { $_ => instance($properties->{$_}) } grep { $properties->{$_} } @names };
+    }
+    if ($type eq 'array') {
+        return [] unless ($schema->{minItems} // 0) > 0;
+        return [map { instance($schema->{items}) } 1 .. $schema->{minItems}];
+    }
+    return 'Simulated by the pilot' if $type eq 'string';
+    return $schema->{minimum} // 0 if $type eq 'integer' || $type eq 'number';
+    return JSON::PP::false if $type eq 'boolean';
+    return undef;
+}
+
+# A run without steps: one session that only says what it is.
+sub legacy {
+    hook({ hook_event_name => 'UserPromptSubmit', prompt => 'Work' });
+    my $text = 'The simulated agent of the pilot works only in a run with steps.';
+    hook({ hook_event_name => 'Stop', last_assistant_message => $text });
+    print $json->encode({ type => 'result', is_error => JSON::PP::false, result => $text, total_cost_usd => 0 }), "\n";
+    exit 0;
+}
+
+# One step of a run, in the worktree.
+sub step {
+    my $step = slurp("$run/step-number") // 0;
+    $step =~ s/\s+//g;
+    my $all = dirname($run);
+    my $state = "$all/pilot";
+    make_path($state);
+
+    chomp(my $branch = `git symbolic-ref -q --short HEAD 2> /dev/null` // '');
+    chomp(my $origin = `git remote get-url origin 2> /dev/null` // '');
+    my ($owner, $name) = $origin =~ m{([^/]+)/([^/]+?)(?:\.git)?/?\z};
+    my ($ticket) = $branch =~ /\bGH-(\d+)/;
+    ($ticket) = $branch =~ /\b([A-Z][A-Z0-9]*-\d+)/ unless defined $ticket;
+    $ticket //= '0';
+    my $id = lc($ticket =~ /\A\d+\z/ ? "gh_$ticket" : $ticket) =~ s/[^a-z0-9]+/_/gr;
+    my $scenario = scenario($owner, $name, $ticket);
+    my ($spec, $code, $test) = ("docs/specs/$id.md", "lib/$id.txt", "test/${id}_test.txt");
+    my $criterion = 'P' . ($ticket =~ /(\d+)\z/ ? $1 : 1) . '-AC1';
+
+    hook({ hook_event_name => 'UserPromptSubmit', prompt => 'Work' });
+    line({ type => 'system', subtype => 'init', model => 'claude-simulated' });
+    say_text("Simulated agent: step $step of ticket $ticket, scenario $scenario.");
+    sleep $pace if $pace;
+
+    # The limit of the account, one time.
+    if ($scenario eq 'quota' && $step == 7 && !-e "$state/quota") {
+        touch("$state/quota");
+        my $text = "You've hit your limit (simulated by the pilot).";
+        line({ type => 'rate_limit_event', rate_limit_info => { status => 'rejected', resetsAt => time + 5 } });
+        line({ type => 'assistant', error => 'rate_limit', message => { model => 'claude-simulated', content => [] } });
+        hook({ hook_event_name => 'StopFailure', error => 'rate_limit', last_assistant_message => $text });
+        line({ type => 'result', subtype => 'error', is_error => JSON::PP::true, result => $text, total_cost_usd => 0.01 });
+        exit 1;
+    }
+
+    # The criteria of the ticket, as Koba lists them in the message of steps 2 and 3.
+    my %known = map { $_ => 1 } split /\s+/, slurp("$state/criteria") // '';
+    $known{$_} = 1 for $prompt =~ /^- (T\d+):/mg;
+    my @ticket = sort { substr($a, 1) <=> substr($b, 1) } keys %known;
+    save("$state/criteria", join(' ', @ticket));
+
+    my %handoff = (result => 'done', summary => "Step $step is done in the pilot.");
+    my $defect = -e $code && slurp($code) =~ /BROKEN/;
+
+    if ($step == 2) {
+        $handoff{summary} = 'A small change in one part of the code.';
+        $handoff{criteria} = @ticket
+            ? [map { { id => $_, when => 'now' } } @ticket]
+            : [{ id => 'G1', text => 'The change does what the ticket says.', when => 'now' }];
+    }
+    elsif ($step == 3) {
+        make_path('docs/specs');
+        tool('Write', $spec);
+        save($spec, "# $id\n\nThe simulated agent of the pilot wrote this spec.\n\n- $criterion: The change does what the ticket says.\n");
+        $handoff{summary} = 'The spec has one criterion that a test can check.';
+        $handoff{files} = [$spec];
+        $handoff{criteria} = [{ id => $criterion, text => 'The change does what the ticket says.',
+            covers => [@ticket ? @ticket : 'G1'] }];
+        if ($scenario eq 'question' && !-e "$state/asked") {
+            touch("$state/asked");
+            $handoff{questions} = [question()];
+        }
+    }
+    elsif ($step == 5) {
+        $handoff{summary} = 'The plan: one file, one test, and one line in the changelog.';
+        $handoff{files} = [$code, $test, 'CHANGELOG.md'];
+    }
+    elsif ($step == 7 && !-e $code) {
+        make_path('lib', 'test');
+        tool('Write', $test);
+        save($test, "$criterion: the file $code has the change of ticket $ticket.\n");
+        tool('Write', $code);
+        my $broken = $scenario eq 'fix-once' && !-e "$state/broke";
+        touch("$state/broke") if $broken;
+        save($code, "The change of ticket $ticket.\n" . ($broken ? "BROKEN\n" : ''));
+        changelog("- The pilot change of ticket $ticket.");
+        $handoff{summary} = "Add the pilot change of ticket $ticket.";
+        $handoff{files} = [$code, $test, 'CHANGELOG.md'];
+        $handoff{evidence} = [{ criterion => $criterion, test => $test }];
+        $handoff{decisions} = [{ text => 'Keep the change in one file', reason => 'The change is small.' }];
+    }
+    elsif ($step == 16) {
+        my $version = release($ticket);
+        $handoff{summary} = "The changelog has version $version.";
+        $handoff{files} = ['CHANGELOG.md'];
+    }
+    elsif ($step == 10) {
+        $handoff{summary} = 'The review found no defect.';
+    }
+    elsif ($step == 19) {
+        $handoff{summary} = 'The pilot has no real system. The release is on the simulated server.';
+    }
+
+    # A correction: another ticket changed the same lines on the default branch. The agent keeps the lines of
+    # the two sides.
+    if ($prompt =~ /Git could not rebase the branch on (\S+?)\.?\s/) {
+        my $base = $1;
+        $handoff{summary} = rebase($base, $ticket) ? "The branch is on $base, with the lines of the two sides."
+            : "The simulated agent could not put the branch on $base.";
+    }
+
+    # A correction, in each step: the check failed because of this word.
+    if ($defect) {
+        tool('Edit', $code);
+        save($code, slurp($code) =~ s/^BROKEN\n//mr);
+        $handoff{summary} = 'Remove the defect that the check found.';
+        $handoff{files} = [$code];
+        $handoff{evidence} = [{ criterion => $criterion, test => $test }] if $step == 7;
+    }
+
+    sleep $pace if $pace;
+    later();
+    hook({ hook_event_name => 'Stop', last_assistant_message => $handoff{summary} });
+    # The hook of Koba refuses a wrong handoff, as for the real program.
+    my $refusal = hook({ hook_event_name => 'PreToolUse', tool_name => 'StructuredOutput', tool_input => \%handoff });
+    my %result = (type => 'result', subtype => 'success', is_error => JSON::PP::false, result => $handoff{summary},
+        total_cost_usd => 0.01, duration_ms => 1000 * (2 * $pace + 1));
+    if ($refusal =~ /\S/) { print STDERR "The handoff of the simulated agent is wrong: $refusal\n" }
+    else { $result{structured_output} = \%handoff }
+    line(\%result);
+    exit 0;
+}
+
+# The text of one message of the input. The program gives the message back, as Claude Code does with
+# `--replay-user-messages`, so Koba knows that the agent has it.
+sub message {
+    my ($line) = @_;
+    my $data = eval { $json->decode($line // '') };
+    return '' unless ref $data eq 'HASH' && ($data->{type} // '') eq 'user';
+    $data->{isReplay} = JSON::PP::true;
+    line($data) if $option{'--replay-user-messages'};
+    my $parts = ref $data->{message} eq 'HASH' ? $data->{message}{content} : '';
+    return ref $parts eq 'ARRAY' ? join('', map { ref eq 'HASH' ? $_->{text} // '' : '' } @$parts) : "$parts";
+}
+
+# The messages that came while the agent worked. The simulated agent only says that it has them.
+sub later {
+    return unless $stream;
+    while (1) {
+        my $ready = '';
+        vec($ready, fileno(STDIN), 1) = 1;
+        last unless select($ready, undef, undef, 0) > 0;
+        my $line = <STDIN>;
+        last unless defined $line;
+        my $text = message($line);
+        say_text('Simulated agent: I have your message, and I go on with the step.') if length $text;
+    }
+}
+
+sub question {
+    return {
+        question => 'Which format does the export use?',
+        why_now => 'The tests need one format before the code starts.',
+        facts => [{ text => 'A comment of the ticket says that CSV and JSON are possible.',
+            url => 'https://example.test/pilot' }],
+        answers => [
+            { name => 'CSV', result => 'Opens in each spreadsheet.', can_undo => JSON::PP::true },
+            { name => 'JSON', result => 'Keeps the types.', can_undo => JSON::PP::true },
+        ],
+        recommended => { answer => 'CSV', reason => 'A person reads the report in a spreadsheet.' },
+        waits => 'The code of the export.',
+        continues => 'The agent writes the plan.',
+        reason => 'product_choice',
+        needed_step => 7,
+    };
+}
+
+# Puts the branch on the base. In a file with a conflict, it keeps the lines of the two sides.
+# In a rebase, "ours" is the base.
+sub rebase {
+    my ($base, $ticket) = @_;
+    return 0 unless $base =~ m{\A[\w./-]+\z};
+    system('git rebase --abort > /dev/null 2>&1');
+    system('git fetch -q origin > /dev/null 2>&1');
+    return 1 if system("git rebase -q $base > /dev/null 2>&1") == 0;
+    for (1 .. 20) {
+        chomp(my @files = `git diff --name-only --diff-filter=U`);
+        last unless @files;
+        for my $file (@files) {
+            tool('Edit', $file);
+            if ($file eq 'CHANGELOG.md') {
+                # The changelog of the base, and the line of this ticket below Unreleased again.
+                system('git checkout --ours -- CHANGELOG.md > /dev/null 2>&1');
+                changelog("- The pilot change of ticket $ticket.");
+            }
+            else {
+                my $text = slurp($file) // '';
+                $text =~ s/^(?:<<<<<<<|=======|>>>>>>>)[^\n]*\n//mg;
+                save($file, $text);
+            }
+            system('git', 'add', '--', $file);
+        }
+        last if system('GIT_EDITOR=true git rebase --continue > /dev/null 2>&1') == 0;
+    }
+    return !-d `git rev-parse --git-path rebase-merge` =~ s/\s+\z//r;
+}
+
+# Adds a line below Unreleased.
+sub changelog {
+    my ($line) = @_;
+    my $text = slurp('CHANGELOG.md') // "# Changelog\n\n## [Unreleased]\n";
+    return if index($text, $line) >= 0;
+    $text =~ s/^(## \[Unreleased\][^\n]*\n)/$1\n$line\n/m or $text .= "\n## [Unreleased]\n\n$line\n";
+    tool('Edit', 'CHANGELOG.md');
+    save('CHANGELOG.md', $text);
+}
+
+# Moves the lines below Unreleased to the next version, and commits. Gives the version.
+sub release {
+    my ($ticket) = @_;
+    my $text = slurp('CHANGELOG.md') // '';
+    my ($major, $minor) = $text =~ /^## \[?v?(\d+)\.(\d+)\.\d+/m ? ($1, $2) : (0, 0);
+    my $new = $text =~ /^## \[Unreleased\][^\n]*\n(.*?)(?=^## |\z)/ms ? $1 : '';
+    # The version is there already, for example after a new base.
+    return "$major.$minor.0" unless $new =~ /^\s*[-*]\s/m;
+    my $version = "$major." . ($minor + 1) . '.0';
+    my @now = gmtime;
+    my $date = sprintf '%04d-%02d-%02d', $now[5] + 1900, $now[4] + 1, $now[3];
+    $new =~ s/\A\s+|\s+\z//g;
+    $text =~ s/^(## \[Unreleased\][^\n]*\n).*?(?=^## |\z)/$1\n## [$version] - $date\n\n$new\n\n/ms;
+    tool('Edit', 'CHANGELOG.md');
+    save('CHANGELOG.md', $text);
+    my $reference = $ticket =~ /\A\d+\z/ ? "#$ticket" : $ticket;
+    system('git', 'add', 'CHANGELOG.md');
+    system('git', 'commit', '-q', '-m', "chore: release $version\n\nRefs $reference");
+    return $version;
+}
+
+sub scenario {
+    my ($owner, $name, $ticket) = @_;
+    my $base = $ENV{KOBA_SIMULATOR} // slurp(($ENV{HOME} // '') . '/.koba/simulator-url') // '';
+    $base =~ s/\s+//g;
+    return 'happy' unless $base && $owner && $name;
+    my $word = `curl -fsS --max-time 5 "$base/pilot/scenario/$owner/$name/$ticket" 2> /dev/null` // '';
+    return $word =~ /\A([a-z-]+)\s*\z/ ? $1 : 'happy';
+}
+
+# Gives the answer of the hook of Koba.
+sub hook {
+    my ($data) = @_;
+    return '' unless $run && -e "$run/event.pl";
+    my $file = "$run/pilot-hook.json";
+    save($file, $json->encode($data));
+    my $answer = `perl "$run/event.pl" < "$file" 2>&1` // '';
+    unlink $file;
+    return $answer;
+}
+
+sub say_text {
+    line({ type => 'assistant', message => { model => 'claude-simulated',
+        content => [{ type => 'text', text => $_[0] }] } });
+}
+
+sub tool {
+    my ($name, $path) = @_;
+    line({ type => 'assistant', message => { model => 'claude-simulated',
+        content => [{ type => 'tool_use', name => $name, input => { file_path => $path } }] } });
+    hook({ hook_event_name => 'PreToolUse', tool_name => $name, tool_input => { file_path => $path } });
+}
+
+sub line { print $json->encode($_[0]), "\n" }
+sub touch { save($_[0], '') }
+
+sub slurp {
+    open(my $in, '<:raw', $_[0]) or return undef;
+    local $/;
+    return scalar <$in>;
+}
+
+sub save {
+    my ($path, $text) = @_;
+    open(my $out, '>:raw', $path) or die "The simulated agent cannot write $path\n";
+    print $out $text;
+    close $out;
+}

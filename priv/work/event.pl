@@ -421,6 +421,7 @@ sub handoff_errors {
                 some($value, 'evidence', 5, sub { text(@_, 200) }, "$at."));
         }),
         some($data, 'files', 100, \&worktree_file),
+        some($data, 'facts', 5, sub { text(@_, 200) }),
         some($data, 'artifacts', 12, sub {
             my ($value, $at) = @_;
             return "$at is not an object" unless ref $value eq 'HASH';
@@ -448,16 +449,57 @@ sub handoff_errors {
         some($data, 'criteria', 40, sub {
             my ($value, $at) = @_;
             return "$at is not an object" unless ref $value eq 'HASH';
+            my @times = ('now', 'after the release', 'not possible');
+            my $when = $value->{when};
+            # Triage answers for a criterion of the ticket. It writes the text only when the ticket has none.
+            return (identifier($value->{id}, "$at.id"),
+                defined $value->{text} ? text($value->{text}, "$at.text", 300) : (),
+                text_value($when) && grep({ $_ eq $when } @times) ? ()
+                    : "$at.when is not one of " . join(', ', @times),
+                text_value($when) && $when eq 'now' && !defined $value->{reason} ? ()
+                    : text($value->{reason}, "$at.reason", 300)) if $step == 2;
+            # Only the owner tests a criterion with `owner`, so it says why no program and no agent can prove it.
+            my @reason = defined $value->{reason} || is_true($value->{owner})
+                ? text($value->{reason}, "$at.reason", 300) : ();
+            @reason = "$reason[0]. A criterion with owner needs the reason why no program and no agent can prove it"
+                if @reason && is_true($value->{owner});
             return (identifier($value->{id}, "$at.id"), text($value->{text}, "$at.text", 300),
-                defined $value->{owner} ? flag($value->{owner}, "$at.owner") : ());
+                defined $value->{owner} ? flag($value->{owner}, "$at.owner") : (), @reason,
+                some($value, 'covers', 40, \&identifier, "$at."));
         }),
         some($data, 'findings', 20, sub {
             my ($value, $at) = @_;
             return "$at is not an object" unless ref $value eq 'HASH';
+            my $remove = $value->{remove};
+            # No agent removes a check that protects the owner, so such a removal is never open.
+            my @remove = !defined $remove ? ()
+                : ref $remove ne 'HASH' ? "$at.remove is not an object"
+                : (text($remove->{same}, "$at.remove.same", 300), flag($remove->{guard}, "$at.remove.guard"),
+                    is_true($remove->{guard}) && is_true($value->{open})
+                        ? "$at is open and removes a check of permissions, of secrets, or of a loss of data. "
+                            . 'Give it with open false. Only the owner can decide it' : ());
             return (text($value->{text}, "$at.text", 300),
                 defined $value->{file} ? worktree_file($value->{file}, "$at.file") : (),
-                flag($value->{open}, "$at.open"));
+                flag($value->{open}, "$at.open"),
+                defined $value->{repeat} ? text($value->{repeat}, "$at.repeat", 300) : (),
+                defined $value->{reason} ? text($value->{reason}, "$at.reason", 300) : (), @remove);
+        }),
+        some($data, 'acceptance', 40, sub {
+            my ($value, $at) = @_;
+            return "$at is not an object" unless ref $value eq 'HASH';
+            my @verdicts = qw(passed failed not_proven);
+            my $result = $value->{result};
+            my $known = text_value($result) && grep { $_ eq $result } @verdicts;
+            my $open = $known && $result eq 'not_proven';
+            my @commit = $open && !defined $value->{commit} ? () : text($value->{commit}, "$at.commit", 64);
+            @commit = "$at.commit is not the full SHA of a commit"
+                if !@commit && defined $value->{commit} && $value->{commit} !~ /\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/;
+            return (identifier($value->{criterion}, "$at.criterion"),
+                $known ? () : "$at.result is not one of " . join(', ', @verdicts),
+                $open && !defined $value->{evidence} ? () : text($value->{evidence}, "$at.evidence", 300),
+                @commit);
         });
+    push @errors, text($data->{growth}, 'growth', 300) if defined $data->{growth};
     if (defined(my $change = $data->{data})) {
         push @errors, ref $change ne 'HASH' ? 'data is not an object' : (
             flag($change->{destroys}, 'data.destroys'),
@@ -552,6 +594,8 @@ sub identifier {
     return @errors if @errors;
     return $value =~ /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/ ? () : "$at is not an identifier";
 }
+
+sub is_true { my ($value) = @_; return ref $value eq ref JSON::PP::true() && $value ? 1 : 0 }
 
 sub flag {
     my ($value, $at) = @_;

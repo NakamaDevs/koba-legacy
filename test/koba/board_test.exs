@@ -13,6 +13,7 @@ defmodule Koba.BoardTest do
       repository: "Example/repo",
       number: 1,
       finding: finding,
+      criteria: [],
       step: Progress.step(step, "Synthetic")
     }
 
@@ -63,11 +64,15 @@ defmodule Koba.BoardTest do
     assert finding.since == @at
   end
 
-  test "K1-AC14 an agent that stopped waits for a person, and at step 20 it is done" do
+  test "K1-AC14 an agent that stopped waits for a person, and at step 20 the criteria decide" do
     assert state(work(run("waits", 11))) == {:verifying, :person}
     assert state(work(run("waits", 15))) == {:accepting, :person}
     assert state(work(run("failed", 7))) == {:building, :person}
-    assert state(work(run("waits", 20))) == {:done, nil}
+    assert state(work(%{run("waits", 20) | left_open: []})) == {:done, nil}
+    # K55: without a proof for each criterion, the end of the steps is not the end of the ticket.
+    open = [%{"id" => "T1", "text" => "It works", "reason" => "No proof"}]
+    assert state(work(%{run("waits", 20) | left_open: open})) == {:run_ended_ticket_open, :person}
+    assert state(work(run("waits", 20))) == {:run_ended_ticket_open, :person}
   end
 
   test "K1-AC10 a ticket that is done stays done" do

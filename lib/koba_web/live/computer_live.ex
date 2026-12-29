@@ -3,7 +3,7 @@ defmodule KobaWeb.ComputerLive do
   use KobaWeb, :live_view
 
   alias Koba.Computers
-  alias Koba.Computers.{Connections, Message}
+  alias Koba.Computers.{Connections, Message, Recovery}
 
   @reasons %{
     "unknown_folder" => "It does not have this clone in the folders of its file any more.",
@@ -23,13 +23,16 @@ defmodule KobaWeb.ComputerLive do
     end
   end
 
-  defp put_computer(socket, computer),
-    do:
-      assign(socket,
-        page_title: computer.name,
-        computer: computer,
-        connected?: computer.id in Connections.list()
-      )
+  defp put_computer(socket, computer) do
+    connected = Connections.list()
+
+    assign(socket,
+      page_title: computer.name,
+      computer: computer,
+      connected?: computer.id in connected,
+      recovery: Recovery.page(computer, connected)
+    )
+  end
 
   defp gone(socket),
     do:
@@ -59,6 +62,28 @@ defmodule KobaWeb.ComputerLive do
   def handle_event("read-folder", %{"folder" => folder}, socket),
     do: ask(socket, "read_folder", %{folder: folder})
 
+  # This ends only the saved record. It starts no repair, no restart, and no power action.
+  def handle_event("end-recovery", _params, socket) do
+    computer = socket.assigns.computer
+
+    socket =
+      case Recovery.resolve(computer.id) do
+        {:ok, _record} ->
+          put_flash(socket, :info, "The open record is ended. Its result stays not known.")
+
+        {:error, :none} ->
+          put_flash(socket, :info, "No record is open")
+
+        {:error, :server_mode} ->
+          put_flash(socket, :error, "A server of Koba keeps no records of recovery")
+
+        _error ->
+          put_flash(socket, :error, "Koba could not save the end of the record. Try again.")
+      end
+
+    {:noreply, put_computer(socket, computer)}
+  end
+
   def handle_event("remove", _params, socket) do
     name = socket.assigns.computer.name
     Computers.remove(socket.assigns.computer.id)
@@ -70,8 +95,9 @@ defmodule KobaWeb.ComputerLive do
   defp ask(socket, name, fields) do
     fields = Map.put(fields, :id, Ecto.UUID.generate())
 
-    case Connections.ask(socket.assigns.computer.id, name, fields) do
+    case Koba.Computers.Compatibility.ask(socket.assigns.computer, name, fields) do
       :ok -> {:noreply, put_flash(socket, :info, "The computer reads it now")}
+      {:error, {:incompatible, text}} -> {:noreply, put_flash(socket, :error, text)}
       _ -> {:noreply, put_flash(socket, :error, "The computer is not connected")}
     end
   end
@@ -90,6 +116,105 @@ defmodule KobaWeb.ComputerLive do
   # An old row can have a time that no message can have now.
   defp last_commit(%{"last_commit_at" => text}) do
     if time = Message.time(text), do: local_time(time), else: "not known"
+  end
+
+  defp record_time(%{"at" => text}) do
+    case DateTime.from_iso8601(to_string(text)) do
+      {:ok, time, _} -> local_time(time)
+      _ -> "time not known"
+    end
+  end
+
+  defp tone(:current), do: "text-emerald-700 dark:text-emerald-400"
+  defp tone(_status), do: "text-amber-700 dark:text-amber-400"
+
+  attr :recovery, :map, required: true
+  attr :allowed?, :boolean, required: true
+
+  defp recovery(assigns) do
+    ~H"""
+    <.card id="recovery">
+      <.card_header>
+        <.card_title class="text-lg">Recovery</.card_title>
+        <.card_description>
+          Koba reads the state of this computer and says what to check. It starts no restart and no power action.
+        </.card_description>
+      </.card_header>
+      <.card_content class="space-y-4 text-sm">
+        <dl class="grid gap-x-6 gap-y-2 sm:grid-cols-[auto_1fr]">
+          <dt class="text-muted-foreground">Cause</dt>
+          <dd
+            id="recovery-cause"
+            data-status={@recovery.status}
+            class={["font-medium", tone(@recovery.status)]}
+          >
+            <.lucide
+              name={
+                if @recovery.status == :current,
+                  do: "lucide-circle-check",
+                  else: "lucide-triangle-exclamation-point"
+              }
+              class="mr-1 size-4 align-text-bottom"
+            />{@recovery.cause}
+          </dd>
+          <dt class="text-muted-foreground">Next check</dt>
+          <dd id="recovery-next">{@recovery.next_step}</dd>
+        </dl>
+
+        <.alert :if={@recovery.open} id="recovery-open">
+          <.lucide name="lucide-triangle-exclamation-point" />
+          <.alert_title>An attempt has a start and no end</.alert_title>
+          <.alert_description class="space-y-3">
+            <p>
+              The attempt <code class="break-all">{@recovery.open["id"]}</code>
+              started at {record_time(@recovery.open)}. Koba does not know its result, so this computer
+              gets no other attempt. Check the computer first. Then end the record.
+            </p>
+            <.button
+              :if={@allowed?}
+              id="end-recovery"
+              size="sm"
+              variant="outline"
+              phx-click="end-recovery"
+              data-confirm="End the open record? Its result stays not known."
+            >
+              End the record
+            </.button>
+          </.alert_description>
+        </.alert>
+
+        <p :if={@recovery.problem} id="recovery-problem" class="text-amber-700 dark:text-amber-400">
+          {@recovery.problem}
+        </p>
+
+        <div class="space-y-2">
+          <h3 class="font-medium">History ({length(@recovery.records)})</h3>
+          <p :if={@recovery.records == []} id="recovery-empty" class="text-muted-foreground">
+            No attempt is saved for this computer.
+          </p>
+          <ol :if={@recovery.records != []} id="recovery-history" class="divide-y">
+            <li
+              :for={record <- @recovery.records}
+              id={"recovery-record-" <> Base.url_encode64(to_string(record["id"]), padding: false)}
+              data-record-state={record["state"]}
+              class="space-y-1 py-2 first:pt-0 last:pb-0"
+            >
+              <p class="flex flex-wrap items-baseline gap-x-3">
+                <time class="text-muted-foreground tabular-nums">{record_time(record)}</time>
+                <span class="font-medium">{Recovery.result(record)}</span>
+              </p>
+              <p :if={record["report"]} class="text-muted-foreground [overflow-wrap:anywhere]">
+                {Recovery.cause(record["report"]["status"])} · target {record["report"]["action"]} · {plural(
+                  record["report"]["attempts"] || 0,
+                  "attempt"
+                )} · {record["report"]["next_step"]}
+              </p>
+            </li>
+          </ol>
+        </div>
+      </.card_content>
+    </.card>
+    """
   end
 
   attr :item, :map, required: true
@@ -160,6 +285,8 @@ defmodule KobaWeb.ComputerLive do
             </.alert_dialog>
           </div>
         </div>
+
+        <.recovery recovery={@recovery} allowed?={@work.computers?} />
 
         <.card id="clones">
           <.card_header>

@@ -1,0 +1,5 @@
+# These files are lists of entries. Two branches that both add a line keep both lines, and Git joins them
+# without a conflict. Koba reads this rule from here, and has no list of names in its code.
+CHANGELOG.md merge=union
+docs/specs/README.md merge=union
+

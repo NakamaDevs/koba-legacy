@@ -9,7 +9,7 @@ defmodule Koba.Api.Actions do
   """
   use Ash.Resource, domain: Koba.Api
 
-  alias Koba.Api.Actions.{Jobs, Places, Plans, Queue, Settings, Tickets}
+  alias Koba.Api.Actions.{Jobs, Places, Plans, Queue, Releases, Settings, Tickets}
   alias Koba.ServerMode
   alias Koba.Work.{Capacity, Models}
 
@@ -35,9 +35,13 @@ defmodule Koba.Api.Actions do
     on: {:boolean, [], "true or false"},
     skipped: {:boolean, [], "true when agents skip the step"},
     confirm: {:boolean, [], "true, when the person agrees"},
+    build: {:boolean, [], "true to remove only the build output"},
+    items: {:string, [], "The names of the items, with commas between them"},
     spec: {:string, [max_length: 7_000, allow_empty?: true], "The spec of the draft"},
     plan_text: {:string, [max_length: 7_000, allow_empty?: true], "The plan of the draft"},
     message: {:string, [max_length: 4_000], "The words of the person for the agent"},
+    interrupt: {:boolean, [], "true to interrupt the command that the agent does now"},
+    why: {:string, [max_length: 300], "Why the ticket is set aside"},
     text: {:string, [max_length: 4_000], "The words of the person"},
     answer: {:string, [max_length: 4_000], "The name of an answer, or other words"},
     parts: {:string, [], "The names of parts, with commas between them"},
@@ -50,13 +54,28 @@ defmodule Koba.Api.Actions do
     target: {:string, [], "Where the ticket goes, such as github"},
     after: {:string, [], "A ticket of the same repository that must be done first"},
     repository: {:string, [], "The repository as owner/name"},
+    version: {:string, [], "The version of a release, such as 1.2.0"},
+    cause: {:string, [], "The ticket that caused the fault. Without it: not known"},
     number: {:string, [], "The number of the ticket: 7 on GitHub, or APP-7 on Linear"},
     question: {:integer, [min: 1, max: 9_000_000_000], "The ID of the question"},
     plan: {:integer, [min: 1, max: 9_000_000_000], "The ID of the plan"},
     item: {:integer, [min: 1, max: 9_000_000_000], "The ID of the item"},
     project: {:integer, [min: 1, max: 9_000_000_000], "The ID of the project"},
     warning: {:integer, [min: 1, max: 9_000_000_000], "The ID of the warning"},
-    notification: {:integer, [min: 1, max: 9_000_000_000], "The ID of the notification"}
+    event: {:integer, [min: 1, max: 9_000_000_000], "The ID of the event, from the page triage"},
+    finding:
+      {:integer, [min: 1, max: 9_000_000_000_000], "The ID of the finding, from the page errors"},
+    notification: {:integer, [min: 1, max: 9_000_000_000], "The ID of the notification"},
+    fact: {:integer, [min: 1, max: 9_000_000_000], "The ID of a fact of the page memory"},
+    use:
+      {:atom, [one_of: [:claude, :fix, :review]],
+       "The kind of step: work, a correction, or a review"},
+    first:
+      {:string, [allow_empty?: true],
+       "The ID of the first profile. Empty is the order of the policy"},
+    second:
+      {:string, [allow_empty?: true],
+       "The ID of the second profile, or wait. Empty is the order of the policy"}
   ]
 
   @ticket ~w(repository number)a
@@ -67,8 +86,22 @@ defmodule Koba.Api.Actions do
     {:start, &Tickets.start/1, @ticket, @options,
      "Starts an agent on a ticket, or gives the run that is active. It costs money"},
     {:stop, &Tickets.stop/1, @ticket, [], "Stops the active run of a ticket. Its worktree stays"},
-    {:say, &Tickets.say/1, @ticket, ~w(step message)a,
-     "Sends a message to the newest run of a ticket, or sends it to a step, or both"},
+    {:say, &Tickets.say/1, @ticket, ~w(step message interrupt)a,
+     "Sends a message to the newest run of a ticket, or sends it to a step, or both. An agent that works gets a message without a step in its session. interrupt also ends its present command"},
+    {:pause, &Koba.Api.Actions.Pause.pause/1, @ticket, [],
+     "Pauses the run of a ticket. Its programs end, and its files and its conversation stay"},
+    {:continue, &Koba.Api.Actions.Pause.continue/1, @ticket, ~w(message)a,
+     "Continues the paused run of a ticket in its step and its conversation. It costs money"},
+    {:pause_all, &Koba.Api.Actions.Pause.pause_all/1, [], [],
+     "Pauses the queue and all agents that work on tickets"},
+    {:continue_all, &Koba.Api.Actions.Pause.continue_all/1, [], [],
+     "Continues what pause_all paused. The queue starts only when it worked before"},
+    {:set_aside, &Koba.Api.Actions.Pause.set_aside/1, @ticket ++ ~w(why)a, [],
+     "Takes a ticket out of the way, so the next one starts. Its worktree stays"},
+    {:bring_back, &Koba.Api.Actions.Pause.bring_back/1, @ticket, [],
+     "Puts a ticket that is set aside back at its step, at the first place of today"},
+    {:update, &Koba.Api.Actions.Update.update/1, [], ~w(version confirm)a,
+     "Updates the local Koba to a release, such as v0.33.0, or to the newest one. Work that a restart ends needs confirm"},
     {:answer, &Tickets.answer/1, ~w(question answer)a, [],
      "Answers a question that a program can answer"},
     {:show_in_rex, &Tickets.show_in_rex/1, @ticket, ~w(step)a,
@@ -91,6 +124,24 @@ defmodule Koba.Api.Actions do
     {:queue_remove, &Queue.remove/1, @ticket, [], "Takes a ticket that waits out of the queue"},
     {:queue_cost, &Queue.cost/1, ~w(dollars)a, [],
      "Sets the highest cost of a day. 0 is no limit"},
+    {:release_add, &Releases.add/1, ~w(repository)a, ~w(due confirm)a,
+     "Adds a release of a repository to the queue. A program does it, without a ticket and an agent. The release is public"},
+    {:release_move, &Releases.move/1, ~w(repository to)a, [],
+     "Moves a release that waits: up, down, or next"},
+    {:release_due, &Releases.due/1, ~w(repository due)a, [],
+     "Changes when a release of the queue is due"},
+    {:release_again, &Releases.again/1, ~w(repository)a, ~w(confirm)a,
+     "Goes on with the part of a release that failed"},
+    {:release_remove, &Releases.remove/1, ~w(repository)a, [],
+     "Takes a release that waits or failed out of the queue. What is public stays public"},
+    {:release_automatic_off, &Releases.automatic_off/1, ~w(repository)a, [],
+     "Stops the automatic releases of a repository. Only the page can turn them on"},
+    {:releases_read, &Releases.read/1, [], [],
+     "Reads the releases of all repositories now, for the page releases"},
+    {:target_again, &Releases.target_again/1, ~w(repository number target)a, [],
+     "Looks again at one destination of the release of a ticket, and at no other one"},
+    {:fault_add, &Releases.fault/1, ~w(repository text)a, ~w(version cause)a,
+     "Saves a fault that came after a release, with the ticket that caused it"},
     {:agents_place, &Settings.place/1, ~w(place)a, ~w(server)a,
      "Sets where new agents work. Without server, Rex works on this computer"},
     {:agents_folder, &Settings.folder/1, ~w(server)a, ~w(folder)a,
@@ -102,6 +153,11 @@ defmodule Koba.Api.Actions do
      "Sets the model of a step, of fix (a correction of a program), or of better (after a failure)"},
     {:short_reviews, &Settings.short_reviews/1, ~w(on)a, [],
      "Says if a later review reads only what changed"},
+    {:profile_choice, &Koba.Api.Actions.Profiles.choice/1, ~w(use)a, ~w(first second)a,
+     "Sets the first and the second agent profile for one kind of step. It makes no profile and changes no budget"},
+    {:profile_preview, &Koba.Api.Actions.Profiles.preview/1, ~w(repository number step)a,
+     ~w(use server)a,
+     "Shows the agent profile that the next attempt of a step gets, and why each other one is excluded. It starts nothing"},
     {:step_save, &Settings.step_save/1, ~w(step)a, ~w(repository text skipped)a,
      "Saves the instructions of a step, for all repositories or for one, and if agents skip it"},
     {:step_reset, &Settings.step_reset/1, ~w(step)a, ~w(repository)a,
@@ -121,6 +177,8 @@ defmodule Koba.Api.Actions do
     {:plan_close, &Plans.close/1, ~w(plan)a, [],
      "Removes a plan with its drafts. Its tickets stay"},
     {:task_run, &Jobs.run/1, ~w(task)a, [], "Runs a review or a regular read now"},
+    {:review_now, &Jobs.review_now/1, ~w(repository)a, [],
+     "Starts a review for only the Linear projects of one repository"},
     {:task_stop, &Jobs.stop/1, ~w(task)a, [], "Stops the run of a review that works"},
     {:task_pause, &Jobs.pause/1, ~w(task on)a, [],
      "Pauses the schedule of a review, or lets it go on"},
@@ -128,6 +186,16 @@ defmodule Koba.Api.Actions do
      "Runs one step of the newest run of a review, for one project or for all that are left. publish sends to Discord"},
     {:task_unqueue, &Jobs.unqueue/1, ~w(task)a, [], "Takes a task out of its queue"},
     {:warning_dismiss, &Jobs.dismiss/1, ~w(warning)a, [], "Removes a warning of the tasks"},
+    {:triage_ticket, &Koba.Api.Actions.Triage.ticket/1, ~w(event)a, [],
+     "Makes a ticket in the backlog from an event of the triage, or gives the one that exists. It starts no correction"},
+    {:triage_ignore, &Koba.Api.Actions.Triage.ignore/1, ~w(event)a, [],
+     "Ignores an event of the triage, so that it gets no triage and no ticket"},
+    {:fix, &Jobs.fix/1, ~w(finding)a, ~w(repository)a,
+     "Makes a ticket from a finding of the tasks, or takes the one that exists, and adds it to the queue"},
+    {:finding_draft, &Jobs.draft/1, ~w(finding)a, ~w(repository)a,
+     "Makes the draft of a ticket from a finding, or gives the one that exists. It writes to no tracker"},
+    {:notification_draft, &Jobs.notice_draft/1, ~w(notification)a, ~w(repository)a,
+     "Makes the draft of a ticket from a notification, or gives the one that exists"},
     {:notification_done, &Places.done/1, ~w(notification)a, [],
      "Marks a notification as done. This answers no question"},
     {:notifications_done, &Places.all_done/1, [], [], "Marks all notifications as done"},
@@ -140,7 +208,28 @@ defmodule Koba.Api.Actions do
     {:computer_read, &Places.read/1, ~w(computer)a, ~w(folder)a,
      "Asks a computer to read its clones now, or one folder"},
     {:computer_remove, &Places.remove/1, ~w(computer)a, ~w(confirm)a,
-     "Removes a computer and its saved state"}
+     "Removes a computer and its saved state"},
+    {:cleanup_remove, &Koba.Api.Actions.Cleanup.remove/1, ~w(repository)a,
+     ~w(number items build confirm)a,
+     "Removes worktrees, branches, or only the build output of a ticket from this computer. Without confirm, it names what can go"},
+    {:computer_recovery_end, &Places.recovery_end/1, ~w(computer)a, [],
+     "Ends the record of a recovery that has a start and no end. It starts no repair"},
+    {:draft_keep, &Koba.Api.Actions.Stalls.keep/1, ~w(item)a, [],
+     "Keeps a stale draft of a ticket for later, so its time starts again. It writes to no tracker"},
+    {:draft_discard, &Koba.Api.Actions.Stalls.discard/1, ~w(item)a, [],
+     "Discards a stale draft of a ticket. A ticket in a tracker stays"},
+    {:memory_correct, &Koba.Api.Actions.Memory.correct/1, ~w(fact text)a, [],
+     "Corrects the text of a fact that Koba remembers about a repository"},
+    {:memory_delete, &Koba.Api.Actions.Memory.delete/1, ~w(fact)a, [],
+     "Deletes a fact that Koba remembers. No later step gets it"},
+    {:fields_run, &Koba.Api.Actions.Outbox.fields_run/1, ~w(repository)a, ~w(confirm)a,
+     "Lists the missing types and assignees of the issues of a repository. Without confirm it is a dry run. After the first accepted run, the sure changes go to GitHub by themselves"},
+    {:outbox_send, &Koba.Api.Actions.Outbox.send_now/1, [], [],
+     "Sends the writes of the outbox that wait, now. They go to a tracker or to a remote of Git"},
+    {:outbox_end, &Koba.Api.Actions.Outbox.finish/1, ~w(item)a, [],
+     "Ends an entry of the outbox that is stuck or that waits. Koba then sends it no more"},
+    {:outbox_again, &Koba.Api.Actions.Outbox.again/1, ~w(item)a, [],
+     "Puts a blocked entry of the outbox back in the queue"}
   ]
 
   # The pages of a server also permit these.
@@ -154,7 +243,8 @@ defmodule Koba.Api.Actions do
     "models/save-profile" => "A profile gives an agent an account and a budget.",
     "models/save-policy" => "A policy gives an agent an account and a budget.",
     "models/setup-local" => "A profile gives an agent an account and a budget.",
-    "models/disable-policy" => "It removes the limits of an agent."
+    "models/disable-policy" => "It removes the limits of an agent.",
+    "models/paid-rules" => "Only a person can permit a paid API key or a paid profile."
   }
 
   resource do

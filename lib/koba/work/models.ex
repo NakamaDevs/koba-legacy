@@ -81,10 +81,17 @@ defmodule Koba.Work.Models do
 
   defp corrected?(%{step: step}, later) do
     Enum.any?(later, fn
-      %{state: "returned", proof: %{"missing" => [%{"step" => ^step} | _]}} -> true
-      %{state: "changes_needed"} -> step in [7, 11]
-      %{state: "handed_over", step: 16} -> step == 16
-      _ -> false
+      %{state: "returned", proof: %{"missing" => missing}} ->
+        Enum.any?(missing, &(&1["step"] == step))
+
+      %{state: "changes_needed"} ->
+        step in [7, 11]
+
+      %{state: "handed_over", step: 16} ->
+        step == 16
+
+      _ ->
+        false
     end)
   end
 

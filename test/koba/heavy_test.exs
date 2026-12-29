@@ -45,6 +45,7 @@ defmodule Koba.HeavyTest do
     }
 
     run = Repo.insert!(struct!(run, changes))
+    if run.server == nil, do: worktree!(run)
     done = %{"result" => "done", "summary" => "Good.", "decisions" => []}
     fields = [state: "done", handoff: done, finished_at: now]
     {:ok, _} = Attempts.start(run, [], 8, "program", fields)

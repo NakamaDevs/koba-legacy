@@ -85,18 +85,19 @@ defmodule Koba.HandoffTest do
         names = Map.keys(schema["properties"])
         assert names -- @known == []
         assert schema["required"] -- names == []
-        assert "criteria" in names == (step == 3)
+        assert "criteria" in names == step in [2, 3]
         assert "findings" in names == (step == 10)
         assert "changes_needed" in schema["properties"]["result"]["enum"] == (step == 10)
       end
 
+      assert Schema.of(2)["required"] == ~w(result summary criteria)
       assert Schema.of(3)["required"] == ~w(result summary criteria files)
       assert Schema.of(9, "fix")["required"] == ~w(result summary files)
     end
 
     test "has the limits of the check" do
       # Each text with the longest size that the schema permits, and each list with its most parts.
-      for step <- [3, 7, 10], {path, schema} <- parts(Schema.of(step), []) do
+      for step <- [2, 3, 7, 10], {path, schema} <- parts(Schema.of(step), []) do
         max = schema["maxLength"] || schema["maxItems"]
         errors = check(step, put(path, value(schema, max + 1)))
         assert Enum.any?(errors, &(&1 =~ "#{max}")), "#{inspect(path)}: #{inspect(errors)}"

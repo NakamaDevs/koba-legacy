@@ -25,12 +25,23 @@ KOBA_GATE
 cat > "$run/action.sh" <<'KOBA_ACTION'
 @ACTION@
 KOBA_ACTION
+# A program of the repository can use the tabs of the ticket, as the agents do. See tab.pl.
+all=$HOME/.koba/runs/$id
+cat > "$all/tab.pl" <<'KOBA_TAB'
+@TAB@
+KOBA_TAB
 echo "$step" > "$run/step-number"
 [ -z "$port" ] || echo "$port $id" > "$run/koba"
 
 fail() { perl "$run/event.pl" failed "$1"; echo "$1" >&2; exit 1; }
 
 @WORKTREE@
+
+printf '#!/bin/sh\nKOBA_TAB_HOME="%s" KOBA_TAB_FOLDER="%s" exec perl "%s/tab.pl" "$@"\n' \
+  "$all" "$(pwd)" "$all" > "$all/tab.new"
+chmod 700 "$all/tab.new"
+mv -f "$all/tab.new" "$all/tab"
+export KOBA_TAB="$all/tab"
 
 # With the same digests as in the review, a new commit needs no new review.
 case $step in 9 | 10)

@@ -37,7 +37,16 @@ defmodule Koba.FailedReads do
   defp words({:http, status}) when status >= 500, do: "no answer (HTTP #{status})"
   defp words({:http, status}), do: "HTTP #{status}"
   defp words({:request, text}), do: "no connection: #{text}"
-  defp words({:save, number, _reason}), do: "ticket #{number} was not saved"
+
+  defp words({:save, number, reason}),
+    do: "ticket #{number} was not saved and shows old data, because #{why(reason)}"
+
+  defp words({:saves, failed}) do
+    shown = for {number, reason} <- Enum.take(failed, 5), do: "#{number} (#{why(reason)})"
+    more = length(failed) - length(shown)
+    rest = if more > 0, do: ", and #{more} more", else: ""
+    "#{length(failed)} tickets were not saved and show old data: #{Enum.join(shown, ", ")}#{rest}"
+  end
 
   defp words({:graphql, messages}) do
     text = messages |> Enum.uniq() |> Enum.join(" ")
@@ -55,4 +64,24 @@ defmodule Koba.FailedReads do
   end
 
   defp words(other), do: inspect(other)
+
+  # Why the agent of a ticket did not save. An error can have the text of a ticket, so only fixed words go on.
+  defp why(reason) do
+    cond do
+      Koba.Tickets.Store.faulted?(reason) ->
+        "the database refused a write in the middle of a turn and Koba could not repair the agent"
+
+      match?({:timeout, _}, reason) or reason in [:timeout, :activation_timeout] ->
+        "the agent did not answer in time"
+
+      match?({:exit, _}, reason) ->
+        "the agent stopped"
+
+      match?({:not_committed, _}, reason) ->
+        "the turn was not saved"
+
+      true ->
+        "the save failed"
+    end
+  end
 end

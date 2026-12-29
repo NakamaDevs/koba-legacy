@@ -341,7 +341,7 @@ defmodule KobaWeb.StoryLiveTest do
     report = "# Report\n\nAll is **good**."
 
     run =
-      run!(%{step: 20, state: "waits", message: report}, [
+      run!(%{step: 20, state: "waits", left_open: [], message: report}, [
         {1, "program", "done", said("Good.")},
         {20, "program", "done", said("The report is ready.") ++ [message: report]}
       ])

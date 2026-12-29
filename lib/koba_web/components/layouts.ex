@@ -136,6 +136,16 @@ defmodule KobaWeb.Layouts do
         <.theme_menu />
       </nav>
     </header>
+    <%!-- Only in a local pilot. See `Koba.Outside`. --%>
+    <div
+      :if={Koba.Outside.simulated?()}
+      id="simulated-banner"
+      role="status"
+      class="border-b border-amber-500 bg-amber-100 px-4 py-1.5 text-center text-sm font-medium text-amber-950 dark:bg-amber-950 dark:text-amber-50"
+    >
+      Simulated outside world. GitHub, Linear, Discord and the agents are not real.
+      <.link navigate={~p"/simulator"} class="underline underline-offset-2">Open the simulator</.link>
+    </div>
     <div
       id="page"
       class="mx-auto grid max-w-[100rem] grid-cols-[minmax(0,1fr)] pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:pb-0 lg:grid-cols-[13.5rem_minmax(0,1fr)]"
@@ -198,36 +208,57 @@ defmodule KobaWeb.Layouts do
         do: [{"Sign-ins", ~p"/sign-ins", "lucide-user", [KobaWeb.SignInsLive]}],
         else: []
 
+    # Jido and its Studio are only on the computer of the owner.
+    jido = if server?, do: [], else: [{"Jido", ~p"/jido", "lucide-activity", [KobaWeb.JidoLive]}]
+
     agent = [KobaWeb.AgentsLive]
+
+    # Only in a local pilot.
+    simulator =
+      if Koba.Outside.simulated?(),
+        do: [{"Simulator", ~p"/simulator", "lucide-flask-conical", [KobaWeb.SimulatorLive]}],
+        else: []
 
     [
       {"Work", ~p"/", "lucide-layers",
        [
          {"Overview", ~p"/", "lucide-layout-dashboard", [KobaWeb.HomeLive]},
+         {"Day", ~p"/day", "lucide-calendar-check", [KobaWeb.DayLive]},
          {"Tickets", ~p"/tickets", "lucide-circle-dot",
           [KobaWeb.TicketsLive, KobaWeb.TicketLive]},
          {"Plan", ~p"/plan", "lucide-notebook-pen", [KobaWeb.PlanLive]},
-         {"Queue & runs", ~p"/agents", "lucide-list-todo", if(settings?, do: [], else: agent)}
+         {"People", ~p"/people", "lucide-users", [KobaWeb.PeopleLive]},
+         {"Outbox", ~p"/outbox", "lucide-send", [KobaWeb.OutboxLive]},
+         {"Queue & runs", ~p"/agents", "lucide-list-todo", if(settings?, do: [], else: agent)},
+         {"Releases", ~p"/releases", "lucide-tag", [KobaWeb.ReleasesLive]}
        ] ++ sessions},
       {"Tasks", ~p"/tasks", "lucide-list-checks",
        [
          {"Schedules", ~p"/tasks", "lucide-clock", [KobaWeb.TasksLive, KobaWeb.TaskLive]},
+         {"Review of the runs", ~p"/runs-review", "lucide-repeat", [KobaWeb.RunsReviewLive]},
+         {"Triage", ~p"/triage", "lucide-stethoscope", [KobaWeb.TriageLive]},
          {"Repository tasks", ~p"/repository-tasks", "lucide-terminal",
-          [KobaWeb.RepositoryTasksLive]}
+          [KobaWeb.RepositoryTasksLive]},
+         {"Missing fields", ~p"/fields", "lucide-tags", [KobaWeb.FieldsLive]}
        ]},
-      {"Settings", ~p"/repositories", "lucide-settings-2",
+      {"Settings", ~p"/settings", "lucide-settings-2",
        [
+         {"All settings", ~p"/settings", "lucide-settings", [KobaWeb.SettingsLive]},
+         {"Projects", ~p"/projects", "lucide-list-checks", [KobaWeb.ProjectsLive]},
          {"Repositories", ~p"/repositories", "lucide-folder-git-2", [KobaWeb.RepositoriesLive]},
          {"Map", ~p"/map", "lucide-network", [KobaWeb.MapLive]},
+         {"Dependencies", ~p"/dependencies", "lucide-link", [KobaWeb.DependenciesLive]},
+         {"Security", ~p"/security", "lucide-lock", [KobaWeb.SecurityLive]},
          {"Computers", ~p"/computers", "lucide-monitor",
           [KobaWeb.ComputersLive, KobaWeb.ComputerLive]},
          {"Execution", ~p"/agents?view=settings", "lucide-bot",
           if(settings?, do: agent, else: [])},
          {"Steps", ~p"/steps", "lucide-workflow", [KobaWeb.StepsLive]},
+         {"Memory", ~p"/memory", "lucide-brain", [KobaWeb.MemoryLive]},
          {"Models", ~p"/models", "lucide-boxes", [KobaWeb.ModelsLive]},
          {"Notifications", ~p"/notifications", "lucide-bell",
           [KobaWeb.NoticesLive, KobaWeb.NoticeLive]}
-       ] ++ access}
+       ] ++ jido ++ access ++ simulator}
     ]
   end
 
@@ -244,6 +275,21 @@ defmodule KobaWeb.Layouts do
   def flash_group(assigns) do
     ~H"""
     <div id={@id} aria-live="polite" class="fixed top-4 right-4 z-50 w-80 space-y-2 sm:w-96">
+      <%!-- `assets/js/stale.js` shows it while the page has no connection to Koba (#135). --%>
+      <div
+        id="stale-data"
+        phx-update="ignore"
+        role="alert"
+        hidden
+        class="rounded-lg border-2 border-amber-500 bg-amber-50 p-3 text-sm text-amber-950 shadow-lg dark:bg-amber-950 dark:text-amber-50"
+      >
+        <p class="flex items-center gap-2 font-semibold">
+          <.lucide name="lucide-wifi-off" class="size-4 shrink-0" /> Stale data
+        </p>
+        <p class="mt-1">
+          This page has no connection to Koba, so it shows old data. Last good read: <time data-stale-time>not known</time>. Do not act on it. The page connects again by itself.
+        </p>
+      </div>
       <.flash kind={:info} flash={@flash} />
       <.flash kind={:error} flash={@flash} />
 

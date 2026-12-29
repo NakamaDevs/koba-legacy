@@ -55,6 +55,7 @@ defmodule Koba.Computers.Inventory do
     cond do
       not row.connected -> :offline
       is_nil(row.read_at) or DateTime.diff(now, row.read_at) >= @max_age -> :stale
+      match?({:incompatible, _}, Koba.Computers.Compatibility.check(row.version)) -> :incompatible
       row.rex != "works" -> :no_rex
       is_nil(row.repository) -> :unknown_repository
       true -> :inventory_only
@@ -63,6 +64,7 @@ defmodule Koba.Computers.Inventory do
 
   def label(:offline), do: "Offline"
   def label(:stale), do: "Old inventory"
+  def label(:incompatible), do: "Other version of Koba"
   def label(:no_rex), do: "Rex unavailable"
   def label(:unknown_repository), do: "Unknown repository"
   def label(:inventory_only), do: "Inventory only"

@@ -41,6 +41,8 @@ defmodule Koba.Api.Pages.Boards do
       matching: results.count,
       drafts: board.drafts.counts,
       read_at: board.read_at,
+      # What is new or waits too long for the owner. The page people has the rest.
+      people: people(),
       questions: Enum.count(work.asking, fn {{name, _}, _} -> Board.selected?(name, only) end),
       waiting: length(home.waiting),
       in_work: length(home.in_work),
@@ -68,7 +70,12 @@ defmodule Koba.Api.Pages.Boards do
        {"in_work", Size.part(home.in_work, &ticket(&1, work))},
        {"closed_with_pulls", Size.part(closed, &closed/1)},
        {"cycles", Size.part(Cycle.sources(board.tickets), &cycle/1)},
-       {"failed_reads", failed_reads(only)}
+       {"failed_reads", failed_reads(only)},
+       {"stalls",
+        Size.part(
+          Koba.Work.Stalls.list(drafts: board.drafts.items, repository: repo),
+          &Koba.Work.Stalls.view/1
+        )}
      ]}
   end
 
@@ -107,6 +114,12 @@ defmodule Koba.Api.Pages.Boards do
       waiting: length(list.waiting),
       hidden: Cycle.hidden(board.tickets, choice.show),
       unknown: only != [] and not Enum.any?(board.names, &Board.selected?(&1, only)),
+      # The GitHub organizations where an agent gets the comments of each account. See `Koba.Trusted`.
+      no_trusted_list:
+        Koba.Trusted.without_list(
+          Workspace.config(),
+          for(%{name: name} <- board.repositories, do: name)
+        ),
       unplaced: unplaced.count,
       unplaced_in_cycle: unplaced.in_cycle,
       closed_with_pulls: length(closed),
@@ -141,11 +154,26 @@ defmodule Koba.Api.Pages.Boards do
      ]}
   end
 
+  defp people do
+    home = Koba.People.home()
+
+    %{
+      assigned: home.assigned,
+      problems: home.problems,
+      items:
+        for item <- Enum.take(home.items, 20) do
+          item
+          |> Map.take(~w(kind repository number title url)a)
+          |> Map.put(:why, Enum.map(item.flags, &Koba.People.flag/1))
+        end
+    }
+  end
+
   # The last good tickets of these repositories stay. The run of the task has the reason.
   defp failed_reads(only) do
     Observer.failures()
     |> Enum.filter(&Board.selected?(&1.repository, only))
-    |> Size.part(&Map.take(&1, [:repository, :failed_at]))
+    |> Size.part(&Map.take(&1, [:repository, :failed_at, :reason]))
   end
 
   # The defaults are those of the page.

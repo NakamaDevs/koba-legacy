@@ -7,7 +7,8 @@ defmodule Koba.Work.Events do
   # The page shows only the last ones.
   @kept 60
   # What is only noise for a person.
-  @hidden ~w(PostToolUse PostToolUseFailure PermissionDenied SessionStart SessionEnd review again model)
+  @hidden ~w(PostToolUse PostToolUseFailure PermissionDenied SessionStart SessionEnd review again model
+             typed got answered)
   # In a step, the lines of `claude.pl` already say this.
   @step ~w(Stop StopFailure)
 
@@ -84,6 +85,28 @@ defmodule Koba.Work.Events do
         _ -> nil
       end
     end)
+  end
+
+  @doc "If Claude Code took a message after this number of lines."
+  def prompted?(text, seen \\ 0) do
+    text
+    |> all()
+    |> Enum.drop(seen)
+    |> Enum.any?(&(&1["event"] == "UserPromptSubmit" and not Rules.injected?(&1["text"])))
+  end
+
+  @doc """
+  If the agent gave its valid result, and Koba ends its commands now. Then the session does not work, also
+  when a command in the background still does. See `docs/specs/k87-pause-and-update.md`.
+  """
+  def gave?(events), do: match?(%{"event" => "gave"}, List.last(events || []))
+
+  @doc "If the start of an attempt failed, before its session or its program did something."
+  def never_began?(text) do
+    names = text |> all() |> MapSet.new(& &1["event"])
+
+    "failed" in names and
+      MapSet.disjoint?(names, MapSet.new(~w(SessionStart UserPromptSubmit program)))
   end
 
   @doc "The events of the text, in their order."

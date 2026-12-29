@@ -127,6 +127,25 @@ defmodule KobaWeb.QuestionComponents do
       </div>
 
       <.control :if={@parts["control"]} id={@id <> "-control"} control={@parts["control"]} />
+      <p
+        :if={@parts["control"] && @parts["recommended"] == nil}
+        id={@id <> "-decides"}
+        class="text-sm font-medium wrap-anywhere"
+      >
+        Koba recommends no answer. The review found no problem, and an agent gave a reason. You decide.
+      </p>
+
+      <ul
+        :if={@parts["scope"]}
+        id={@id <> "-scope"}
+        class="list-disc space-y-2 pl-5 text-sm"
+        aria-label="Criteria without a way to a proof"
+      >
+        <li :for={item <- @parts["scope"]} class="wrap-anywhere">
+          {KobaWeb.Markdown.plain(item["text"])}
+          <span class="block text-muted-foreground">{item["reason"]}</span>
+        </li>
+      </ul>
 
       <.results :if={@parts["results"]} id={@id <> "-results"} results={@parts["results"]} />
 
@@ -209,8 +228,48 @@ defmodule KobaWeb.QuestionComponents do
   defp control(assigns) do
     ~H"""
     <div id={@id} class="space-y-3 text-sm">
+      <div :if={@control["explained"]} data-explained class="space-y-3 wrap-anywhere">
+        <div :for={file <- @control["explained"]} class="space-y-1">
+          <h5 class="font-medium">
+            <code>{file["file"]}</code>
+            <span class="font-normal text-muted-foreground">
+              {if file["new"], do: "a new file", else: "a changed file"}. Koba read this from the file.
+            </span>
+          </h5>
+          <dl class="space-y-1">
+            <div>
+              <dt class="inline font-medium">What it does:</dt>
+              <dd class="inline">{file["does"]}</dd>
+            </div>
+            <div>
+              <dt class="inline font-medium">After "Take it out":</dt>
+              <dd class="inline">{file["without"]}</dd>
+            </div>
+            <div>
+              <dt class="inline font-medium">In this ticket since:</dt>
+              <dd class="inline">{file["since"]}</dd>
+            </div>
+            <div :if={file["rights"] != []}>
+              <dt class="font-medium">The rights that it asks for:</dt>
+              <dd>
+                <ul class="list-disc pl-5">
+                  <li :for={right <- file["rights"]}>{right}</li>
+                </ul>
+              </dd>
+            </div>
+          </dl>
+        </div>
+        <p data-review>
+          <span class="font-medium">The review of Koba:</span> {@control["review"]}
+        </p>
+      </div>
       <div data-reasons class="space-y-1 wrap-anywhere">
-        <h5 class="font-medium">The reason of the agent</h5>
+        <h5 class="font-medium">
+          The reason of the agent
+          <span class="font-normal text-muted-foreground">
+            An agent wrote this text, and the same agent made the change.
+          </span>
+        </h5>
         <p :if={@control["reasons"] == []}>The agent gave no reason.</p>
         <ul :if={@control["reasons"] != []} class="list-disc space-y-1 pl-5">
           <li :for={reason <- @control["reasons"]}>

@@ -62,6 +62,8 @@ sub run {
     my ($before, $clean) = (head(), !changed());
     my ($status, $output, $proof, $gave, @done) = (0, '');
     my @verification;
+    print encode('UTF-8', "Koba runs the checks one after the other. $input->{workflow}{reason}\n")
+        if ref $input->{workflow} eq 'HASH' && $input->{workflow}{reason};
     while (!$status && (my ($folder, $text) = splice @words, 0, 2)) {
         my $start = time;
         print "Koba runs: $text\n";
@@ -70,12 +72,14 @@ sub run {
         # A copy: "local" of one name gives it an empty value, and mise stops at an empty MISE_JOBS.
         local %ENV = %ENV;
         delete @ENV{qw(KOBA_VERIFY_RESULTS KOBA_VERIFY_REVISION)};
-        if ($input->{step} == 9 && $folder eq '.' && $text eq 'mise run verify') {
+        if ($input->{step} == 9 && $folder eq '.' && $text =~ /\Amise run verify(?::related)?\z/) {
             $ENV{MISE_JOBS} = 2;
             $ENV{KOBA_VERIFY_REVISION} = $clean ? $before : '';
             $ENV{KOBA_VERIFY_RESULTS} = tempdir('verify-XXXXXXXX', DIR => $attempt, CLEANUP => 1);
         }
-        ($status, my $lines) = start($root, $folder, $text);
+        # A check that the workflow of the ticket ran for exactly this commit does not run again (#140).
+        my @ran = recorded($folder, $text, $before);
+        ($status, my $lines) = @ran ? @ran : start($root, $folder, $text);
         my @checks = $ENV{KOBA_VERIFY_RESULTS} ? verification($ENV{KOBA_VERIFY_RESULTS}, $before) : ();
         push @verification, @checks;
         $output .= $lines;
@@ -96,7 +100,7 @@ sub run {
     my $handoff = -e $own ? eval { decode_json(slurp($own)) } // 'not JSON' : undef;
     my $commit = ref $handoff eq 'HASH' ? delete $handoff->{commit} : undef;
     $handoff //= $proof && $proof->{result} eq 'missing'
-        ? { summary => line("Koba did not start this: $proof->{missing}[0]{text}", 400) }
+        ? { summary => line('Koba did not start this: ' . join('. ', map { $_->{text} } @{ $proof->{missing} }), 400) }
         : made($status, $output, @done);
     # The status decides, and not the word of the program.
     if (ref $handoff eq 'HASH') {
@@ -133,7 +137,7 @@ sub run {
 sub verification {
     my ($folder, $head) = @_;
     my @rows;
-    for my $name (qw(check:stories security:secrets verify:assets verify:static verify:test)) {
+    for my $name (qw(check:stories security:secrets verify:assets verify:static verify:test verify:related)) {
         for my $attempt (1, 2) {
             my $file = "$folder/$name-$attempt.json";
             next unless -f $file && !-l $file && -s $file < 512;
@@ -244,6 +248,8 @@ sub ticket {
     for my $comment (@{ $ticket->{comments} // [] }) {
         $text .= "\n## Comment of " . ($comment->{author} // 'unknown') . "\n\n$comment->{body}\n";
     }
+    # Koba left out the comments of other accounts. Only their number and their accounts are here.
+    $text .= "\n## Left out\n\n$ticket->{omitted}\n" if ($ticket->{omitted} // '') =~ /\S/;
     save(dirname($ENV{KOBA_ATTEMPT}) . '/ticket.md', encode('UTF-8', $text));
 
     finish(CLAUDE, "Ticket $ticket->{reference} has no text.") unless ($ticket->{body} // '') =~ /\S/;
@@ -308,6 +314,9 @@ sub commit {
     finish(CLAUDE, 'No step names these changed files: ' . join(', ', @unknown)) if @unknown;
     if (!@changed) {
         my $base = "refs/remotes/origin/$input->{default_branch}";
+        my $closes = closes($base);
+        finish(CLAUDE, qq{A commit of this branch says "$closes", but a criterion of the ticket waits for the }
+            . 'release. Change this message to Refs, and change no file.') if $closes;
         finish(0, 'All changes already have a commit.') if git('rev-list', '-1', "$base..HEAD");
         finish(0, 'The branch has no change.', result => 'nothing_to_do');
     }
@@ -324,6 +333,16 @@ sub commit {
     print "$_\n" for @lines;
     finish(1, 'Git made no commit: ' . join(' ', @lines)) if $status;
     finish(0, 'Commit ' . substr(head(), 0, 10) . ' has ' . @changed . ' files.', files => [@changed[0 .. ($#changed > 99 ? 99 : $#changed)]]);
+}
+
+# The words of a commit that close the ticket too early, as in gate.pl.
+sub closes {
+    my ($base) = @_;
+    return unless @{ $input->{after_release} // [] };
+    my $ticket = quotemeta $input->{ticket}{number};
+    my $name = $ticket =~ /\A\d+\z/ ? qr{(?:[\w./:-]*(?:\#|/issues/)|GH-)$ticket} : qr/$ticket/;
+    my $text = join "\n", git('log', '--format=%B', "$base..HEAD");
+    return $text =~ /\b((?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+$name)(?![\w-])/i ? $1 : undef;
 }
 
 # The first line and the text of a commit or of a pull request.
@@ -352,13 +371,40 @@ sub checked {
     my @failed;
     for my $name (@checks) {
         print "mise run $name\n";
-        next unless system 'sh', '-c', 'cd "$1" && exec nice -n 10 mise run "$2"', 'koba', $folder, $name;
+        my ($known) = $folder eq '.' ? recorded('.', "mise run $name") : ();
+        next if defined $known ? !$known
+            : !system 'sh', '-c', 'cd "$1" && exec nice -n 10 mise run "$2"', 'koba', $folder, $name;
         push @failed, $name;
         last if $name eq 'checks:setup';
     }
     return @failed if $folder ne '.';
     finish(1, 'These checks failed: ' . join(', ', @failed)) if @failed;
     passed('These checks passed: ', @checks);
+}
+
+# The status and the output of a check that the workflow of the ticket has for this commit, or nothing.
+# A check that did not start, because a check that it needs failed, counts as passed here: the cause is
+# already in the list. See `Koba.Workflow.Checks`.
+sub recorded {
+    my ($folder, $text, $head) = @_;
+    my @rows = grep { ref $_ eq 'HASH' } @{ ref $input->{recorded} eq 'ARRAY' ? $input->{recorded} : [] };
+    my ($row) = grep { ($_->{folder} // '') eq $folder && ($_->{program} // '') eq $text } @rows;
+    return unless $row;
+    if ($row->{skipped}) {
+        print "Koba did not start this check, because a check that it needs failed.\n";
+        return (0, '');
+    }
+    return unless ($row->{status} // '') =~ /\A[0-9]{1,3}\z/ && ($row->{commit} // '') eq ($head // head());
+    my $lines = 'Koba ran this check in the workflow of the ticket, attempt ' . ($row->{attempt} // 1)
+        . ". It ended with status $row->{status}.\n";
+    $lines .= "Koba did not run it again, because its result for this commit is valid.\n" if $row->{kept};
+    $lines .= "$row->{output}\n" if length($row->{output} // '');
+    $lines .= 'These checks failed in the workflow: '
+        . join(', ', map { $_->{program} } grep { $_->{status} && !$_->{skipped} } @rows) . "\n"
+        if $row->{status};
+    $lines = encode('UTF-8', $lines);
+    print $lines;
+    return (0 + $row->{status}, $lines);
 }
 
 sub passed {
@@ -456,7 +502,7 @@ sub packages {
     return;
 }
 
-# Step 20.
+# Step 20. The report says first what is true now. A summary of an earlier step was true at its time.
 sub report {
     my $ticket = $input->{ticket};
     my (@steps, @open);
@@ -473,16 +519,38 @@ sub report {
         push @proofs, map { '  - ' . $_->{name} . ': ' . ($_->{ok} ? 'complete' : "missing. $_->{text}") }
             @{ $proof->{conditions} // [] };
     }
-    my @evidence = map { '- ' . ($_->{text} // $_->{command} // $_->{test}) } @{ part(19)->{evidence} // [] };
+    # A result can be a text, a command, a test, or what an agent checked by hand.
+    my @evidence = map {
+        my $said = $_->{checked} // $_->{text} // $_->{command} // $_->{test} // '';
+        '- ' . (defined $_->{criterion} ? "$_->{criterion}: " : '') . $said
+            . (defined $_->{checked} ? ' (checked by hand)' : '')
+    } @{ part(19)->{evidence} // [] };
+    my @without = map { "- $_->{text}: $_->{reason}" } @{ $input->{left_open} // [] };
+    push @without, $input->{read_problem} if $input->{read_problem};
+    my $version = part(16)->{version};
+    my @now = ($version ? "- The released version: $version" : '- This ticket has no release of its own.');
+    push @now, part(19)->{summary} ? "- The real system: " . part(19)->{summary}
+        : '- No step looked at the real system.';
+    push @now, '- Criteria without a proof: ' . (@without ? scalar @without : 'none') . '.';
+    push @now, '- Open questions: ' . (@open ? scalar @open : 'none') . '.';
+    push @now, $input->{tracker_writes}
+        ? '- The ticket in the tracker: Koba writes these results as a comment after this report. It sets the '
+            . 'ticket to done only when each criterion has a proof.'
+        : '- The ticket in the tracker did not change, because `tracker_writes` is off for this repository. '
+            . 'Write the results there, and set the ticket to done.';
     my $text = "# Report for $ticket->{reference}: $ticket->{title}\n";
-    for (['What changed', @steps], ['Proof of each action', @proofs],
-        ['Evidence of the real system', @evidence], ['Still open', @open])
+    for (['Now', @now], ['Results on the real system', @evidence], ['Criteria without a proof', @without],
+        ['Still open', @open], ['Proof of each action', @proofs],
+        ['History: what each step said at its time', @steps])
     {
         my ($name, @lines) = @$_;
         $text .= "\n## $name\n\n" . join("\n", @lines ? @lines : 'Nothing.') . "\n";
     }
     save($ENV{KOBA_REPORT}, encode('UTF-8', clean_text($text)));
-    finish(0, 'The report is ready. Open questions: ' . @open . '.');
+    my $missing = @{ $input->{left_open} // [] };
+    finish(0, 'The report is ready. Open questions: ' . @open . '.'
+        . ($missing ? " Criteria without a proof: $missing." : '')
+        . ($input->{read_problem} ? " $input->{read_problem}" : ''));
 }
 
 sub finish {

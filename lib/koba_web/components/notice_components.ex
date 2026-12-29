@@ -14,6 +14,7 @@ defmodule KobaWeb.NoticeComponents do
     "question" => {"lucide-circle-question-mark", "text-amber-700 dark:text-amber-400"},
     "failed" => {"lucide-circle-x", "text-red-700 dark:text-red-400"},
     "person" => {"lucide-hourglass", "text-amber-700 dark:text-amber-400"},
+    "open" => {"lucide-circle-dashed", "text-amber-700 dark:text-amber-400"},
     "done" => {"lucide-circle-check", "text-emerald-700 dark:text-emerald-400"},
     "review" => {"lucide-circle-check", "text-emerald-700 dark:text-emerald-400"},
     "warning" => {"lucide-triangle-exclamation-point", "text-amber-700 dark:text-amber-400"},

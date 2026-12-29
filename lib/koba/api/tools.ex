@@ -50,10 +50,20 @@ defmodule Koba.Api.Tools do
         constraints: @as_it_is,
         description: @number
 
+      argument :now, :boolean,
+        description:
+          "true reads this one ticket from GitHub or Linear first. One ticket has at most one read in 10 " <>
+            "seconds. read_error says why the state can be old"
+
       run fn %{arguments: ticket}, _context ->
         answer(fn ->
-          with {:error, :not_found} <- Answer.ticket(ticket.repository, ticket.number),
-               do: {:error, "not_found", "Koba does not know this ticket."}
+          if ticket[:now],
+            do: Answer.read_ticket(ticket.repository, ticket.number),
+            else:
+              with(
+                {:error, :not_found} <- Answer.ticket(ticket.repository, ticket.number),
+                do: {:error, "not_found", "Koba does not know this ticket."}
+              )
         end)
       end
     end

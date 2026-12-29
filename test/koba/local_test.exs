@@ -369,6 +369,112 @@ defmodule Koba.LocalTest do
     refute log(context) =~ "createdb"
   end
 
+  # The commit of a version. `v1.0.0` has a tag, and a commit of a release task has none.
+  defp commit(context, name \\ "HEAD"), do: git!(context, ["rev-parse", name])
+
+  # The script of a release task is in the checkout that has the commit.
+  defp task(context, arguments) do
+    script = Path.join(context.source, "scripts/local.pl")
+    File.mkdir_p!(Path.dirname(script))
+    File.cp!(@script, script)
+
+    System.cmd("perl", [script | arguments], env: environment(context), stderr_to_stdout: true)
+  end
+
+  test "K86-AC6 the build of a commit that is not on the server changes nothing that works",
+       context do
+    started!(context)
+    server = Path.join(context.root, "server")
+    GitFixture.git!(context.root, ["clone", "-q", context.source, server])
+    before = log(context)
+    version!(context, "1.1.0", %{}, false)
+    git!(context, ["tag", "-d", "v1.1.0"])
+    id = commit(context)
+
+    program!(Path.join(context.root, "bin/mise"), """
+    #!/bin/sh
+    echo "mise $*" >> "$KOBA_LOCAL/mise.log"
+    case "$*" in *"mix release"*)
+      for new; do :; done
+      mkdir -p "$new/bin"; echo x > "$new/bin/koba"; chmod 755 "$new/bin/koba" ;;
+    esac
+    """)
+
+    only = [{"KOBA_LOCAL_SOURCE", server}]
+    script = Path.join(context.source, "scripts/local.pl")
+    assert {"1.0.0\n", 0} = task(context, ["running"])
+
+    {text, status} =
+      System.cmd("perl", [script, "build", id],
+        env: environment(context) ++ only,
+        stderr_to_stdout: true
+      )
+
+    assert {status, text} == {0, text}
+    assert text =~ "Koba 1.1.0-#{String.slice(id, 0, 7)} is ready"
+    assert File.exists?(file(context, "versions/1.1.0-#{String.slice(id, 0, 7)}/bin/koba"))
+    assert page(context) =~ context.old
+    assert log(context) == before
+  end
+
+  test "K86-AC6 the switch uses the build, never builds, and says when it is missing", context do
+    started!(context)
+    assert {"1.0.0\n", 0} = task(context, ["running"])
+    version!(context, "1.1.0", %{}, false)
+    assert {text, 11} = task(context, ["switch", commit(context)])
+    assert text =~ "There is no build of Koba 1.1.0"
+    assert page(context) =~ context.old
+
+    new = version!(context, "1.2.0", %{new: [7]})
+    assert {text, 0} = task(context, ["switch", commit(context)])
+    assert text =~ "Koba #{new} works"
+    assert {"1.2.0\n", 0} = task(context, ["running"])
+    assert {text, 0} = task(context, ["switch", commit(context)])
+    assert text =~ "works already"
+    refute File.exists?(file(context, "source"))
+  end
+
+  test "K86-AC18 the switch gives 10 while a restart would end work", context do
+    started!(context)
+    new = version!(context, "1.1.0", %{work: ["A review ends"]})
+    assert {text, 10} = task(context, ["switch", commit(context)])
+    assert text =~ "A review ends"
+    # The way back would refuse this database.
+    look!(context, new, %{new: [7], flow: 1})
+    assert {text, 10} = task(context, ["switch", commit(context)])
+    assert text =~ "1 headless steps go on"
+    assert page(context) =~ context.old
+    refute log(context) =~ "term "
+    look!(context, new, %{flow: 1, rex: 2})
+    assert {_, 0} = task(context, ["switch", commit(context)])
+    assert page(context) =~ new
+  end
+
+  test "K86-AC12 the switch goes back by itself, or the way back restores the data", context do
+    started!(context)
+    new = version!(context, "1.1.0")
+    File.write!(file(context, "versions/#{new}/fails"), "")
+    assert {text, 1} = task(context, ["switch", commit(context)])
+    assert text =~ "Koba #{context.old} works again."
+    assert {"1.0.0\n", 0} = task(context, ["running"])
+
+    look!(context, new, %{new: [7]})
+    assert {_, 1} = task(context, ["switch", commit(context)])
+    assert {_, 1} = task(context, ["running"])
+    look!(context, context.old, %{unknown: [7]})
+    assert {_, 0} = task(context, ["back", "--yes"])
+    assert {"1.0.0\n", 0} = task(context, ["running"])
+  end
+
+  test "K86-AC12 without the terminal of Koba, the switch changes nothing", context do
+    assert {_, 0} = local(context, ["update", "v1.0.0"])
+    version!(context, "1.1.0")
+    assert {text, 1} = task(context, ["switch", commit(context)])
+    assert text =~ "mise run local:start"
+    assert File.read!(file(context, "current")) == context.old <> "\n"
+    assert {_, 1} = task(context, ["running"])
+  end
+
   test "K51-AC13 the keeper starts Koba again after an error, at most 5 times", context do
     {port, _} = started!(context)
     File.write!(file(context, "versions/#{context.old}/fails"), "")

@@ -53,7 +53,8 @@ defmodule Koba.Delivery do
 
   defp action(%{state: :blocked}), do: "Work blocked"
   defp action(%{state: :stale}), do: "No recent activity"
-  defp action(%{state: :waiting_answer}), do: "Question recorded"
+  defp action(%{state: :waiting_answer}), do: "Needs your answer"
+  defp action(%{state: :accepting} = finding), do: Koba.Tickets.Finding.text(finding)
   defp action(%{waiting_for: :person}), do: "Waiting for a reply"
   defp action(%{waiting_for: :agent}), do: "Agent working"
   defp action(%{waiting_for: :check}), do: "Checks pending"
@@ -66,7 +67,6 @@ defmodule Koba.Delivery do
   defp action(%{state: :building}), do: "Building"
   defp action(%{state: :verifying}), do: "Running tests"
   defp action(%{state: :releasing}), do: "Releasing"
-  defp action(%{state: :accepting}), do: "Verifying delivery"
   defp action(_), do: "No recent result"
 
   @views [
@@ -87,7 +87,7 @@ defmodule Koba.Delivery do
     view =
       if view?(params["view"]), do: params["view"], else: "focus"
 
-    for {key, size} <- [{"repo", 240}, {"q", 160}, {"item", 320}],
+    for {key, size} <- [{"repo", 2_000}, {"q", 160}, {"item", 320}],
         value = params[key],
         is_binary(value),
         value != "",
@@ -113,7 +113,7 @@ defmodule Koba.Delivery do
       |> Enum.map(&row(&1, asking, today, Koba.Work.of(latest, &1)))
 
     counts = for {key, label} <- @views, do: {key, label, Enum.count(matches, &(key in &1.views))}
-    rows = Enum.filter(matches, &(filters["view"] in &1.views))
+    rows = matches |> Enum.filter(&(filters["view"] in &1.views)) |> owner_first()
     selected = Enum.find(rows, &(&1.item == filters["item"]))
     # A new result can move the open ticket out of this list. The repository limit still applies.
     pinned = if !selected && filters["item"], do: Enum.find(scope, &(item(&1) == filters["item"]))
@@ -133,6 +133,24 @@ defmodule Koba.Delivery do
         selected || (current && row(current, asking, today, Koba.Work.of(latest, current))),
       filters: filters
     }
+  end
+
+  # The tickets that wait for the owner are one group, before the tickets that an agent has (#75). The
+  # first row of each group has the title of the group.
+  defp owner_first(rows) do
+    case Enum.split_with(rows, & &1.for_owner) do
+      {[], _} ->
+        rows
+
+      {[first | owner], rest} ->
+        title = "Waits for you · #{length(owner) + 1}"
+
+        [%{first | group: title} | owner] ++
+          case rest do
+            [] -> []
+            [next | others] -> [%{next | group: "Other tickets · #{length(rest)}"} | others]
+          end
+    end
   end
 
   @doc "The repository and the number in the item of a work link, or nil."
@@ -177,7 +195,12 @@ defmodule Koba.Delivery do
   end
 
   def scoped(tickets, repo) when repo in [nil, ""], do: tickets
-  def scoped(tickets, repo), do: Enum.filter(tickets, &(&1.repository == repo))
+
+  # The filter has one repository, or the repositories of a group with "," between them. See `Koba.Groups`.
+  def scoped(tickets, repo) do
+    names = String.split(repo, ",", trim: true)
+    Enum.filter(tickets, &(&1.repository in names))
+  end
 
   defp rank(items, :date), do: items
   defp rank(items, :priority), do: Enum.sort_by(items, &{&1.priority || 5, not attention?(&1)})
@@ -275,6 +298,9 @@ defmodule Koba.Delivery do
       next: next,
       failed: failed,
       stopped: stopped,
+      # A decision, an answer, or a test that only the owner can do.
+      for_owner: decision or owner_step?(asking, t) or Koba.Tickets.Finding.for_owner?(t.finding),
+      group: nil,
       views: for({key, true} <- groups, do: key),
       due: due_label(days, t.due),
       overdue: days != nil and days < 0
@@ -286,6 +312,13 @@ defmodule Koba.Delivery do
   end
 
   defp decision?(_), do: false
+
+  defp owner_step?(asking, ticket) do
+    case Koba.Work.of(asking, ticket) do
+      %{questions: questions} -> Enum.any?(questions, &(&1.reason == "koba:owner"))
+      _ -> false
+    end
+  end
 
   defp due_label(nil, _), do: nil
   defp due_label(n, date) when n < 0, do: "Overdue · #{date}"
@@ -313,8 +346,30 @@ defmodule Koba.Delivery do
 
   def draft_scope(drafts, repo) when repo in [nil, ""], do: Map.take(drafts, [:items, :counts])
 
-  def draft_scope(drafts, repo),
-    do: Map.get_lazy(drafts.by_repository, repo, fn -> draft_counts([], [], nil) end)
+  def draft_scope(drafts, repo) do
+    case String.split(repo, ",", trim: true) do
+      [_, _ | _] = names ->
+        parts = for name <- names, part = drafts.by_repository[name], do: part
+        times = for %{counts: %{read_at: %DateTime{} = time}} <- parts, do: time
+
+        %{
+          items:
+            parts
+            |> Enum.flat_map(& &1.items)
+            |> Enum.sort_by(&{-&1.days, &1.repository, &1.number}),
+          counts: %{
+            total: parts |> Enum.map(& &1.counts.total) |> Enum.sum(),
+            read_at: Enum.min(times, DateTime, fn -> nil end),
+            days: Pulls.quiet_days(),
+            unknown: parts |> Enum.map(& &1.counts.unknown) |> Enum.sum(),
+            stale: Enum.any?(parts, & &1.counts.stale)
+          }
+        }
+
+      _ ->
+        Map.get_lazy(drafts.by_repository, repo, fn -> draft_counts([], [], nil) end)
+    end
+  end
 
   defp draft_counts(rows, reads, now) do
     items =

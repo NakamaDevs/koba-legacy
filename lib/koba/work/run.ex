@@ -26,6 +26,14 @@ defmodule Koba.Work.Run do
     field :server, :string
     # A fingerprint of the original workspace, node and executable. Old runs have no scope.
     field :rex_scope, :map
+
+    # The workspace and its settings version at the start. A run keeps them. Nil in a run from before K122.
+    field :workspace_id, :string
+    field :workspace_version, :string
+
+    # The finished run of the same ticket that this run continues, and why. Its decisions stay closed.
+    field :follow_up_of, :binary_id
+    field :follow_up_reason, :string
     field :session, :string
     field :block, :string
     field :clone, :string
@@ -50,6 +58,28 @@ defmodule Koba.Work.Run do
     field :held, :string
     # The step that a call of the runner names. Only this process has it.
     field :chosen_step, :integer, virtual: true
+
+    # The criteria of the ticket at the start, or nil in a run from before K55. At the end, what is open with
+    # its reason, and the proof of each other one by its identifier. See `Koba.Work.Scope`.
+    field :criteria, {:array, :map}
+    field :left_open, {:array, :map}
+    field :proofs, :map
+    # When the ticket closed, if Koba ended the run because of that.
+    field :ticket_closed_at, :utc_datetime
+    # The last look at its folder: "here", "gone", or "unknown". See `Koba.Work.Worktree`.
+    field :worktree, :string
+    field :worktree_at, :utc_datetime_usec
+
+    # Nothing, "pausing", or "paused", since when, by what ("one", "all", or "aside"), and why a pause
+    # waits. The state of the run stays as it is. See `Koba.Work.Pause`.
+    field :pause, :string
+    field :paused_at, :utc_datetime_usec
+    field :pause_by, :string
+    field :pause_text, :string
+    # The other tabs of the ticket, such as `server`, at the last look. See `Koba.Work.Tabs`.
+    field :tabs, {:array, :map}, default: []
+    field :tabs_closed_at, :utc_datetime_usec
+    field :tabs_problem, :string
     field :started_at, :utc_datetime
     field :changed_at, :utc_datetime
     field :finished_at, :utc_datetime
