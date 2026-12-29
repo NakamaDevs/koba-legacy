@@ -19,6 +19,19 @@ defmodule KobaWeb.NavigationTest do
     end
   end
 
+  test "K55-AC1 Overview has the same layout as the other pages", %{conn: conn} do
+    layout = fn path ->
+      page = conn |> get(path) |> html_response(200) |> LazyHTML.from_document()
+
+      for part <- ["#main-nav", "#main-nav > a", "#main-nav > a > span", "#page", "#page > aside"],
+          do: {part, page |> LazyHTML.query(part) |> LazyHTML.attribute("class")}
+    end
+
+    assert [_ | _] = overview = layout.("/")
+    assert Enum.all?(overview, fn {_, classes} -> length(classes) == 1 end)
+    assert overview == layout.("/tickets")
+  end
+
   test "K55-AC2 a local owner can find saved sessions", %{conn: conn} do
     {:ok, view, _} = live(%{conn | host: "localhost"}, "/")
     assert has_element?(view, "#more-pages a[href='/sessions']", "Sessions")

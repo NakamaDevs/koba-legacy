@@ -63,22 +63,13 @@ defmodule KobaWeb.Layouts do
       <nav
         id="main-nav"
         aria-label="Main"
-        class={[
-          "mx-auto flex items-center gap-1 px-3 py-1.5 text-sm sm:gap-3 sm:px-6 [&>button]:min-h-11 [&>button]:min-w-11",
-          if(@view == KobaWeb.HomeLive, do: "max-w-[80rem]", else: "max-w-[100rem]")
-        ]}
+        class="mx-auto flex max-w-[100rem] items-center gap-1 px-3 py-1.5 text-sm sm:gap-3 sm:px-6 [&>button]:min-h-11 [&>button]:min-w-11"
       >
         <.link
           navigate={~p"/"}
-          class={[
-            "mr-auto flex h-11 items-center gap-2 text-base font-semibold tracking-tight sm:mr-2",
-            @view != KobaWeb.HomeLive && "lg:w-48"
-          ]}
+          class="mr-auto flex h-11 items-center gap-2 text-base font-semibold tracking-tight sm:mr-2 lg:w-48"
         >
-          <span
-            :if={@view != KobaWeb.HomeLive}
-            class="hidden size-7 place-items-center rounded-lg bg-foreground text-background sm:grid"
-          >
+          <span class="hidden size-7 place-items-center rounded-lg bg-foreground text-background sm:grid">
             <.lucide name="lucide-layers" class="size-4" />
           </span>
           Koba
@@ -145,17 +136,11 @@ defmodule KobaWeb.Layouts do
         <.theme_menu />
       </nav>
     </header>
-    <div class={[
-      "mx-auto grid grid-cols-[minmax(0,1fr)] pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:pb-0",
-      if(@view == KobaWeb.HomeLive,
-        do: "max-w-[80rem]",
-        else: "max-w-[100rem] lg:grid-cols-[13.5rem_minmax(0,1fr)]"
-      )
-    ]}>
-      <aside class={[
-        "hidden min-h-[calc(100dvh-4rem)] border-r bg-muted/25",
-        @view != KobaWeb.HomeLive && "lg:block"
-      ]}>
+    <div
+      id="page"
+      class="mx-auto grid max-w-[100rem] grid-cols-[minmax(0,1fr)] pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:pb-0 lg:grid-cols-[13.5rem_minmax(0,1fr)]"
+    >
+      <aside class="hidden min-h-[calc(100dvh-4rem)] border-r bg-muted/25 lg:block">
         <nav id="context-nav" aria-label={@area} class="sticky top-20 space-y-1 px-3 py-2 text-sm">
           <p class="px-3 pb-2 text-xs font-semibold tracking-wide text-muted-foreground">{@area}</p>
           <.link
