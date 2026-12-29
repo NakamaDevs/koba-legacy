@@ -30,7 +30,9 @@ defmodule Koba.ReleaseTest do
   end
 
   # The calls run in a new Erlang that only knows the settings of this database.
-  defp migrate(repo) do
+  defp migrate(repo), do: release(repo, :migrate)
+
+  defp release(repo, function) do
     paths = Enum.flat_map(:code.get_path(), &[~c"-pa", &1])
 
     {:ok, peer, _node} =
@@ -47,7 +49,7 @@ defmodule Koba.ReleaseTest do
 
       result =
         try do
-          call.(Koba.Release, :migrate, [])
+          call.(Koba.Release, function, [])
         catch
           _kind, reason -> {:error, inspect(reason)}
         end
@@ -127,5 +129,84 @@ defmodule Koba.ReleaseTest do
       assert text =~ "DATABASE_URL is not correct"
       refute text =~ "invented"
     end
+  end
+
+  test "K51-AC5 look shows the new migrations and the work that a restart ends, and changes nothing",
+       %{
+         database: database,
+         repo: repo
+       } do
+    # Another version of Koba can have other tables, so `look` must not need the ones of this version.
+    look = fn ->
+      {look, _, _} = release(repo, :changes)
+      look
+    end
+
+    assert %{unknown: [], work: [], new: new} = look.()
+
+    assert length(new) ==
+             length(Path.wildcard(Application.app_dir(:koba, "priv/repo/migrations/*.exs")))
+
+    assert columns(database) == []
+
+    {:ok, _, _} = migrate(repo)
+
+    run =
+      "INSERT INTO work_runs (id, repository, number, title, place, mode, clone, folder, branch, "
+
+    run =
+      run <>
+        "prompt, state, started_at, changed_at, finished_at) VALUES (gen_random_uuid(), 'example/repo', "
+
+    for {number, place, mode, finished} <- [
+          {"1", "headless", "steps", "NULL"},
+          {"2", "headless", "single", "NULL"},
+          {"3", "rex", "steps", "NULL"},
+          {"4", "headless", "steps", "now()"}
+        ] do
+      Postgrex.query!(
+        database,
+        run <>
+          "'#{number}', 'T', '#{place}', '#{mode}', '/c', '/f', 'b', '', 'working', now(), now(), #{finished})",
+        []
+      )
+    end
+
+    Postgrex.query!(
+      database,
+      "INSERT INTO work_attempts (id, run_id, position, step, attempt, kind, state, started_at) " <>
+        "SELECT gen_random_uuid(), id, 1, 9, 1, 'program', 'working', now() FROM work_runs",
+      []
+    )
+
+    Postgrex.query!(
+      database,
+      "INSERT INTO plans (repository, prompt, state, created_at) VALUES ('example/repo', 'p', 'works', now())",
+      []
+    )
+
+    Postgrex.query!(
+      database,
+      "INSERT INTO task_runs (task_id, trigger, state, steps, started_at) " <>
+        "VALUES ('review', 'manual', 'running', '{}', now())",
+      []
+    )
+
+    assert %{new: [], unknown: [], flow: 0, work: work} = look.()
+
+    assert [
+             "example/repo#1: step 9 ends" <> _,
+             "example/repo#2: the agent ends" <> _,
+             "The review review ends" <> _,
+             "The plan for example/repo ends" <> _
+           ] = work
+
+    # A run whose headless steps go on without Koba (#100). The column can already be there.
+    Postgrex.query!(database, "ALTER TABLE work_runs ADD COLUMN IF NOT EXISTS engine text", [])
+    Postgrex.query!(database, "UPDATE work_runs SET engine = 'flow' WHERE number = '1'", [])
+    assert %{flow: 1, work: ["example/repo#2" <> _ | _]} = look.()
+
+    Postgrex.query!(database, "INSERT INTO schema_migrations VALUES ($1, now())", [@unknown])
+    assert %{unknown: [@unknown]} = look.()
   end
 end

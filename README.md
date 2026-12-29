@@ -35,6 +35,17 @@ mise exec -- mix deps.get
 mise run server
 ```
 
+This is a development copy: a changed file changes Koba at once. For each day, use the built release. It updates in
+seconds, also while agents work, and one command goes back. [This guide](docs/local.md) has each step:
+
+```sh
+mise run local:update
+mise run local:start
+```
+
+Two copies of Koba cannot use one database. For a development copy next to the release, set `PORT` and
+`KOBA_DATABASE_URL`, for example `ecto://postgres:postgres@localhost:54391/koba_copy`.
+
 Open <http://127.0.0.1:4150>. The page listens on loopback only and has no
 sign-in. Koba reads the tickets, the pull requests, and the repositories every
 30 minutes. "Run now" on the Tasks page reads at once.
