@@ -42,8 +42,26 @@ On 2026-12-28 the load of the computer was more than 180, and the database did n
    (Ctrl+C, or a signal) or the status 0 starts nothing.
 9. **A query waits longer for a free connection:** 2 seconds and not 50 milliseconds.
 
+## Decisions: part 2
+
+10. **The heavy steps are 9, 12, 14, and 16.** A correction by Claude has no place, because the program of its step comes
+    again and asks for one.
+11. **Two heavy steps work at the same time on one computer.** The number is a setting on the page Agents. Each Rex server
+    has its own places.
+12. **The load is a second gate, only for this computer.** On macOS the load can be high while much of the processor is
+    free. So a step waits when the load is above the limit and 80% of the processor is busy. The limit is a setting.
+    Without a value it is 6 for each core.
+13. **The database keeps the order,** so a new start of Koba keeps it too. The first run that waits starts first.
+14. **One process at a time asks for a place,** with a lock of PostgreSQL in the transaction that starts the step.
+15. **Koba looks for a free place each 15 seconds.** The page of the ticket and the page Agents say for what a step waits.
+16. **For the API, a run that waits still works.** A program outside needs no new word.
+
+Later: a ticket that goes first when the owner says so, and places for the checks of the reviews (K12).
+
 ## Limits
 
+- The tests that Claude starts in its own session have no place. Only the load shows them.
+- A step that waits for another person has no place, also when its program looks again.
 - A plan that starts in the first seconds after an outage at the start of Koba can get the state "failed". The owner
   can try it again.
 - If the database stops between the start of a program in Rex and the note about its tab, Koba waits and then saves it.
@@ -86,6 +104,27 @@ Scenario: K46-AC7 The script
 
 Scenario: K46-AC8 More time between two tries
   Then each wait is longer than the last one, up to a limit
+
+Scenario: K46-AC9 Three heavy steps
+  Given two places, and three tickets that come to step 9
+  Then two work, and one waits and says for what
+  And it starts when a place is free
+
+Scenario: K46-AC10 The order
+  Given one place, and two tickets that wait
+  When Koba starts again
+  Then the first one that waited starts first
+
+Scenario: K46-AC11 The load
+  Given a load above the limit and a busy processor
+  Then a heavy step waits, and it starts when the computer is less busy
+
+Scenario: K46-AC12 The owner and a step that waits
+  When the owner stops the run
+  Then it does not start later
+
+Scenario: K46-AC13 The page Agents
+  Then it shows the heavy steps that work and wait, the load, and the two settings
 ```
 
 ## Proof
