@@ -25,7 +25,7 @@ Koba uses the delivery model of [Atode](https://github.com/NakamaDevs/atode).
   from a draft when the owner adds it (K18). An agent must not press that button in a real
   tracker without the yes of the owner. The same rule is for `koba start`, `koba stop`, and `koba answer`, and
   for their addresses in the API (K31), and for the tool `start` of MCP (K33). `koba status`, `koba show`,
-  `koba wait`, and the other tools of MCP only read. On the page Computers (K34), an agent must not press
+  `koba page`, `koba errors`, `koba wait`, and the other tools of MCP only read. On the page Computers (K34), an agent must not press
   "Add a computer" or "Remove" in a real Koba, or use `mix koba.connector --add` for one, without the yes of
   the owner. An agent must not deploy to a real server, run `deploy/back.sh` there, push an image to a registry,
   or start the workflow `image.yml` without the yes of the owner (K37). Another change

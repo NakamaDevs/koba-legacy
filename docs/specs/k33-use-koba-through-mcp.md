@@ -34,8 +34,8 @@ rule about the yes of the owner of [K31](k31-act-from-outside.md).
 
 **The tools**
 
-7. **There are exactly five tools.** An explicit list names them, so a new action of the domain is not a tool by
-   itself.
+7. **There are exactly six tools.** This spec made five, and [K52](k52-read-everything-through-mcp.md) added
+   `page`. An explicit list names them, so a new action of the domain is not a tool by itself.
 
    | Tool | Arguments | Answer |
    |---|---|---|
@@ -43,6 +43,7 @@ rule about the yes of the owner of [K31](k31-act-from-outside.md).
    | `tickets` | `repository`, optional | As `GET /api/tickets` |
    | `ticket` | `repository`, `number` | As `GET /api/tickets/OWNER/NAME/NUMBER` |
    | `questions` | None | As `GET /api/questions` |
+   | `page` | `name`, and the filters of the page (K52) | As `GET /api/pages/NAME` |
    | `start` | `repository`, `number`, and optional `kind`, `place`, `step`, `message` | As `POST .../start` |
 
    `repository` is `OWNER/NAME`, and `number` is `7` or `APP-7`. A JSON number is also good for `number`, because
@@ -59,7 +60,7 @@ rule about the yes of the owner of [K31](k31-act-from-outside.md).
 10. **`start` calls the same function as `koba start`** (`Act.start/3`), and there is no second rule. An active
     run comes back with `started: false`. After a refused action, K31 decision 11 applies: only the page can
     start the ticket.
-11. **The list tells the application what a tool does.** The four other tools have the hint "only reads".
+11. **The list tells the application what a tool does.** The other tools have the hint "only reads".
     `start` has the hints that it changes data, that this can be final, and that it reaches other services,
     because a run can push, merge, and release. An application can use this to ask the person first.
 
@@ -93,7 +94,7 @@ rule about the yes of the owner of [K31](k31-act-from-outside.md).
 19. **An agent that Koba started cannot call `start`.** With `--scope user`, each session of Claude Code gets the
     tools, also an agent of Koba. It works in auto mode, so no person sees a question before a call. The hook of
     Koba (`priv/work/event.pl`) refuses the tool `start` of each MCP server with `koba` in its name. This is true
-    for a run with steps and for one without. The four tools that only read stay.
+    for a run with steps and for one without. The tools that only read stay.
 
 ## Limits
 
@@ -125,9 +126,9 @@ Scenario: K33-AC1 A real client
   Then the status is that of the API, and one run starts
   And this is true for the revision 2026-07-28 and for one with initialize
 
-Scenario: K33-AC2 Exactly five tools
+Scenario: K33-AC2 Exactly six tools
   When a client lists the tools
-  Then they are status, tickets, ticket, questions, and start
+  Then they are status, tickets, ticket, questions, page, and start
   And start has the hints of an action that can be final, and the others have the hint that they only read
   And each action that a tool uses has no data layer, policy, attribute, or relationship
 

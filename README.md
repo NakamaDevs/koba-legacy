@@ -204,6 +204,9 @@ koba status                   # the open questions, the agents, and the reposito
 koba show 'owner/name#7'      # one ticket with its steps, decisions, time, and cost
 koba show 'owner/name#APP-7'  # a Linear ticket
 koba status --json            # the answer of the API, for a program
+koba errors                   # what failed in the tasks, with the end of each log
+koba page                     # the pages that Koba can read to you
+koba page tickets --repository owner/name
 
 koba start 'owner/name#7'     # the same as the button, or the active run
 koba wait 'owner/name#7'      # until the run is done, failed, or needs a person
@@ -226,6 +229,8 @@ A program can also ask the API:
 | `/api/tickets` | All open tickets, or those of `?repository=owner/name` |
 | `/api/tickets/owner/name/7` | One ticket with its run |
 | `/api/questions` | The questions that wait for you |
+| `/api/pages` | The names of the pages and their options |
+| `/api/pages/home` | What this page shows. `/api/pages/errors` gives the failures of the tasks |
 
 These addresses act. Each one needs `POST`, the type `application/json`, and a JSON object:
 
@@ -250,11 +255,12 @@ See the rules [to read](docs/specs/k29-use-koba-from-outside.md) and [to act](do
 
 ### Use Koba from an AI application
 
-An AI application on this computer can use Koba through MCP, at `http://127.0.0.1:4150/api/mcp`. It gets five tools:
+An AI application on this computer can use Koba through MCP, at `http://127.0.0.1:4150/api/mcp`. It gets six tools:
 
 | Tool | What it does |
 |---|---|
 | `status`, `tickets`, `ticket`, `questions` | They only read, and they give the answers of the API |
+| `page` | It only reads: Home, Tickets, the tasks with their runs, logs, and errors. An answer has at most 30,000 bytes, and says how to read the rest |
 | `start` | It starts a ticket with the rules of `koba start`, or gives the active run |
 
 No tool answers a question, stops a run, changes a setting, or sends to Discord.
@@ -382,6 +388,7 @@ mise run git-hooks:install   # run it before each push
 - [K39: show what the evidence says about each ticket](docs/specs/k39-correct-ticket-states.md)
 - [K42: ask one time about what no test can prove, in plain words](docs/specs/k42-no-loop.md)
 - [K47: show the current cycle first, by priority and date](docs/specs/k47-current-cycle-first.md)
+- [K52: read all that the pages show through MCP](docs/specs/k52-read-everything-through-mcp.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)
 - `lib/koba/tickets/rules.ex` holds the state rules. They do not use Jido.

@@ -123,7 +123,7 @@ Scenario: K52-AC5 One finding for the same failure
 
 Scenario: K52-AC6 A log
   Given a log with a token, a path of this computer, and more lines than an answer can have
-  Then the first answer has the last lines, and "next" gives the lines before them until all lines were there
+  Then the first answer has the last lines, and the calls with "next" give all lines from the first one
   And the token and the path are in no answer
 
 Scenario: K52-AC7 The size of an answer
