@@ -50,6 +50,7 @@ earlier one then names it.
 | [K47](k47-current-cycle-first.md) | Show the current cycle first, by priority and date | [#92](https://github.com/NakamaDevs/koba/issues/92) | part 1: `v0.29.0`, part 2: `v0.30.0` |
 | [K49](k49-notifications-and-discord.md) | Keep each notification, and ask the owner in Discord | [#86](https://github.com/NakamaDevs/koba/issues/86), [#104](https://github.com/NakamaDevs/koba/issues/104) | `v0.31.0` |
 | [K50](k50-model-of-a-step.md) | A model for each step, and a better one after a failure | [#103](https://github.com/NakamaDevs/koba/issues/103) | `v0.30.0` |
+| [K51](k51-fast-restart.md) | Run Koba as a built release, with a fast restart | [#71](https://github.com/NakamaDevs/koba/issues/71) | `v0.31.0` |
 | [K52](k52-read-everything-through-mcp.md) | Read all that the pages show through MCP, the API, and the command | [#109](https://github.com/NakamaDevs/koba/issues/109) | the next one |
 | [K53](k53-say-why-a-read-failed.md) | Say why a read failed | [#107](https://github.com/NakamaDevs/koba/issues/107) | part 1: `v0.29.0`, the rest: `v0.30.0` |
 
