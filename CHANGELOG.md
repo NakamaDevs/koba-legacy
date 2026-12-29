@@ -24,6 +24,7 @@
 
 ### Fixed
 
+- Koba shows the pull requests also when the GitHub token cannot read the checks. The page then says "checks not known".
 - A ticket that is "In Progress" is not "unknown" any more when Git or a pull request shows work. Its state then comes
   from the same evidence as its step, and its page shows the reason.
 - "Waiting for you" has a ticket with work in two repositories one time, with both names.
