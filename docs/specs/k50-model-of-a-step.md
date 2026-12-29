@@ -1,6 +1,6 @@
 # K50: A model for each step, and a better one after a failure
 
-Issue: #103. Release: not released yet. This spec adds to [K23](k23-steps-to-the-end.md).
+Issue: #103. Release: `v0.30.0`. This spec adds to [K23](k23-steps-to-the-end.md).
 
 ## Goal
 

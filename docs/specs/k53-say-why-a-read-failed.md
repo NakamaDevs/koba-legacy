@@ -1,7 +1,7 @@
 # K53: Say why a read failed
 
-Issue: [#107](https://github.com/NakamaDevs/koba/issues/107). Release: decision 1 in `v0.29.0`, the rest in the next one.
-State: complete on the branch. See [the evidence](../../evidence/k53/NOTES.md).
+Issue: [#107](https://github.com/NakamaDevs/koba/issues/107). Release: decision 1 in `v0.29.0`, the rest in `v0.30.0`.
+State: complete. See [the evidence](../../evidence/k53/NOTES.md).
 
 ## Goal
 

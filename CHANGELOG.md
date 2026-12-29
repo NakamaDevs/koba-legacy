@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-28
+
 ### Added
 
 - At most two heavy steps work at the same time on one computer: the checks, the push, the tests, and the release. The

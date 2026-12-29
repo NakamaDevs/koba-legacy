@@ -1,6 +1,6 @@
 # K46: Stay up on a busy computer
 
-Issues: #78 and #105. Release: `v0.29.0`.
+Issues: #78 and #105. Release: part 1 in `v0.29.0`, part 2 in `v0.30.0`.
 
 - Part 1: a slow database never stops Koba, and something starts Koba again if its process ends.
 - Part 2: Koba limits the heavy steps.

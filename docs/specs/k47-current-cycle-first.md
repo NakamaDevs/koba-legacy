@@ -1,6 +1,6 @@
 # K47: Show the current cycle first, by priority and date
 
-Issue: [#92](https://github.com/NakamaDevs/koba/issues/92). Release: the next one. State: in work.
+Issue: [#92](https://github.com/NakamaDevs/koba/issues/92). Release: part 1 in `v0.29.0`, part 2 in `v0.30.0`. State: complete.
 
 ## Goal
 
