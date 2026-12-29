@@ -148,7 +148,12 @@ defmodule KobaWeb.CycleComponents do
     """
   end
 
+  @not_known ["no_access", "not_read"]
+
   @doc "The name of a source, or why there is none."
+  def source_text(%{"source" => nil, "why" => why}) when why in @not_known,
+    do: "The cycle is not known, so these tickets are all here: #{why(why)}."
+
   def source_text(%{"source" => nil, "why" => why}),
     do: "No cycle, so all tickets are here: #{why(why)}."
 
@@ -163,10 +168,13 @@ defmodule KobaWeb.CycleComponents do
   defp why("no_current_cycle"), do: "the team has no current cycle"
   defp why("no_cycles"), do: "the team does not use cycles"
   defp why("no_board"), do: "the repository has no project board"
-  defp why("no_access"), do: "the GitHub token has no read:project scope"
+  defp why("no_access"), do: "the GitHub token cannot read the project board"
   defp why("not_read"), do: "Koba did not read it yet"
 
   # The text in the line of a project, where the space is small.
+  defp short(%{"source" => nil, "why" => why}) when why in @not_known,
+    do: "Cycle not known: #{why(why)}"
+
   defp short(%{"source" => nil, "why" => why}), do: "No cycle: #{why(why)}"
   defp short(%{"source" => "status"}), do: "Cycle: the column Status"
   defp short(source), do: source_text(source)

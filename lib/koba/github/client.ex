@@ -151,7 +151,8 @@ defmodule Koba.GitHub.Client do
     [owner, name] = String.split(repository, "/")
     variables = %{owner: owner, name: name}
 
-    with {:ok, found} <- post(request(options), @statuses_query, variables, "repository") do
+    with {:ok, found} <-
+           post(request(options), @statuses_query, variables, "repository", &refused_boards/2) do
       {:ok,
        for(
          %{"field" => %{"options" => options}} <- found["projectsV2"]["nodes"],
@@ -169,10 +170,26 @@ defmodule Koba.GitHub.Client do
     request = request(options)
     variables = %{owner: owner, name: name, after: nil}
 
-    with {:error, {:graphql, messages}} = error <- pages(request, @query, variables, []) do
-      if Enum.any?(messages, &(&1 =~ "read:project")),
-        do: read_without_board(request, repository, variables),
-        else: error
+    case pages(request, @query, variables, []) do
+      {:ok, %{issues: issues}} = result ->
+        refused = Enum.count(issues, &(&1.cycle["why"] == "no_access"))
+
+        if refused > 0 do
+          Logger.warning(
+            "#{repository}: the GitHub token cannot read the project board of #{refused} tickets, so their status is not known"
+          )
+        end
+
+        result
+
+      {:error, {:graphql, messages}} = error ->
+        # A classic token gets no data at all.
+        if Enum.any?(messages, &(&1 =~ "read:project")),
+          do: read_without_board(request, repository, variables),
+          else: error
+
+      error ->
+        error
     end
   end
 
@@ -294,6 +311,37 @@ defmodule Koba.GitHub.Client do
 
   defp refused_checks(_errors, _data), do: nil
 
+  # A fine-grained token can read the tickets and not their board. GitHub then gives the tickets, and an
+  # error for each one. Without the field, `cycle/1` says that the board is not known.
+  defp refused_items(errors, %{"repository" => %{"issues" => %{"nodes" => nodes}}} = data) do
+    refused =
+      for %{
+            "type" => "FORBIDDEN",
+            "path" => ["repository", "issues", "nodes", index, "projectItems" | _]
+          } <- errors,
+          do: index
+
+    if length(refused) == length(errors) do
+      nodes =
+        for {node, index} <- Enum.with_index(nodes),
+            do: if(index in refused, do: Map.delete(node, "projectItems"), else: node)
+
+      {:ok, put_in(data, ["repository", "issues", "nodes"], nodes)}
+    end
+  end
+
+  defp refused_items(_errors, _data), do: nil
+
+  # The boards that GitHub allows. When it refuses all of them, this is an error.
+  defp refused_boards(errors, %{"repository" => %{"projectsV2" => %{"nodes" => nodes}}} = data) do
+    refused? =
+      &match?(%{"type" => "FORBIDDEN", "path" => ["repository", "projectsV2", "nodes" | _]}, &1)
+
+    if Enum.all?(errors, refused?) and Enum.any?(nodes), do: {:ok, data}
+  end
+
+  defp refused_boards(_errors, _data), do: nil
+
   @doc "The counts of all repositories of an owner. The commits cover 30 days."
   @spec repositories(String.t(), keyword()) :: {:ok, [map()]} | {:error, term()}
   def repositories(owner, options \\ []) do
@@ -344,7 +392,7 @@ defmodule Koba.GitHub.Client do
   end
 
   defp pages(request, query, variables, issues) do
-    with {:ok, repository} <- post(request, query, variables, "repository") do
+    with {:ok, repository} <- post(request, query, variables, "repository", &refused_items/2) do
       page = repository["issues"]
       issues = issues ++ Enum.map(page["nodes"], &issue/1)
 

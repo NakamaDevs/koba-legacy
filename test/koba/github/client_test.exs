@@ -1,6 +1,8 @@
 defmodule Koba.GitHub.ClientTest do
   use ExUnit.Case, async: true
 
+  import ExUnit.CaptureLog
+
   alias Koba.GitHub.Client
 
   defp respond(conn, issues, page) do
@@ -451,6 +453,74 @@ defmodule Koba.GitHub.ClientTest do
       assert "Resource not accessible: oid" in messages
       assert {:error, {:graphql, _}} = refused([refusal("statusCheckRollup", "INTERNAL")])
       assert {:error, {:graphql, ["Bad"]}} = refused([%{message: "Bad"}])
+    end
+  end
+
+  describe "K53-AC4 GitHub refuses the project board" do
+    @refused "Resource not accessible by personal access token"
+
+    defp answer(nodes, errors) do
+      page = %{pageInfo: %{hasNextPage: false, endCursor: nil}, nodes: nodes}
+      repository = %{refs: %{nodes: [%{name: "v1.0.0"}]}, issues: page}
+
+      Req.Test.stub(__MODULE__, fn conn ->
+        Req.Test.json(conn, %{data: %{repository: repository}, errors: errors})
+      end)
+
+      Client.read("example/repo", token: "synthetic", plug: {Req.Test, __MODULE__})
+    end
+
+    defp no_board(index, path \\ ["projectItems", "nodes", 0]) do
+      path = ["repository", "issues", "nodes", index | path]
+      %{type: "FORBIDDEN", path: path, message: @refused}
+    end
+
+    test "the tickets stay, and the board is not known" do
+      milestone = %{dueOn: "2027-02-01T00:00:00Z"}
+      refused = Map.merge(issue_node(1), %{projectItems: %{nodes: [nil]}, milestone: milestone})
+      none = Map.put(issue_node(2), :projectItems, nil)
+      seen = issue_node(3)
+
+      log =
+        capture_log(fn ->
+          assert {:ok, %{issues: [one, two, three], tags: ["v1.0.0"]}} =
+                   answer([refused, none, seen], [no_board(0), no_board(1, ["projectItems"])])
+
+          for issue <- [one, two] do
+            assert issue.cycle == %{"source" => nil, "why" => "no_access"}
+            assert {issue.board_status, issue.board_status_at, issue.priority} == {nil, nil, nil}
+          end
+
+          assert {one.title, one.due} == {"Synthetic 1", "2027-02-01"}
+          assert three.board_status == "In Progress"
+          assert %{"source" => "status", "current" => true} = three.cycle
+        end)
+
+      assert log =~ "example/repo"
+      assert log =~ "2 tickets"
+    end
+
+    test "another refused field, or another error, is an error" do
+      nodes = [Map.put(issue_node(1), :projectItems, %{nodes: [nil]})]
+      assert {:error, {:graphql, _}} = answer(nodes, [no_board(0), no_board(0, ["comments"])])
+      assert {:error, {:graphql, _}} = answer(nodes, [%{no_board(0) | type: "INTERNAL"}])
+    end
+
+    test "the statuses of the boards that GitHub allows" do
+      error =
+        &%{type: "FORBIDDEN", path: ["repository", "projectsV2", "nodes", &1], message: @refused}
+
+      board = %{field: %{options: [%{name: "Todo"}]}}
+
+      read = fn nodes, errors ->
+        data = %{repository: %{projectsV2: %{nodes: nodes}}}
+        Req.Test.stub(__MODULE__, &Req.Test.json(&1, %{data: data, errors: errors}))
+        Client.statuses("example/repo", token: "synthetic", plug: {Req.Test, __MODULE__})
+      end
+
+      assert read.([nil, board], [error.(0)]) == {:ok, ["Todo"]}
+      # The setup says this error to the owner.
+      assert read.([nil], [error.(0)]) == {:error, {:graphql, [@refused]}}
     end
   end
 
