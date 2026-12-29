@@ -31,7 +31,11 @@ defmodule Koba.RealRestartTest do
     log = File.stream!(Path.join(root, "koba.log"), [:append])
 
     spawn(fn ->
-      System.cmd("mix", ["run", "--no-start", "--no-compile", "evidence/k48/koba.exs", root, @port],
+      # An own process group, as `scripts/local.pl` gives to the Koba of the owner.
+      group = ["-e", "setpgrp(0, 0); exec @ARGV or die"]
+      koba = ["mix", "run", "--no-start", "--no-compile", "evidence/k48/koba.exs", root, @port]
+
+      System.cmd("perl", group ++ koba,
         into: log,
         stderr_to_stdout: true,
         env: [{"MIX_ENV", "test"}]
@@ -52,8 +56,14 @@ defmodule Koba.RealRestartTest do
       reraise error, __STACKTRACE__
   end
 
+  # TERM goes to Koba, as in `scripts/local.pl`. KILL goes to its whole group, and the programs of the steps
+  # are not in it.
   defp stop!(pid, signal) do
-    {_, 0} = Command.run(["kill", "-" <> signal, pid])
+    {group, 0} = Command.run(["ps", "-o", "pgid=", "-p", pid])
+    {own, 0} = Command.run(["ps", "-o", "pgid=", "-p", System.pid()])
+    assert String.trim(group) != String.trim(own)
+    whom = if signal == "KILL", do: "-" <> String.trim(group), else: pid
+    {_, 0} = Command.run(["kill", "-s", signal, "--", whom])
     wait_until(fn -> elem(Command.run(["kill", "-0", pid]), 1) != 0 end, 1_000)
   end
 

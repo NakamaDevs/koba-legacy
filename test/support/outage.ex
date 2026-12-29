@@ -9,7 +9,11 @@ defmodule Koba.Outage do
   alias Ecto.Adapters.Postgres
   alias Koba.Repo
 
-  @doc "Starts all. The options are for the tests of a start: `up?: false` starts without the database."
+  @doc """
+  Starts all. The options are for the tests of a start: `up?: false` starts without the database, and `koba`
+  says what starts. `:parts` is without `Koba.Alone`, `:own` is with it and does not wait for the end of the
+  start, and `:server` has the parts of a server.
+  """
   def start!(options \\ []) do
     config = Repo.config()
     name = "koba_test_outage_#{System.pid()}_#{System.unique_integer([:positive])}"
@@ -49,7 +53,12 @@ defmodule Koba.Outage do
     call(peer, __MODULE__, :migrate, [direct])
     outage = %{peer: peer, proxy: proxy}
     if options[:up?] == false, do: stop(outage)
-    call(peer, __MODULE__, :boot, [])
+    koba = options[:koba] || :parts
+
+    if koba == :own,
+      do: call(peer, :erlang, :spawn, [__MODULE__, :boot, [koba]]),
+      else: call(peer, __MODULE__, :boot, [koba])
+
     outage
   end
 
@@ -94,7 +103,7 @@ defmodule Koba.Outage do
   end
 
   @doc "The same specifications as in the real Koba, below a supervisor with the same limits."
-  def boot do
+  def boot(koba) do
     needed = [
       Repo,
       Koba.Jido,
@@ -104,8 +113,11 @@ defmodule Koba.Outage do
       Koba.Work.Server
     ]
 
+    needed = if koba == :own, do: [Koba.Alone | needed], else: needed
+    all = if koba == :server, do: Koba.Application.server(), else: Koba.Application.children(true)
+
     children =
-      for child <- Koba.Application.children(true),
+      for child <- all,
           spec = Supervisor.child_spec(child, []),
           spec.id in needed or match?({Phoenix.PubSub, _}, child),
           do: spec

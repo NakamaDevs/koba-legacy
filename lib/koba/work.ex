@@ -934,10 +934,16 @@ defmodule Koba.Work do
     path =
       (System.get_env("PATH") || "")
       |> String.split(":")
-      |> Enum.reject(&(&1 =~ "/mise/installs/"))
+      |> Enum.reject(&(&1 =~ "/mise/installs/" or release?(&1)))
       |> Enum.join(":")
 
     [{"PATH", path}] ++ Application.get_env(:koba, :work_environment, [])
+  end
+
+  # A release puts its own Erlang first.
+  defp release?(folder) do
+    root = System.get_env("RELEASE_ROOT")
+    root not in [nil, ""] and String.starts_with?(folder, root <> "/")
   end
 
   @doc "The home folder of the programs. Koba has its files in `.koba` there."

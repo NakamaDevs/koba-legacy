@@ -2,7 +2,7 @@ defmodule Koba.OutageTest do
   @moduledoc "A database without an answer. See `docs/specs/k46-stay-up-on-a-busy-computer.md`."
   use ExUnit.Case, async: false
 
-  import Koba.AgentFixture, only: [wait_until: 1, read: 2]
+  import Koba.AgentFixture, only: [wait_until: 1, wait_until: 2, read: 2]
 
   alias Koba.{AgentFixture, Outage, Repo, Work}
   alias Koba.Work.{Attempts, Run, Server}
@@ -141,5 +141,32 @@ defmodule Koba.OutageTest do
     wait_until(fn -> Outage.call(outage, :sys, :get_state, [Server]).started? end)
     wait_until(fn -> Outage.call(outage, Process, :whereis, [Koba.Tasks.Server]) != nil end)
     assert server(outage) == before
+  end
+
+  defp there?(outage, name), do: is_pid(Outage.call(outage, Process, :whereis, [name]))
+
+  test "K46-AC3 K51 Koba waits for the database before its first part, and then all starts" do
+    outage = Outage.start!(up?: false, koba: :own)
+    Process.sleep(3_000)
+    assert there?(outage, Koba.Supervisor)
+    # Koba does not know yet if it is alone, so no part works.
+    refute there?(outage, Koba.Jido)
+    refute there?(outage, Server)
+
+    Outage.back(outage)
+    # The connection of `Koba.Alone` can wait 30 seconds before its next try.
+    wait_until(fn -> there?(outage, Koba.Jido) and there?(outage, Server) end, 4_000)
+  end
+
+  test "K46-AC3 a server starts without the database, and Jido comes later" do
+    outage = Outage.start!(up?: false, koba: :server)
+    assert there?(outage, Koba.Supervisor)
+    assert there?(outage, Koba.Work.Programs)
+    Process.sleep(1_500)
+    assert there?(outage, Koba.Supervisor)
+    refute there?(outage, Koba.Jido)
+
+    Outage.back(outage)
+    wait_until(fn -> there?(outage, Koba.Jido) end)
   end
 end

@@ -80,6 +80,14 @@ defmodule KobaWeb.Layouts do
       {render_slot(@inner_block)}
     </main>
 
+    <footer
+      :if={!@server?}
+      id="koba-version"
+      class="mx-auto max-w-6xl px-4 pb-8 text-xs text-muted-foreground sm:px-6"
+    >
+      Koba {Koba.Release.name()}
+    </footer>
+
     <.work_dialog :if={@work} work={@work} />
     <.notices_panel :if={@work[:notices]} notices={@work.notices} act?={@work.computers?} />
     <.flash_group flash={@flash} />

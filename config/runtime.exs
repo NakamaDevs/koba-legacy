@@ -62,9 +62,21 @@ if config_env() != :test do
   end
 end
 
+# See docs/specs/k51-fast-restart.md. scripts/local.pl gives these values.
+if config_env() == :local do
+  config :koba, KobaWeb.Endpoint, secret_key_base: System.fetch_env!("SECRET_KEY_BASE")
+end
+
+# Another database, for example for a development copy next to the Koba that works.
+if config_env() in [:dev, :local] do
+  if url = System.get_env("KOBA_DATABASE_URL") do
+    config :koba, Koba.Repo, url: url
+  end
+end
+
 if config_env() == :dev do
-  # A second Koba, for a test in the browser, needs its own database.
-  if url = System.get_env("KOBA_DATABASE_URL"), do: config(:koba, Koba.Repo, url: url)
+  # The file watcher gives full paths.
+  here = Regex.escape(File.cwd!())
 
   # Reload browser tabs when matching files change.
   config :koba, KobaWeb.Endpoint,
@@ -73,10 +85,10 @@ if config_env() == :dev do
       # Only the files of this checkout: an agent changes files in .worktrees.
       patterns: [
         # Static assets, except user uploads
-        ~r"^priv/static/(?!uploads/).*\.(js|css|png|jpeg|jpg|gif|svg)$"E,
+        ~r"^#{here}/priv/static/(?!uploads/).*\.(js|css|png|jpeg|jpg|gif|svg)$"E,
         # Router, Controllers, LiveViews and LiveComponents
-        ~r"^lib/koba_web/router\.ex$"E,
-        ~r"^lib/koba_web/(controllers|live|components)/.*\.(ex|heex)$"E
+        ~r"^#{here}/lib/koba_web/router\.ex$"E,
+        ~r"^#{here}/lib/koba_web/(controllers|live|components)/.*\.(ex|heex)$"E
       ]
     ]
 end

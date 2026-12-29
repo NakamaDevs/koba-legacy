@@ -51,6 +51,7 @@ earlier one then names it.
 | [K48](k48-durable-steps.md) | A step goes on when Koba stops | [#100](https://github.com/NakamaDevs/koba/issues/100) | |
 | [K49](k49-notifications-and-discord.md) | Keep each notification, and ask the owner in Discord | [#86](https://github.com/NakamaDevs/koba/issues/86), [#104](https://github.com/NakamaDevs/koba/issues/104) | `v0.31.0` |
 | [K50](k50-model-of-a-step.md) | A model for each step, and a better one after a failure | [#103](https://github.com/NakamaDevs/koba/issues/103) | `v0.30.0` |
+| [K51](k51-fast-restart.md) | Run Koba as a built release, with a fast restart | [#71](https://github.com/NakamaDevs/koba/issues/71) | `v0.31.0` |
 | [K53](k53-say-why-a-read-failed.md) | Say why a read failed | [#107](https://github.com/NakamaDevs/koba/issues/107) | part 1: `v0.29.0`, the rest: `v0.30.0` |
 
 ## Not written yet

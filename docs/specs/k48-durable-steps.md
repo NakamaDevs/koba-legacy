@@ -48,6 +48,8 @@ So Jido alone does not keep a program alive. A headless session is a child of Ko
 11. **A program that works takes a place of the agents** after a new start, but its end does not wait for a place.
 12. **A heavy step without a place (K46) ends its turn,** and the run waits. The server wakes it when there is a
    place. An outage of the database gives the run a new turn, and the server goes on with it after the outage.
+13. **A `Koba.Keeper` holds Jido,** because Jido asks the database at its start. A step that needs Jido before that
+   waits, as in an outage.
 
 ## Which steps go together
 
@@ -66,6 +68,8 @@ So Jido alone does not keep a program alive. A headless session is a child of Ko
 - When Koba stops between the end of a wait for a limit of Claude and the next turn, the step can count one
   failure, and Koba tries it again.
 - The states of ended turns stay in the table of Jido.
+- Koba on the computer of the owner opens no page until the database answers, because `Koba.Alone` (K51) must
+  first know that no other Koba works. The programs of the steps go on in this time. A server has no such wait.
 
 ## Later
 

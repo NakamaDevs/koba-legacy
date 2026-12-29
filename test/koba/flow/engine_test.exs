@@ -288,8 +288,8 @@ defmodule Koba.Flow.EngineTest do
 
     File.rm!(Path.join(root, "wait"))
     ended(run)
-    key = "slow:#{attempt.id}"
-    assert [%{count: 1}] = Repo.all(Koba.Notices.Notice) |> Enum.filter(&(&1.key == key))
+    slow = for %{key: "slow:" <> _} = notice <- Repo.all(Koba.Notices.Notice), do: notice
+    assert [%{count: 1, text: "Step 7: One command is slow."}] = slow
   end
 
   test "K48-AC5 an answer in the database before a stop is not lost", %{root: root} do
