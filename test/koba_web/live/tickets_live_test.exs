@@ -156,6 +156,44 @@ defmodule KobaWeb.TicketsLiveTest do
     assert html =~ "1 commit"
   end
 
+  test "K39-AC1 K39-AC3 K39-AC4 a pull request gives the state and the step", %{conn: conn} do
+    pull = %{
+      "number" => 5,
+      "title" => "Synthetic change",
+      "url" => "https://example.test/pull/5",
+      "draft" => false,
+      "branch" => "fix/GH-2",
+      "base" => "main",
+      "updated_at" => DateTime.to_iso8601(DateTime.utc_now()),
+      "merged_at" => nil,
+      "conflict" => false,
+      "review" => "APPROVED",
+      "checks" => "FAILURE",
+      "closes" => []
+    }
+
+    {:ok, list, _html} = live(conn, ~p"/tickets")
+    row = "#ticket-example-repo-2"
+    Koba.Pulls.observe(["example/repo"], fn _, _ -> {:ok, [pull]} end)
+    assert has_element?(list, row <> " [data-state-badge]", "verifying")
+    assert has_element?(list, row <> " [data-step='10']", "Review")
+    assert has_element?(list, row <> " [data-column=pulls]", "failed check")
+    assert has_element?(list, row <> " [data-column=pulls] [data-signs]", "approved")
+    # The comment of this one waits for the owner.
+    assert has_element?(list, "#ticket-example-repo-1 [data-state-badge]", "accepting")
+
+    {:ok, view, html} = live(conn, ~p"/tickets/example/repo/2")
+    assert html =~ "work_evidence"
+    assert html =~ "example/repo #5 (failed check, approved) is ready for review"
+    assert has_element?(view, "[data-state-badge]", "verifying")
+    assert has_element?(view, ~s([data-pull="example/repo#5"] [data-signs]), "approved")
+    assert has_element?(view, "#steps li[aria-current=step]", "Review")
+
+    # It is no draft and no evidence any more: the next read does not have it.
+    Koba.Pulls.observe(["example/repo"], fn _, _ -> {:ok, []} end)
+    assert has_element?(list, row <> " [data-state-badge]", "unknown")
+  end
+
   test "worktrees with nothing new share one line", %{conn: conn} do
     clean = %{"branch" => "x", "folder" => "x", "commits" => 0, "changes" => 0}
     work = %{"1" => [clean, clean, %{clean | "commits" => 2}]}

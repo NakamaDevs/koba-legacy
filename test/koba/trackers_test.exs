@@ -84,6 +84,25 @@ defmodule Koba.TrackersTest do
              Trackers.read("Example/app", config, {:ok, %{}}, github)
   end
 
+  test "K39-AC6 a file that does not use Linear gives no read of other tickets" do
+    never = fn _, _, _ -> flunk("There must be no read") end
+
+    for linear <- [nil, %{"tickets" => "active"}] do
+      map = %{"schema_version" => 1, "repositories" => [%{"repository" => "example/one"}]}
+      {:ok, config} = Config.normalize(if linear, do: Map.put(map, "linear", linear), else: map)
+      assert Trackers.unplaced(config, never) == {:ok, []}
+    end
+
+    # The projects of the file are not in the answer.
+    read = fn projects, %{"tickets" => "all"}, _options -> {:ok, projects} end
+    assert Trackers.unplaced(config(), read) == {:ok, ["shared", "own"]}
+
+    {:ok, only_teams} =
+      Config.normalize(%{"schema_version" => 1, "linear" => %{"teams" => ["APP"]}})
+
+    assert Trackers.unplaced(only_teams, read) == {:ok, []}
+  end
+
   test "K7-AC1 a repository has the tickets of both trackers" do
     github = fn _ -> {:ok, %{issues: [issue(7)], tags: ["v1"]}} end
     linear = {:ok, %{"example/app" => [issue("APP-1")], "example/server" => [issue("APP-2")]}}

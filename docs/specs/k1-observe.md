@@ -3,6 +3,7 @@
 Issue: #15. Release: `v0.1.0`. State: built. Later specs changed three parts: Koba reads
 more than one repository (K6), it reads Linear (K7), and it also looks at pull requests
 (K10). Issue #38 corrected the rules for a state: decisions 8 to 14, and AC9 to AC14.
+K39 also uses Git and the pull requests for the state, and it changes the order of "Waiting for you".
 
 ## Goal
 

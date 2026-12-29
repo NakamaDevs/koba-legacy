@@ -1,6 +1,7 @@
 # K10: Each ticket shows its pull requests
 
 Issue: #14. Release: `v0.6.0`. State: built. The owner asked for this on 2026-12-24.
+K39 also shows an approved review and passed checks, and uses an open pull request for the step.
 
 ## Goal
 

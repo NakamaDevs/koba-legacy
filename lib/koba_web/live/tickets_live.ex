@@ -1,7 +1,10 @@
 defmodule KobaWeb.TicketsLive do
   use KobaWeb, :live_view
 
-  alias Koba.{Board, Cleanup, Observer, Pulls, Tasks, Trackers, Workspace}
+  alias Koba.{Board, Cleanup, Cycle, Observer, Pulls, Tasks, Trackers, Unplaced, Workspace}
+
+  # The tickets of one project in the card of the tickets with no repository.
+  @unplaced 20
 
   # A browser needs seconds for a table with a thousand tickets.
   @limit 150
@@ -25,7 +28,7 @@ defmodule KobaWeb.TicketsLive do
 
     {:noreply,
      socket
-     |> assign(only: only, all?: params["all"] == "true")
+     |> assign(only: only, all?: params["all"] == "true", choice: choice(params))
      |> load()}
   end
 
@@ -80,7 +83,9 @@ defmodule KobaWeb.TicketsLive do
       unknown: if(only == [], do: [], else: Enum.map(unknown, &{&1, linear(report, &1)})),
       many?: length(board.repositories) > 1,
       done: Cleanup.report(only),
-      count: length(board.tickets),
+      closed: Cleanup.open_pulls(only, board.tickets),
+      # They belong to no repository, so a selection never has them.
+      unplaced: if(only == [], do: Unplaced.report(board.tickets)),
       config_error: report.config_error,
       key_missing?: Trackers.key_missing?(report.config)
     )
@@ -99,32 +104,25 @@ defmodule KobaWeb.TicketsLive do
       else: only ++ [name]
   end
 
-  defp all_path([]), do: ~p"/tickets?all=true"
-  defp all_path(only), do: ~p"/tickets?#{[repos: Enum.join(only, ","), all: true]}"
-
   defp missing(%{missing_releases: []}), do: nil
   defp missing(%{missing_releases: missing}), do: Enum.join(missing, ", ")
-
-  # Tickets that nobody started are the last, and before them the ones that are done.
-  defp rank(ticket) do
-    group =
-      cond do
-        Board.idle?(ticket) -> 2
-        ticket.finding.state == :done -> 1
-        true -> 0
-      end
-
-    {group, ticket.finding.state, ticket.repository, Board.order(ticket.number)}
-  end
 
   @impl true
   def render(assigns) do
     # Not with the name of the saved value: LiveView would compare it with that one, and not with the
     # last one on the page.
     board = Board.with_agents(assigns.report, assigns.work)
-    tickets = Enum.sort_by(board.tickets, &rank/1)
-    tickets = if assigns.all?, do: tickets, else: Enum.take(tickets, @limit)
-    assigns = assign(assigns, board: board, tickets: tickets)
+    %{show: show, order: order} = assigns.choice
+    shown = board.tickets |> Cycle.show(show) |> Cycle.sort(order)
+    tickets = if assigns.all?, do: shown, else: Enum.take(shown, @limit)
+
+    assigns =
+      assign(assigns,
+        board: board,
+        waiting: board.waiting |> Cycle.show(show) |> Cycle.sort_waiting(order),
+        count: length(shown),
+        tickets: tickets
+      )
 
     ~H"""
     <Layouts.app flash={@flash} work={@work}>
@@ -161,7 +159,7 @@ defmodule KobaWeb.TicketsLive do
 
       <nav id="filter" aria-label="Repositories" class="flex flex-wrap gap-2">
         <.link
-          patch={tickets_path([])}
+          patch={choice_path(~p"/tickets", @choice)}
           aria-current={@only == [] && "true"}
           class={button_variant(%{variant: chip(@only == []), size: "sm"})}
         >
@@ -169,7 +167,7 @@ defmodule KobaWeb.TicketsLive do
         </.link>
         <.link
           :for={name <- @only}
-          patch={tickets_path(toggle(@only, name))}
+          patch={choice_path(~p"/tickets", @choice, toggle(@only, name))}
           aria-current="true"
           class={button_variant(%{variant: "default", size: "sm"})}
         >
@@ -182,7 +180,7 @@ defmodule KobaWeb.TicketsLive do
           <div class="mt-2 flex flex-wrap gap-2">
             <.link
               :for={name <- @others}
-              patch={tickets_path(toggle(@only, name))}
+              patch={choice_path(~p"/tickets", @choice, toggle(@only, name))}
               class={button_variant(%{variant: "outline", size: "sm"})}
             >
               {name}
@@ -190,6 +188,13 @@ defmodule KobaWeb.TicketsLive do
           </div>
         </details>
       </nav>
+
+      <.cycle_filter
+        page={~p"/tickets"}
+        choice={@choice}
+        repositories={@only}
+        tickets={@board.tickets}
+      />
 
       <.config_notice error={@config_error} />
 
@@ -215,11 +220,17 @@ defmodule KobaWeb.TicketsLive do
         </.alert_description>
       </.alert>
 
-      <.waiting_card tickets={@board.waiting} repository?={@many?} work={@work} />
+      <.closed_with_pulls tickets={@closed} />
+
+      <.waiting_card tickets={@waiting} repository?={@many?} work={@work} />
 
       <.card>
         <.card_header>
-          <.card_title class="text-lg">All open tickets ({@count})</.card_title>
+          <.card_title class="text-lg">
+            {if @count == length(@board.tickets),
+              do: "All open tickets",
+              else: "Tickets of the current cycle"} ({@count})
+          </.card_title>
         </.card_header>
         <.card_content class="overflow-x-auto">
           <.table class="[&_th]:px-3 [&_td]:px-3">
@@ -247,6 +258,7 @@ defmodule KobaWeb.TicketsLive do
                   >
                     {number(ticket.number)} {ticket.title}
                   </.link>
+                  <.plan_line ticket={ticket} />
                   <div class="max-w-md">
                     <.question_line asking={Koba.Work.of(@work.asking, ticket)} />
                   </div>
@@ -269,13 +281,18 @@ defmodule KobaWeb.TicketsLive do
             </.table_body>
           </.table>
           <p :if={@count > length(@tickets)} id="more-tickets" class="pt-4 text-sm">
-            The first {length(@tickets)} are here. Tickets that nobody started are last.
-            <.link patch={all_path(@only)} class="underline underline-offset-4">
+            The first {length(@tickets)} in this order are here.
+            <.link
+              patch={choice_path(~p"/tickets", @choice, @only, all: true)}
+              class="underline underline-offset-4"
+            >
               Show all {@count}
             </.link>
           </p>
         </.card_content>
       </.card>
+
+      <.unplaced_card :if={@unplaced && @unplaced.count > 0} report={@unplaced} />
 
       <.card id="done">
         <.card_header>
@@ -348,6 +365,62 @@ defmodule KobaWeb.TicketsLive do
         </.card_content>
       </.card>
     </Layouts.app>
+    """
+  end
+
+  attr :report, :map, required: true
+
+  defp unplaced_card(assigns) do
+    assigns = assign(assigns, limit: @unplaced)
+
+    ~H"""
+    <.card id="unplaced">
+      <.card_header>
+        <.card_title class="text-lg">Tickets with no repository ({@report.count})</.card_title>
+        <.card_description>
+          These tickets are open in Linear, but Koba cannot say which repository has them. No other
+          list has them. Last read: {read_time(@report.read_at)}
+        </.card_description>
+      </.card_header>
+      <.card_content>
+        <ul class="divide-y">
+          <li
+            :for={group <- @report.groups}
+            data-project={(group.project && group.project["id"]) || "none"}
+            class="space-y-2 py-4 text-sm first:pt-0 last:pb-0"
+          >
+            <p :if={group.project}>
+              <span class="font-medium">{group.project["name"]} ({length(group.tickets)}):</span>
+              this project is not in koba.json. Add this text to <code>linear_projects</code>
+              of its repository:
+            </p>
+            <pre
+              :if={group.text}
+              class="overflow-x-auto rounded-md bg-muted p-3 text-xs select-all"
+              phx-no-format
+            >{group.text}</pre>
+            <p :if={!group.project}>
+              <span class="font-medium">No project ({length(group.tickets)}):</span>
+              these tickets have no project in Linear. Give each one a project, or name a branch with
+              its number.
+            </p>
+            <details>
+              <summary class="cursor-pointer">{plural(length(group.tickets), "ticket")}</summary>
+              <ul class="mt-2 space-y-1">
+                <li :for={ticket <- Enum.take(group.tickets, @limit)}>
+                  <a href={ticket.url} class="underline-offset-4 hover:underline">
+                    {ticket.number} {ticket.title}
+                  </a>
+                </li>
+                <li :if={length(group.tickets) > @limit} class="text-muted-foreground">
+                  and {length(group.tickets) - @limit} more
+                </li>
+              </ul>
+            </details>
+          </li>
+        </ul>
+      </.card_content>
+    </.card>
     """
   end
 

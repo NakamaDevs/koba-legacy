@@ -607,6 +607,7 @@ defmodule KobaWeb.WorkComponents do
   defp event_name(%{"event" => "failed"}), do: "Error"
   defp event_name(%{"event" => "say"}), do: "Claude"
   defp event_name(%{"event" => "retry"}), do: "No answer"
+  defp event_name(%{"event" => "slow"}), do: "Slow command"
   defp event_name(%{"event" => "result", "error" => _}), do: "Error"
   defp event_name(%{"event" => "result"}), do: "Result"
   defp event_name(%{"event" => "refused", "tool" => "StructuredOutput"}), do: "Wrong result"

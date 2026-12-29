@@ -28,6 +28,25 @@ defmodule Koba.Tickets.StoreTest do
     assert parts(7, nil) == []
   end
 
+  test "K39-AC8 keeps whose ticket it is, and its priority" do
+    old = dump(7, nil)
+    assert %{assigned: nil, priority: nil} = Store.load(Map.drop(old, ["assigned", "priority"]))
+
+    for assigned <- [:me, :other, :nobody, nil] do
+      issue = %Issue{
+        number: 7,
+        title: "Synthetic",
+        url: "u",
+        created_at: ~U[2026-12-14 08:00:00Z],
+        assigned: assigned,
+        priority: 2
+      }
+
+      saved = issue |> Store.dump(%Finding{state: :new, rule: "x"}) |> Jason.encode!()
+      assert %{assigned: ^assigned, priority: 2} = saved |> Jason.decode!() |> Store.load()
+    end
+  end
+
   test "a ticket that an older Koba saved has no parts" do
     assert 7 |> dump("Parts: apps/web") |> Map.delete("parts") |> Store.load() |> Map.get(:parts) ==
              []
