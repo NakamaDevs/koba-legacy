@@ -11,7 +11,7 @@ defmodule Koba.Flow.JidoDurableTest do
   alias Jido.{Durable, Signal}
   alias Koba.{DurableFixture, DurableTimerFixture, Repo}
 
-  @moduletag :tmp_dir
+  setup {Koba.FolderFixture, :folder}
 
   setup do
     Sandbox.mode(Repo, :auto)
