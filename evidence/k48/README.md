@@ -1,7 +1,8 @@
 # K48: A stop of a real Koba in the middle of each kind of step
 
 `real_restart_test.exs` starts a real Koba in its own process, with its own port, database, and workspace. It
-stops this Koba with `KILL` or `TERM` while a step works. Then the step ends without Koba, and Koba starts again.
+stops this Koba with `KILL` or `TERM` while a step works. Koba has its own process group, and `KILL` goes to the whole
+group. Then the step ends without Koba, and Koba starts again.
 
 The programs `claude`, `gh`, `mise`, and `rex` are synthetic. Git, PostgreSQL, Jido, and Koba are real. No real
 session of Claude Code was a part of this proof.
