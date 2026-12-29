@@ -2,13 +2,15 @@
 # event.pl, claude.pl, and worktree.sh into it, and for step 10 also gate.pl.
 #
 #   sh -c "$(cat start.sh)" koba ID CLONE FOLDER BRANCH PLACE START|RESUME MAY_PUSH NAME PROMPT PORT \
-#     DEFAULT_BRANCH [ATTEMPT STEP PROGRAMS SCHEMA]
+#     DEFAULT_BRANCH [ATTEMPT STEP PROGRAMS SCHEMA MODEL]
 #
-# A run with steps gives the last four. ATTEMPT is also the ID of the conversation. PROGRAMS has one
-# line for each program that only Koba starts. SCHEMA is the form of the result.
+# A run with steps gives the last five. ATTEMPT is also the ID of the conversation. PROGRAMS has one
+# line for each program that only Koba starts. SCHEMA is the form of the result. An empty MODEL is the
+# default of Claude Code.
 set -eu
 id=$1 clone=$2 folder=$3 branch=$4 place=$5 how=$6 may_push=$7 name=$8 prompt=$9 port=${10}
 default=${11} attempt=${12:-} step=${13:-} programs=${14:-} schema=${15:-}
+model=${16:-}
 
 umask 077
 all=$HOME/.koba/runs/$id
@@ -123,7 +125,7 @@ fi
 
 if [ -n "$attempt" ]; then
   printf '%s\n' "$prompt" > "$run/prompt"
-  exec perl "$run/claude.pl" "$place" "$attempt" "$how" "$name" "$clone"
+  exec perl "$run/claude.pl" "$place" "$attempt" "$how" "$name" "$clone" "$model"
 fi
 set -- "$@" --settings "$run/settings.json" --name "$name"
 

@@ -18,6 +18,7 @@ defmodule Koba.Work.Runner do
     Decision,
     Events,
     Evidence,
+    Models,
     Next,
     Notice,
     Outcome,
@@ -252,7 +253,12 @@ defmodule Koba.Work.Runner do
 
     limit = if kind == "program", do: limit(run, step, instructions)
 
-    case insert(run, attempts, step, kind, state: state, prompt: prompt || "", limit: limit) do
+    model =
+      if kind != "program", do: Models.choose(Work.setting().models, attempts, step, kind)
+
+    fields = [state: state, prompt: prompt || "", limit: limit, asked_model: model]
+
+    case insert(run, attempts, step, kind, fields) do
       {:ok, attempt} ->
         launch(run, attempts ++ [attempt], attempt, "start", attempt.prompt, instructions)
 
@@ -956,6 +962,7 @@ defmodule Koba.Work.Runner do
     if run && Repo.get(Attempt, attempt.id).seen == attempt.seen && changes.events != run.events do
       waits = if changes[:state] == "waits", do: waits(Map.merge(attempt, changes))
       Work.save(run, events: changes.events, message: waits)
+      if changes[:model], do: Attempts.update(attempt, model: changes.model)
       true
     end
   end

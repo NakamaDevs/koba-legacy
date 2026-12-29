@@ -1,7 +1,7 @@
 # Runs the Claude session of one step, shows its stream as text, and gives its result to Koba. See
 # docs/specs/k23-steps-to-the-end.md.
 #
-#   perl claude.pl rex|headless ID start|resume NAME CLONE
+#   perl claude.pl rex|headless ID start|resume NAME CLONE [MODEL]
 #
 # Its folder has prompt, schema.json, settings.json, and event.pl. It works in the worktree. On Rex it
 # waits for a message after a turn without a result, and each line of the terminal is one message.
@@ -12,7 +12,7 @@ use File::Basename;
 use JSON::PP;
 use POSIX qw(WNOHANG);
 
-my ($place, $id, $how, $name, $clone) = @ARGV;
+my ($place, $id, $how, $name, $clone, $model) = @ARGV;
 my $run  = dirname(__FILE__);
 my $json = JSON::PP->new->utf8;
 # After these errors the same conversation goes on, but not after so many of them. Koba puts both here,
@@ -23,6 +23,8 @@ my $turns = '@TURNS@';
 my $end = $ENV{KOBA_END} // 60;
 my ($errors, $missing) = (0, 0);
 my ($plain, $resets, $error, $result, $worked);
+# The model that Claude Code said last. It can change it by itself.
+my $said = '';
 
 umask 077;
 $| = 1;
@@ -68,7 +70,7 @@ sub turn {
     my @command = ('claude', '--print', ($how eq 'start' ? '--session-id' : '--resume'), $id,
         '--settings', "$run/settings.json", '--name', $name, '--output-format', 'stream-json',
         '--verbose', '--json-schema', $schema, '--permission-mode', 'auto',
-        '--permission-prompts', 'none');
+        '--permission-prompts', 'none', length($model // '') ? ('--model', $model) : ());
 
     pipe(my $from, my $to) or die "no pipe: $!\n";
     my $pid = fork() // die "no process: $!\n";
@@ -167,6 +169,7 @@ sub line {
     return unless ref $data eq 'HASH';
     my ($type, $sub) = map { $_ // '' } @$data{qw(type subtype)};
 
+    says_model($data->{model}) if $type eq 'system' && $sub eq 'init';
     if ($type eq 'result') { $result = $data }
     elsif ($type eq 'rate_limit_event') {
         my $info = $data->{rate_limit_info} || {};
@@ -189,6 +192,8 @@ sub message {
     my ($data, $type) = @_;
     my $inside = $data->{parent_tool_use_id};
     $error = $data->{error} if $data->{error} && !$inside;
+    says_model($data->{message}{model})
+        if $type eq 'assistant' && !$inside && ref $data->{message} eq 'HASH';
     my $parts = ref $data->{message} eq 'HASH' ? $data->{message}{content} : undef;
     for my $part (ref $parts eq 'ARRAY' ? grep { ref eq 'HASH' } @$parts : ()) {
         my $kind = $part->{type} // '';
@@ -212,6 +217,13 @@ sub message {
             one('  ', "\x{2717} " . ($content // ''));
         }
     }
+}
+
+# An error of Claude Code itself has the name <synthetic>.
+sub says_model {
+    my ($name) = @_;
+    return if !defined $name || ref $name || $name eq $said || $name !~ m{\A[\w.:/\@\[\]-]{1,200}\z}a;
+    note('model', $said = $name);
 }
 
 sub one {
