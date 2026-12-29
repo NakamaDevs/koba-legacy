@@ -57,6 +57,15 @@ if config_env() != :test do
   end
 end
 
+# See docs/specs/k51-fast-restart.md. scripts/local.pl gives these values.
+if config_env() == :local do
+  config :koba, KobaWeb.Endpoint, secret_key_base: System.fetch_env!("SECRET_KEY_BASE")
+
+  if url = System.get_env("KOBA_DATABASE_URL") do
+    config :koba, Koba.Repo, url: url
+  end
+end
+
 if config_env() == :dev do
   # Reload browser tabs when matching files change.
   config :koba, KobaWeb.Endpoint,

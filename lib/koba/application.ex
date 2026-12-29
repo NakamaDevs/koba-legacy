@@ -51,12 +51,12 @@ defmodule Koba.Application do
   end
 
   @doc """
-  The processes in start order. Jido reads its agents through the repo, and the key of the API is there
+  The processes in start order. `Koba.Alone` stops a second Koba before it can write. Jido reads its agents through the repo, and the key of the API is there
   before the first request, and so is the process that knows the connected computers. A test has no Jido here, and makes no key in the home folder of the owner.
   """
   def children(start_jido?) do
     [KobaWeb.Telemetry, TwMerge.Cache, Koba.Repo] ++
-      if(start_jido?, do: [Koba.Jido], else: []) ++
+      if(start_jido?, do: [Koba.Alone, Koba.Jido], else: []) ++
       [
         {DNSCluster, query: Application.get_env(:koba, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: Koba.PubSub}
