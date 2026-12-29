@@ -46,6 +46,7 @@ earlier one then names it.
 | [K39](k39-correct-ticket-states.md) | Show what the evidence says about each ticket | none | the next one |
 | [K42](k42-no-loop.md) | Ask one time about what no test can prove, in plain words | [#97](https://github.com/NakamaDevs/koba/issues/97) | `v0.28.1` |
 | [K47](k47-current-cycle-first.md) | Show the current cycle first, by priority and date | [#92](https://github.com/NakamaDevs/koba/issues/92) | the next one |
+| [K52](k52-read-everything-through-mcp.md) | Read all that the pages show through MCP, the API, and the command | [#109](https://github.com/NakamaDevs/koba/issues/109) | the next one |
 
 ## Not written yet
 
