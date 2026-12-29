@@ -12,6 +12,12 @@ database in the PostgreSQL of `compose.yaml`. It did not use the Koba on port 41
 | Backup of a database with the size of the one of the owner (54 MB) | 0.9 seconds |
 | Before, with `mise run server` | 66 to 86 seconds, from the issue |
 
+- **A broken version without a migration.** The version before worked again by itself.
+- **A broken version after a migration.** Koba stayed stopped, port 4171 gave no answer, and the text named the way back.
+- **The way back with data:** 5.4 and 4.1 seconds without an answer. The table of the migration and a row from after the
+  update were not there. The database from before the way back stayed with the name `koba_fast71_before_...`, and a
+  new backup had the same data.
+- **A second Koba with the same database,** on another port, did not start, and said why.
 - The time without an answer starts at the stop, and ends at the first page with the new version.
 - **A version that ends after its first answer.** The trial had no `gh` login. Then Koba answered, and ended some
   seconds later. The command waited, saw this, and said that the version is not good.
