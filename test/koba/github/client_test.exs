@@ -316,6 +316,7 @@ defmodule Koba.GitHub.ClientTest do
         nameWithOwner: "Example/#{variables["after"] || "first"}",
         url: "https://example.test",
         isArchived: false,
+        isPrivate: false,
         pushedAt: "2026-12-21T10:00:00Z",
         issues: %{totalCount: 32},
         pullRequests: %{totalCount: 5},
@@ -335,6 +336,9 @@ defmodule Koba.GitHub.ClientTest do
 
     assert %{"repository" => "Example/first", "issues" => 32, "pulls" => 5, "commits" => 7} =
              first
+
+    # K49-AC11: Koba sends the text of a public repository only.
+    assert first["private"] == false
 
     # An empty repository has no default branch.
     assert %{"repository" => "Example/second", "commits" => 0} = second

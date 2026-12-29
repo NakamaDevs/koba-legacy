@@ -55,8 +55,19 @@ defmodule Koba.Computers.Connections do
   @impl true
   def handle_info({:DOWN, monitor, :process, _pid, _reason}, connections) do
     {gone, others} = Map.split_with(connections, fn {_id, {_, known}} -> known == monitor end)
-    for {id, _} <- gone, do: changed(id)
+
+    for {id, _} <- gone do
+      changed(id)
+      Process.send_after(self(), {:gone, id}, Application.get_env(:koba, :computer_gone, 60_000))
+    end
+
     {:noreply, others}
+  end
+
+  # A computer that came back in this time gives no notification. See K49.
+  def handle_info({:gone, id}, connections) do
+    if not is_map_key(connections, id), do: saved(fn -> Koba.Notices.computer_gone(id) end)
+    {:noreply, connections}
   end
 
   def handle_info({:EXIT, _pid, _reason}, connections), do: {:noreply, connections}
@@ -66,8 +77,14 @@ defmodule Koba.Computers.Connections do
 
   # Without the database, the connections stay as they are, and only this time is missing.
   defp changed(id) do
-    Computers.seen(id, DateTime.utc_now())
-    Computers.broadcast(:computers_changed)
+    saved(fn ->
+      Computers.seen(id, DateTime.utc_now())
+      Computers.broadcast(:computers_changed)
+    end)
+  end
+
+  defp saved(function) do
+    function.()
   rescue
     error in [DBConnection.ConnectionError, Postgrex.Error] ->
       Logger.warning("Koba could not save the time of a connection: #{inspect(error.__struct__)}")

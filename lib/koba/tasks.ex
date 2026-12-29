@@ -492,6 +492,10 @@ defmodule Koba.Tasks do
       |> Repo.update!()
 
       broadcast(run.task_id)
+
+      # A bad end gives a warning, and `Koba.Tasks.Watcher` keeps it.
+      if state == "done" and not String.starts_with?(run.task_id, "read-"),
+        do: Koba.Notices.review(run, (find(run.task_id) || %{"name" => run.task_id})["name"])
     end
 
     :ok

@@ -48,6 +48,7 @@ earlier one then names it.
 | [K43](k43-end-a-command-that-waits.md) | End a command that waits for an input, and go on with the step | [#96](https://github.com/NakamaDevs/koba/issues/96) | `v0.29.0` |
 | [K46](k46-stay-up-on-a-busy-computer.md) | Stay up on a busy computer | [#78](https://github.com/NakamaDevs/koba/issues/78), [#105](https://github.com/NakamaDevs/koba/issues/105) | part 1: `v0.29.0`, part 2: `v0.30.0` |
 | [K47](k47-current-cycle-first.md) | Show the current cycle first, by priority and date | [#92](https://github.com/NakamaDevs/koba/issues/92) | part 1: `v0.29.0`, part 2: `v0.30.0` |
+| [K49](k49-notifications-and-discord.md) | Keep each notification, and ask the owner in Discord | [#86](https://github.com/NakamaDevs/koba/issues/86), [#104](https://github.com/NakamaDevs/koba/issues/104) | `v0.31.0` |
 | [K50](k50-model-of-a-step.md) | A model for each step, and a better one after a failure | [#103](https://github.com/NakamaDevs/koba/issues/103) | `v0.30.0` |
 | [K52](k52-read-everything-through-mcp.md) | Read all that the pages show through MCP, the API, and the command | [#109](https://github.com/NakamaDevs/koba/issues/109) | the next one |
 | [K53](k53-say-why-a-read-failed.md) | Say why a read failed | [#107](https://github.com/NakamaDevs/koba/issues/107) | part 1: `v0.29.0`, the rest: `v0.30.0` |
@@ -55,7 +56,7 @@ earlier one then names it.
 ## Not written yet
 
 These issues have the status `Needs spec` on the [board](../project-board.md). The next free
-number is K54. Other branches have K40, K41, K44, K45, and K48 to K52.
+number is K54. Other branches have K40, K41, K44, K45, K48, K51, and K52.
 
 | Issue | What the spec must decide |
 |---|---|

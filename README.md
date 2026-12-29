@@ -171,6 +171,14 @@ always starts by hand. It sends a report through Oshaberi after you confirm it, 
 Koba then asks 1Password at each start, and no file has the token) and [the threads](docs/specs/k15-step-by-hand.md) in
 `koba.json`.
 
+The bell shows what waits for you: a question of an agent, a failed run, a warning, a review that is ready, or a
+computer that disconnected. Koba keeps each one until you act. On the page "Notifications", you can also turn on
+Discord for a repository. Koba then sends each question and each failed run to its thread, with the same token. It is
+off at the start, and a private ticket gives only its number, the kind, and the links. In `discord` in `koba.json`,
+`feed` is the thread for a repository without its own one. `page` is the https address of Koba on your private network.
+With it, a message has a link to the ticket, and one that shows the run in the Rex app. For a click on the notification
+of macOS, install `terminal-notifier`. See [the rules](docs/specs/k49-notifications-and-discord.md).
+
 A repository can add to the instructions of an agent with files such as `.koba/steps/07.md`, and a
 part of it with `apps/web/.koba/steps/07.md`. A ticket names its parts in a line
 `Parts: apps/web`. See [the rules](docs/specs/k19-instruction-files.md).
@@ -397,6 +405,7 @@ mise run git-hooks:install   # run it before each push
 - [K43: end a command that waits for an input, and go on with the step](docs/specs/k43-end-a-command-that-waits.md)
 - [K46: stay up on a busy computer](docs/specs/k46-stay-up-on-a-busy-computer.md)
 - [K47: show the current cycle first, by priority and date](docs/specs/k47-current-cycle-first.md)
+- [K49: keep each notification, and ask the owner in Discord](docs/specs/k49-notifications-and-discord.md)
 - [K50: a model for each step, and a better one after a failure](docs/specs/k50-model-of-a-step.md)
 - [K52: read all that the pages show through MCP](docs/specs/k52-read-everything-through-mcp.md)
 - [K53: say why a read failed](docs/specs/k53-say-why-a-read-failed.md)
