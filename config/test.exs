@@ -60,3 +60,6 @@ config :koba, :model_look, {20, 100}
 
 # KOBA_TEST_DURABLE=1 runs the tests of the runner with durable steps. See docs/specs/k48-durable-steps.md.
 config :koba, durable_steps: System.get_env("KOBA_TEST_DURABLE") == "1"
+
+# A busy computer must not change what the tests see.
+config :koba, :work_measure, %{load: 0.0, processor: 0}

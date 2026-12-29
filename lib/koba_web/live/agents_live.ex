@@ -3,12 +3,15 @@ defmodule KobaWeb.AgentsLive do
   use KobaWeb, :live_view
 
   alias Koba.Work
+  alias Koba.Work.Heavy
 
   @impl true
   def mount(_params, _session, socket) do
     socket =
       assign(socket, page_title: "Agents", last_runs: Work.last(), setting: Work.setting())
 
+    socket = heavy(socket)
+    if connected?(socket) and socket.assigns.heavy, do: send(self(), :load)
     load? = connected?(socket) and not socket.assigns.work.server?
     {:ok, if(load?, do: KobaWeb.WorkHook.load_servers(socket), else: socket)}
   end
@@ -42,6 +45,23 @@ defmodule KobaWeb.AgentsLive do
     end
   end
 
+  # A number out of its range changes nothing. An empty load has the default value again.
+  def handle_event("save-heavy", %{"heavy" => params}, socket) do
+    load = String.trim(params["load"] || "")
+
+    with {places, ""} when places in 1..20 <- Integer.parse(params["places"] || ""),
+         {load, ""} when load == nil or load in 1..10_000 <-
+           if(load == "", do: {nil, ""}, else: Integer.parse(load)) do
+      :ok = Work.save_setting(heavy_steps: places, load_limit: load)
+
+      {:noreply,
+       socket |> assign(setting: Work.setting()) |> heavy() |> put_flash(:info, "Saved")}
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Write whole numbers: 1 to 20, and 1 to 10,000")}
+    end
+  end
+
   def handle_event("start-server", _params, socket) do
     socket =
       case Work.start_server() do
@@ -53,6 +73,21 @@ defmodule KobaWeb.AgentsLive do
       end
 
     {:noreply, KobaWeb.WorkHook.load_servers(socket)}
+  end
+
+  @doc false
+  def heavy(%{assigns: %{work: %{server?: true}}} = socket), do: assign(socket, heavy: nil)
+
+  # The load comes from a program, so a change of an agent does not read it again.
+  def heavy(socket) do
+    load = socket.assigns[:heavy] && socket.assigns.heavy.load
+    assign(socket, heavy: %{working: Heavy.working(), waiting: Heavy.waiting(), load: load})
+  end
+
+  @impl true
+  def handle_info(:load, socket) do
+    Process.send_after(self(), :load, 15_000)
+    {:noreply, assign(socket, heavy: %{socket.assigns.heavy | load: Heavy.load()})}
   end
 
   # Only the agent that asks has the line, and not an earlier one of the same ticket.
@@ -79,9 +114,14 @@ defmodule KobaWeb.AgentsLive do
             Start one from a ticket, or from a list of tickets.
           </p>
         </div>
-        <.link navigate={~p"/steps"} class={button_variant(%{variant: "outline", size: "sm"})}>
-          <.lucide name="lucide-list-checks" class="mr-2" /> Instructions of the steps
-        </.link>
+        <div class="flex flex-wrap gap-2">
+          <.link navigate={~p"/steps"} class={button_variant(%{variant: "outline", size: "sm"})}>
+            <.lucide name="lucide-list-checks" class="mr-2" /> Instructions of the steps
+          </.link>
+          <.link navigate={~p"/models"} class={button_variant(%{variant: "outline", size: "sm"})}>
+            <.lucide name="lucide-bot" class="mr-2" /> Models
+          </.link>
+        </div>
       </div>
 
       <.no_work_here :if={@work.server?} />
@@ -134,6 +174,74 @@ defmodule KobaWeb.AgentsLive do
         </.card_content>
       </.card>
 
+      <.card :if={@heavy} id="heavy">
+        <.card_header>
+          <.card_title class="text-lg">Heavy steps</.card_title>
+          <.card_description>
+            The checks, the push, the tests on the main branch, and the release need much of the
+            computer. A step without a place waits, and the first one that waits starts first.
+          </.card_description>
+        </.card_header>
+        <.card_content class="space-y-4">
+          <p class="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">
+            <span id="heavy-places">
+              {length(@heavy.working)} work now, for {@setting.heavy_steps} places on each computer
+            </span>
+            <span :if={@heavy.load} id="heavy-load">
+              Load of this computer {round(@heavy.load)}, limit {@setting.load_limit ||
+                Heavy.default_load()}
+            </span>
+          </p>
+          <ul :if={@heavy.working ++ @heavy.waiting != []} class="space-y-2 text-sm">
+            <li :for={{run, step} <- @heavy.working} data-heavy="works">
+              <.link
+                navigate={"/tickets/#{run.repository}/#{run.number}"}
+                class="underline-offset-4 hover:underline"
+              >
+                {Heavy.name(run)}
+              </.link>
+              <span>works on step {step}</span>
+            </li>
+            <li :for={run <- @heavy.waiting} data-heavy="waits">
+              <.link
+                navigate={"/tickets/#{run.repository}/#{run.number}"}
+                class="underline-offset-4 hover:underline"
+              >
+                {Heavy.name(run)}
+              </.link>
+              <span class="block text-muted-foreground">{run.message}</span>
+            </li>
+          </ul>
+          <form id="heavy-form" phx-submit="save-heavy" class="flex flex-wrap items-end gap-4">
+            <label class="space-y-1 text-sm">
+              <span class="block font-medium">Heavy steps at the same time</span>
+              <.input
+                type="number"
+                min="1"
+                max="20"
+                name="heavy[places]"
+                value={@setting.heavy_steps}
+              />
+            </label>
+            <label class="space-y-1 text-sm">
+              <span class="block font-medium">Highest load</span>
+              <.input
+                type="number"
+                min="1"
+                max="10000"
+                name="heavy[load]"
+                value={@setting.load_limit}
+                placeholder={Heavy.default_load()}
+              />
+            </label>
+            <.button :if={@work.allowed?} type="submit" size="sm">Save</.button>
+          </form>
+          <p class="text-xs text-muted-foreground">
+            Above the highest load, a new heavy step waits when more than 80% of the processor is busy too.
+          </p>
+        </.card_content>
+      </.card>
+
       <.card :if={!@work.server?} id="places">
         <.card_header>
           <.card_title class="text-lg">Where an agent works</.card_title>
@@ -158,67 +266,72 @@ defmodule KobaWeb.AgentsLive do
               A session on a Rex server
             </label>
 
-            <.table>
-              <.table_header>
-                <.table_row>
-                  <.table_head>Default</.table_head>
-                  <.table_head>Rex server</.table_head>
-                  <.table_head>State</.table_head>
-                  <.table_head>Folder of the repositories</.table_head>
-                </.table_row>
-              </.table_header>
-              <.table_body>
-                <.table_row :for={server <- @work.servers || []} data-server={server.label || "local"}>
-                  <.table_cell>
-                    <input
-                      type="radio"
-                      name="setting[server]"
-                      value={server.label || ""}
-                      checked={@setting.server == server.label}
-                      aria-label={"Use #{server.label || "this computer"} as the default"}
-                    />
-                  </.table_cell>
-                  <.table_cell>
-                    <p class="font-medium">{server.label || "This computer"}</p>
-                    <p :if={server.address} class="text-xs break-all text-muted-foreground">
-                      {server.address}
-                    </p>
-                    <p :if={!server.label && server.reachable? && !server.address} class="text-xs">
-                      It is not on your tailnet.
-                    </p>
-                  </.table_cell>
-                  <.table_cell class="whitespace-nowrap">
-                    <span :if={server.reachable?} class="text-emerald-700 dark:text-emerald-400">
-                      answers
-                    </span>
-                    <span :if={!server.reachable?} class="text-red-700 dark:text-red-400">no answer</span>
-                    <.button
-                      :if={!server.label && !(server.reachable? && server.address)}
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      phx-click="start-server"
-                      phx-disable-with="Starting…"
-                    >
-                      Start it on the tailnet
-                    </.button>
-                  </.table_cell>
-                  <.table_cell>
-                    <code :if={!server.label} class="text-xs">
-                      {Application.fetch_env!(:koba, :workspace)}
-                    </code>
-                    <.input
-                      :if={server.label}
-                      type="text"
-                      name={"setting[folders][#{server.label}]"}
-                      value={@setting.folders[server.label]}
-                      placeholder="~/Developer/projects"
-                      aria-label={"Folder of the repositories on #{server.label}"}
-                    />
-                  </.table_cell>
-                </.table_row>
-              </.table_body>
-            </.table>
+            <div class="overflow-x-auto">
+              <.table>
+                <.table_header>
+                  <.table_row>
+                    <.table_head>Default</.table_head>
+                    <.table_head>Rex server</.table_head>
+                    <.table_head>State</.table_head>
+                    <.table_head>Folder of the repositories</.table_head>
+                  </.table_row>
+                </.table_header>
+                <.table_body>
+                  <.table_row
+                    :for={server <- @work.servers || []}
+                    data-server={server.label || "local"}
+                  >
+                    <.table_cell>
+                      <input
+                        type="radio"
+                        name="setting[server]"
+                        value={server.label || ""}
+                        checked={@setting.server == server.label}
+                        aria-label={"Use #{server.label || "this computer"} as the default"}
+                      />
+                    </.table_cell>
+                    <.table_cell>
+                      <p class="font-medium">{server.label || "This computer"}</p>
+                      <p :if={server.address} class="text-xs break-all text-muted-foreground">
+                        {server.address}
+                      </p>
+                      <p :if={!server.label && server.reachable? && !server.address} class="text-xs">
+                        It is not on your tailnet.
+                      </p>
+                    </.table_cell>
+                    <.table_cell class="whitespace-nowrap">
+                      <span :if={server.reachable?} class="text-emerald-700 dark:text-emerald-400">
+                        answers
+                      </span>
+                      <span :if={!server.reachable?} class="text-red-700 dark:text-red-400">no answer</span>
+                      <.button
+                        :if={!server.label && !(server.reachable? && server.address)}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        phx-click="start-server"
+                        phx-disable-with="Starting…"
+                      >
+                        Start it on the tailnet
+                      </.button>
+                    </.table_cell>
+                    <.table_cell>
+                      <code :if={!server.label} class="text-xs">
+                        {Application.fetch_env!(:koba, :workspace)}
+                      </code>
+                      <.input
+                        :if={server.label}
+                        type="text"
+                        name={"setting[folders][#{server.label}]"}
+                        value={@setting.folders[server.label]}
+                        placeholder="~/Developer/projects"
+                        aria-label={"Folder of the repositories on #{server.label}"}
+                      />
+                    </.table_cell>
+                  </.table_row>
+                </.table_body>
+              </.table>
+            </div>
             <p :if={!@work.servers} class="text-sm">Koba looks for the servers…</p>
             <p class="text-xs text-muted-foreground">
               The servers come from <code>rex hosts</code>. On another computer, the clones need the same

@@ -6,7 +6,8 @@ defmodule Koba.Tickets.Rules do
   text rules decide. They read the newest comment. They read the issue body only when there
   is no comment, because an old body can contradict later work. A body is mostly
   a requirement, so it seldom asks the owner. When no rule matches, the state is
-  `:unknown`. The rules never guess. See `docs/specs/k1-observe.md`.
+  `:unknown`. The rules never guess. `Koba.Tickets.Progress.finding/5` then looks at the
+  work itself. See `docs/specs/k1-observe.md` and `docs/specs/k39-correct-ticket-states.md`.
   """
 
   alias Koba.Tickets.{Finding, Issue}

@@ -64,9 +64,11 @@ versioned file in the root repository of the workspace holds this.
 11. **A ticket number in a branch or a folder is sufficient.** Koba reads that issue
     also when no repository in the file has its project (K8).
 12. **`flow` is optional,** for the workspace or for one repository (K11).
-13. **The Map shows only repositories with a relation:** a submodule, a relation
+13. **`first_view` is optional:** `"cycle"` or `"all"`, the first view of Home and Tickets
+    ([K47](k47-current-cycle-first.md)).
+14. **The Map shows only repositories with a relation:** a submodule, a relation
     from the file, or a shared Linear project.
-14. **A repository can have its own default branch, branch names, worktree folder, and statuses,**
+15. **A repository can have its own default branch, branch names, worktree folder, and statuses,**
     and a command shows and corrects them (K22).
 
 `since` for a Linear issue is the date when its work started, or its creation

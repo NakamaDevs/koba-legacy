@@ -268,6 +268,9 @@ defmodule Koba.Work do
     end
   end
 
+  @doc "If the next step waits for a place. For a program outside, this run still has the phase `works`."
+  def queued?(run), do: run.finished_at == nil and run.queued_at != nil
+
   @doc "The conversation exists after the first event of the agent."
   def talked?(run), do: Enum.any?(run.events, &(&1["event"] not in ~w(failed note)))
 
@@ -307,6 +310,14 @@ defmodule Koba.Work do
 
   @doc "The same without a word to the pages, for a transaction."
   def save(run, changes) do
+    changes = Map.new(changes)
+
+    # A run with another state does not wait for a place now.
+    changes =
+      if changes[:state] && not is_map_key(changes, :queued_at),
+        do: Map.merge(changes, %{queued_at: nil, queued_step: nil}),
+        else: changes
+
     run
     |> Ecto.Changeset.change(changes)
     |> Ecto.Changeset.put_change(:changed_at, now())
@@ -319,7 +330,9 @@ defmodule Koba.Work do
 
   def save_setting(changes) do
     Repo.insert!(struct(setting(), changes) |> Map.put(:__meta__, %Setting{}.__meta__),
-      on_conflict: {:replace, [:place, :server, :folders]},
+      on_conflict:
+        {:replace,
+         [:place, :server, :folders, :heavy_steps, :load_limit, :models, :short_reviews]},
       conflict_target: :id
     )
 
@@ -367,7 +380,7 @@ defmodule Koba.Work do
       {:ok,
        command(run, how, prompt, start(gate)) ++
          [attempt.id, to_string(attempt.step), programs] ++
-         [Jason.encode!(Schema.of(attempt.step, attempt.kind))]}
+         [Jason.encode!(Schema.of(attempt.step, attempt.kind)), attempt.asked_model || ""]}
     end
   end
 
@@ -579,6 +592,7 @@ defmodule Koba.Work do
          "What you do in this step:\n\n#{work}",
          earlier(number, Evidence.handoffs(run, attempts)),
          again(number, attempts),
+         number == 10 && later_review(attempts),
          number in [7, 11] && @by_hand,
          number == 11 && refused_files(run, attempts),
          number == 11 && @control,
@@ -695,6 +709,41 @@ defmodule Koba.Work do
     end)
   end
 
+  # The first review read the full change, so a later one can be short. See `docs/specs/k50-model-of-a-step.md`.
+  defp later_review(attempts) do
+    with true <- setting().short_reviews,
+         %{} = last <- Evidence.last_review(attempts) do
+      files =
+        if last.files == [],
+          do: "No file of the ticket changed since then.",
+          else:
+            "Read only the change of these files since then, for example with " <>
+              "`git diff #{last.commit} HEAD -- FILE`:\n" <>
+              Enum.map_join(last.files, "\n", &"- `#{&1}`")
+
+      open =
+        if last.open == [],
+          do: "The last review has no open finding.",
+          else:
+            "Look at each open finding of the last review, and give it again in your result, with " <>
+              "`open` as it is now:\n#{Enum.map_join(last.open, "\n", &"- #{Jason.encode!(&1)}")}"
+
+      join([
+        "This is a later review of this ticket, and an earlier one read the full change at the commit " <>
+          "#{last.commit}. This text wins over the instructions of the step above.",
+        files,
+        open,
+        "Read other code only when one of these changes needs it. A newer base can also show work of " <>
+          "other tickets in the difference.",
+        last.data &&
+          "The last review said this about lost data: #{Jason.encode!(last.data)}. Your `data` is for " <>
+            "the full ticket, so keep this, unless the change since then makes it different."
+      ])
+    else
+      _ -> nil
+    end
+  end
+
   # The owner did not permit these control files. Step 11 gets their names until it is done.
   defp refused_files(run, attempts) do
     with %{answer: answer, line: line} = question when answer not in ["Do it", "Stop"] <-
@@ -739,6 +788,8 @@ defmodule Koba.Work do
     - Give each command a short description in plain words. The owner sees it on the page.
     - Use simple commands, one action in each call. Put a longer script in a file of your scratch
       folder.
+    - A command has no keyboard, so use options that do not ask. Koba ends a command that does nothing
+      for 10 minutes.
     - Do not write a secret to a file, a log, a commit, or an answer.
 
     #{@writing}\

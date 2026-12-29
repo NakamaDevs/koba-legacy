@@ -86,6 +86,10 @@ Each setting is necessary, except `LINEAR_API_KEY`. If one is missing or empty, 
 "Read-only" for Contents, Issues, Metadata, and Pull requests. Koba cannot see which rights a token has, so look at
 them before you use it.
 
+With this token, Koba cannot read two things of a private repository. A fine-grained token cannot read checks, so its
+pull requests say "checks not known". These rights do not include the project board, so the cycle of its tickets is
+"not known", and all its open tickets stay on the page.
+
 **The client of the provider.** Make a client with the code flow, a secret, and `RS256`. Its only address for the
 return is `https://koba.example.com/sign-in/callback`. The client must accept its secret with `client_secret_basic`.
 With only `client_secret_post`, each sign-in fails.

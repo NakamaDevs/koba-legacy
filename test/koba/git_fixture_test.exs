@@ -66,13 +66,13 @@ defmodule Koba.GitFixtureTest do
     files = Path.wildcard("test/**/*.{ex,exs}") -- ["test/support/git_fixture.ex"]
     assert "test/koba/git_fixture_test.exs" in files
 
-    # The fixture of K29 starts bin/koba with sh, and the tests of K37 deploy/back.sh and image.sh. They start no Git. Each
-    # other rule applies to them too.
+    # The fixture of K29 starts bin/koba with sh, the tests of K37 deploy/back.sh and image.sh, and the test of K46
+    # scripts/server.sh. They start no Git. Each other rule applies to them too.
     shell = ~r/System\.(cmd|shell)\(\s*"(\S*\/)?(ba|z)?sh"/
 
     permitted =
       ["test/support/api_fixture.ex"] ++
-        Path.wildcard("test/koba/{server_files,image_workflow}_test.exs")
+        Path.wildcard("test/koba/{server_files,image_workflow,server_script}_test.exs")
 
     wrong = [
       ~r/(System\.(cmd|shell)|Command\.run|os\.cmd)\(\s*\[?\s*["'](\S*\/)?git\b/,

@@ -9,7 +9,7 @@ defmodule Koba.Work.Runner do
 
   import Ecto.Query, only: [from: 2]
 
-  alias Koba.{Command, Instructions, Repo, Work, Workspace}
+  alias Koba.{Command, Database, Instructions, Repo, Work, Workspace}
   alias Koba.Flow.{Detached, Engine}
   alias Koba.Tasks.Lanes
 
@@ -19,6 +19,8 @@ defmodule Koba.Work.Runner do
     Decision,
     Events,
     Evidence,
+    Heavy,
+    Models,
     Next,
     Notice,
     Outcome,
@@ -100,7 +102,7 @@ defmodule Koba.Work.Runner do
             do: {:start, step},
             else: Next.after_last(attempts, next_options(run, attempts, questions, instructions))
 
-        act(decision, run, attempts, instructions)
+        act(decision, %{run | chosen_step: options[:step]}, attempts, instructions)
 
       # Without the files, Koba could use its own program for a push that the repository forbids.
       {:ok, %{note: note}} ->
@@ -262,7 +264,14 @@ defmodule Koba.Work.Runner do
 
     limit = if kind == "program", do: limit(run, step, instructions)
 
-    case insert(run, attempts, step, kind, state: state, prompt: prompt || "", limit: limit) do
+    model =
+      if kind != "program", do: Models.choose(Work.setting().models, attempts, step, kind)
+
+    fields = [state: state, prompt: prompt || "", limit: limit, asked_model: model]
+    # Before the transaction, because this can take a second.
+    measure = if Heavy.heavy?(step, kind), do: Heavy.measure()
+
+    case insert(run, attempts, step, kind, fields, measure) do
       # Jido saves this first, and then `work/1` starts the program.
       {:ok, _attempt} when run.engine == "flow" ->
         :ok
@@ -270,10 +279,33 @@ defmodule Koba.Work.Runner do
       {:ok, attempt} ->
         launch(run, attempts ++ [attempt], attempt, "start", attempt.prompt, instructions)
 
+      {:error, {:wait, reason}} ->
+        queue(run, step, reason)
+
       # Another process was first, or the owner stopped the run.
       {:error, _} ->
         :ok
     end
+  end
+
+  # The step gets its place later, see `Koba.Work.Server`. A run that waits already keeps its turn.
+  defp queue(run, step, reason) do
+    Repo.transaction(fn ->
+      with %Run{} = now <- lock(run.id) do
+        Work.save(now,
+          state: "starting",
+          step: step,
+          step_text: nil,
+          events: [],
+          message: Heavy.text(step, reason),
+          queued_at: now.queued_at || DateTime.utc_now(),
+          queued_step: run.chosen_step
+        )
+      end
+    end)
+
+    Work.broadcast()
+    :ok
   end
 
   # The longest time that a file gives to its program. Without one, it is the limit of Koba.
@@ -285,11 +317,15 @@ defmodule Koba.Work.Runner do
     |> Enum.max(fn -> nil end)
   end
 
-  defp insert(run, attempts, step, kind, fields) do
+  # With a measure of the computer, the step also needs a place.
+  defp insert(run, attempts, step, kind, fields, measure \\ nil) do
     Repo.transaction(fn ->
-      with %Run{} <- lock(run.id),
+      with %Run{} = now <- lock(run.id),
+           reason = measure && Heavy.refusal(run, measure),
+           if(reason, do: Repo.rollback({:wait, reason})),
            {:ok, attempt} <-
              Attempts.start(run, attempts, step, kind, [turn: run.turn] ++ fields) do
+        if now.queued_at, do: Work.save(now, queued_at: nil, queued_step: nil)
         attempt
       else
         _ -> Repo.rollback(:exists)
@@ -683,18 +719,26 @@ defmodule Koba.Work.Runner do
   end
 
   defp opened(run, attempt, session, window, block) do
-    attempt = Attempts.update(Repo.get(Attempt, attempt.id), window: window, block: block)
-    finished_at = Work.get(run.id).finished_at
+    # In an outage this waits, because Koba would not know the tab.
+    opened =
+      Database.wait(fn ->
+        attempt = Attempts.update(Repo.get(Attempt, attempt.id), window: window, block: block)
+        finished_at = Work.get(run.id).finished_at
 
-    # The owner can stop the run, or send it to another step, in this time.
-    if finished_at || !Attempts.open?(attempt) do
-      if Attempts.open?(attempt),
-        do: Attempts.update(attempt, state: "stopped", finished_at: finished_at)
+        # The owner can stop the run, or send it to another step, in this time.
+        if finished_at || !Attempts.open?(attempt) do
+          if Attempts.open?(attempt),
+            do: Attempts.update(attempt, state: "stopped", finished_at: finished_at)
 
-      Rex.close(%{run | session: session, block: block})
-    else
-      run |> Work.update(session: session, block: block) |> see(false)
-    end
+          nil
+        else
+          Work.update(run, session: session, block: block)
+        end
+      end)
+
+    if opened,
+      do: see(opened, false),
+      else: Rex.close(%{run | session: session, block: block})
 
     :ok
   end
@@ -714,8 +758,9 @@ defmodule Koba.Work.Runner do
 
   # The program of a headless attempt ended.
   defp ended(run, attempt, {output, status}, remind?) do
-    {attempt, now} = read(run, attempt)
-    attempts = Attempts.list(run)
+    # In an outage this waits, because only this process knows how the program ended.
+    {attempt, now} = Database.wait(fn -> read(run, attempt) end)
+    attempts = Database.wait(fn -> Attempts.list(run) end)
 
     cond do
       attempt.finished_at -> next(run)
@@ -746,21 +791,29 @@ defmodule Koba.Work.Runner do
 
   # Koba can stop after the note that a handoff is missing, and before it asks for it.
   defp settle(run, attempt, result) do
-    attempt = Repo.get(Attempt, attempt.id)
+    attempt = Database.wait(fn -> Repo.get(Attempt, attempt.id) end)
     remind? = attempt.reminded and not Detached.started?(run, attempt, "remind")
     ended(run, attempt, result, remind?)
   end
 
-  # Claude has a limit now. The clock of the computer also goes on when it sleeps.
+  # Claude has a limit now. The clock of the computer also goes on when it sleeps. The owner can stop the
+  # step in this time, and another process can get a new time from Claude, so this reads the attempt again.
   defp rest(run, attempts, attempt) do
+    now = Database.wait(fn -> Repo.get(Attempt, attempt.id) end)
+    attempt = %{now | resume_at: now.resume_at || attempt.resume_at}
     left = DateTime.diff(attempt.resume_at, DateTime.utc_now())
 
-    if left > 0 do
-      receive do: (:never -> :ok), after: (:timer.seconds(min(left, 30)) -> :ok)
-      rest(run, attempts, attempt)
-    else
-      attempt = Attempts.update(attempt, state: "working", resume_at: nil)
-      launch(Work.get(run.id), attempts, attempt, "resume", @go_on)
+    cond do
+      not Attempts.open?(attempt) ->
+        :ok
+
+      left > 0 ->
+        receive do: (:never -> :ok), after: (:timer.seconds(min(left, 5)) -> :ok)
+        rest(run, attempts, attempt)
+
+      true ->
+        attempt = Attempts.update(attempt, state: "working", resume_at: nil)
+        launch(Work.get(run.id), attempts, attempt, "resume", @go_on)
     end
   end
 
@@ -882,6 +935,8 @@ defmodule Koba.Work.Runner do
 
     cond do
       run.finished_at -> :ok
+      # The server starts it when there is a place.
+      !attempt and run.queued_at != nil -> :ok
       # Koba stopped between two steps, or another process starts the next one now.
       !attempt -> if run.place == "rex" and run.state != "waits", do: next(run), else: :ok
       attempt.kind == "owner" -> :ok
@@ -1013,6 +1068,7 @@ defmodule Koba.Work.Runner do
     if run && Repo.get(Attempt, attempt.id).seen == attempt.seen && changes.events != run.events do
       waits = if changes[:state] == "waits", do: waits(Map.merge(attempt, changes))
       Work.save(run, events: changes.events, message: waits)
+      if changes[:model], do: Attempts.update(attempt, model: changes.model)
       true
     end
   end
@@ -1021,9 +1077,10 @@ defmodule Koba.Work.Runner do
   # second one waits, and then finds nothing new.
   defp read(run, attempt) do
     with {:ok, text} <- Work.file(run, path(run, attempt)),
-         {:ok, {%Attempt{} = attempt, now}} <-
+         {:ok, {%Attempt{} = attempt, now, slow}} <-
            Repo.transaction(fn -> save(run.id, attempt.id, text) end) do
       Work.broadcast()
+      for text <- slow, do: Notice.show(run, "Step #{attempt.step}: #{text}")
       # After the transaction, because this can start a program.
       if attempt.state == "stopped", do: Notice.stopped(Work.get(run.id), :failed)
       {attempt, now}
@@ -1040,6 +1097,7 @@ defmodule Koba.Work.Runner do
          true <- Attempts.open?(attempt),
          {changes, now} <- Outcome.read(text, attempt) do
       cost = (changes[:cost] || attempt.cost) - attempt.cost
+      slow = Events.slow(text, attempt.seen)
       attempt = Attempts.update(attempt, changes)
       if attempt.finished_at && attempt.handoff, do: keep(run, attempt)
 
@@ -1061,7 +1119,7 @@ defmodule Koba.Work.Runner do
         message: if(attempt.state in ~w(waits stopped), do: waits(attempt))
       )
 
-      {attempt, now}
+      {attempt, now, slow}
     end
   end
 
@@ -1117,6 +1175,15 @@ defmodule Koba.Work.Runner do
   defp detached?(run), do: run.engine == "flow" and run.place == "headless"
 
   @doc """
+  Goes on after an outage of the database ended the process of a step. `step` is the one that the owner
+  selected, and `since` is the start of that process. When the step did not start, it starts now.
+  """
+  def after_outage(run, step, since) do
+    started? = Enum.any?(Attempts.list(run), &(DateTime.compare(&1.started_at, since) != :lt))
+    if step && !started?, do: go(run, step: step), else: resume(run)
+  end
+
+  @doc """
   Goes on after a new start of Koba. A headless program ended with Koba, so its attempt starts again:
   a session continues its conversation, and an action first looks if it is already done.
   """
@@ -1129,6 +1196,7 @@ defmodule Koba.Work.Runner do
 
     cond do
       run.finished_at -> :ok
+      attempt == nil and run.queued_at != nil -> :ok
       attempt == nil -> if run.state != "waits", do: next(run), else: :ok
       attempt.kind == "owner" -> :ok
       run.place == "rex" and attempt.block != nil -> :ok
@@ -1170,7 +1238,7 @@ defmodule Koba.Work.Runner do
   # The computer stopped, and the program ended without a status. An action of Koba first looks if it is
   # already done. Koba cannot look for a program of the repository, so only the owner knows it.
   defp lost(run, attempt) do
-    {attempt, _} = read(run, attempt)
+    {attempt, _} = Database.wait(fn -> read(run, attempt) end)
     attempts = Attempts.list(run)
 
     cond do

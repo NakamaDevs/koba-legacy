@@ -11,7 +11,7 @@ defmodule Koba.Flow.Engine do
 
   alias Jido.{Durable, Signal}
   alias Koba.Flow.{Pause, Turn}
-  alias Koba.{Repo, Work}
+  alias Koba.{Database, Repo, Work}
   alias Koba.Work.{Attempts, Run}
 
   @jido Koba.Jido
@@ -45,7 +45,8 @@ defmodule Koba.Flow.Engine do
   def looked(run) do
     run = Work.get(run.id)
 
-    if run.place == "rex" and run.finished_at == nil and run.state != "waits" and
+    if run.place == "rex" and run.finished_at == nil and run.queued_at == nil and
+         run.state != "waits" and
          Attempts.open(Attempts.list(run)) == nil,
        do: go(run),
        else: :ok
@@ -100,14 +101,28 @@ defmodule Koba.Flow.Engine do
 
   # A new version of Koba can have another Flow for this turn. The database has all that a new turn needs.
   defp failed(run, {:error, :execution_definition_changed}) do
-    next(run, run.turn_step)
+    next(run, step(run))
     resume(run)
   end
 
-  # The next words of the owner start a new turn, because Jido does not repeat one that failed.
+  # Jido does not repeat a turn that failed, so the next start of this run needs a new turn. An outage of the
+  # database is not a failure of the step: `Koba.Work.Server` goes on after it when it sees its error.
   defp failed(run, other) do
-    next(run)
-    raise "The turn #{run.turn} of run #{run.id} failed: #{inspect(other)}"
+    text = inspect(reason(other), limit: :infinity, printable_limit: 2_000)
+    next(run, step(run))
+
+    if text =~ ~r/DBConnection\.ConnectionError|#{Enum.join(Database.codes(), "|")}/,
+      do:
+        raise(DBConnection.ConnectionError, "The turn #{run.turn} of run #{run.id} had an outage"),
+      else: raise("The turn #{run.turn} of run #{run.id} failed: #{text}")
+  end
+
+  defp reason({:ok, %{ref: ref}}), do: Durable.result(@jido, ref)
+  defp reason(other), do: other
+
+  # The step that the owner selected, when this turn did not start it.
+  defp step(run) do
+    if not Enum.any?(Attempts.list(run), &(&1.turn == run.turn)), do: run.turn_step
   end
 
   # Only one process can take a run to its next turn.

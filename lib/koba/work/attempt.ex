@@ -28,6 +28,9 @@ defmodule Koba.Work.Attempt do
     field :events, {:array, :map}, default: []
     field :seen, :integer, default: 0
     field :cost, :float, default: 0.0
+    # The model that Koba asked for, or nil for the default, and the one that Claude Code said.
+    field :asked_model, :string
+    field :model, :string
     field :handoff, :map
     field :proof, :map
     field :old, :boolean, default: false

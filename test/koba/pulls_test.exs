@@ -62,6 +62,14 @@ defmodule Koba.PullsTest do
            ]
   end
 
+  test "#107 checks that are not known are never passed, and they make nothing stuck" do
+    not_known = %{"checks" => "NOT_KNOWN", "branch" => "app-1"}
+    observe(%{"example/app" => [pull("example/app", 1, not_known)]})
+
+    assert [%{state: :open, reasons: ["checks not known"], signs: []}] =
+             of("APP-1", "example/app")
+  end
+
   test "K10-AC2 a stuck pull request says why, and a draft is not stuck" do
     bad = %{"conflict" => true, "checks" => "FAILURE", "review" => "CHANGES_REQUESTED"}
 
@@ -77,6 +85,22 @@ defmodule Koba.PullsTest do
     assert [%{state: :stuck, reasons: ^reasons}] = of("APP-1", "example/app")
     assert [%{state: :draft, reasons: ^reasons}] = of("APP-2", "example/app")
     assert [%{state: :stuck, reasons: ["no update for 20 days"]}] = of("APP-3", "example/app")
+  end
+
+  test "K39-AC4 an open pull request says what is good" do
+    observe(%{
+      "example/app" => [
+        pull("example/app", 1, %{"branch" => "app-1", "review" => "APPROVED"}),
+        pull("example/app", 2, %{"branch" => "app-2", "checks" => "FAILURE"}),
+        pull("example/app", 3, %{"branch" => "app-3", "checks" => nil}),
+        pull("example/app", 4, %{"branch" => "app-4", "merged_at" => ago(1)})
+      ]
+    })
+
+    assert [%{state: :open, signs: ["approved", "checks passed"]}] = of("APP-1", "example/app")
+    assert [%{signs: [], reasons: ["failed check"]}] = of("APP-2", "example/app")
+    assert [%{signs: []}] = of("APP-3", "example/app")
+    assert [%{state: :merged, signs: []}] = of("APP-4", "example/app")
   end
 
   test "K10-AC3 a GitHub number matches in its own repository only" do

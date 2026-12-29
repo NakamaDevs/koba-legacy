@@ -106,6 +106,30 @@ defmodule Koba.Flow.EngineTest do
     assert lines(root, "mise.log") == ["run checks"]
   end
 
+  test "K48-AC2 a step that waits for a place keeps its turn through a new start", %{root: root} do
+    measure = Application.get_env(:koba, :work_measure)
+    on_exit(fn -> Application.put_env(:koba, :work_measure, measure) end)
+    Application.put_env(:koba, :work_measure, %{load: 9_999.0, processor: 100})
+    run = middle!(root)
+    launch!(run)
+    wait_until(fn -> Work.get(run.id).queued_at != nil end)
+    off!()
+    on!()
+    look()
+    assert %{step: 9, queued_at: %DateTime{}} = Work.get(run.id)
+    assert count(run, 9) == 0
+
+    Application.put_env(:koba, :work_measure, measure)
+
+    wait_until(fn ->
+      look()
+      count(run, 9) == 1
+    end)
+
+    ended(run)
+    assert lines(root, "mise.log") == ["run checks"]
+  end
+
   # A program of the repository that acts, for example a release.
   defp acts!(root) do
     touch!(root, "wait")
@@ -217,6 +241,57 @@ defmodule Koba.Flow.EngineTest do
     ended(run)
     assert count(run, 8) == 1
     assert Enum.all?(steps(run), &(elem(&1, 2) == "done"))
+  end
+
+  # `count` grows when Koba shows the same notification again.
+  defp notices, do: for(n <- Koba.Notices.open(20), do: {n.kind, n.count})
+
+  test "K48-AC7 a question gives one notification, also after two starts of Koba", %{root: root} do
+    run = middle!(root)
+    question = Map.merge(question(), %{"reason" => "product_choice", "needed_step" => 8})
+    handoff = root |> read("handoff.7") |> Jason.decode!() |> Map.put("questions", [question])
+    File.write!(Path.join(root, "handoff.7"), Jason.encode!(handoff))
+    launch!(run)
+    wait_for(run.id, &(&1.state == "waits"))
+    wait_until(fn -> notices() == [{"question", 1}] end)
+
+    for _ <- 1..2 do
+      off!()
+      on!()
+      # The run looks again, and finds the same open question.
+      Runner.go(Work.get(run.id))
+      look()
+      _ = :sys.get_state(Server)
+    end
+
+    assert Work.get(run.id).turn > 1
+    assert notices() == [{"question", 1}]
+  end
+
+  test "K48-AC7 a slow command gives one notification, also after a start of Koba", %{root: root} do
+    run = middle!(root)
+    slow!(root, 7)
+    launch!(run)
+    inside!(root)
+    attempt = List.last(Attempts.list(run))
+    file = Path.join([Work.home(), ".koba/runs", run.id, attempt.id, "events.jsonl"])
+    line = %{event: "slow", text: "One command is slow.", at: System.os_time(:second)}
+    File.write!(file, Jason.encode!(line) <> "\n", [:append])
+
+    wait_until(fn ->
+      look()
+      notices() == [{"person", 1}]
+    end)
+
+    off!()
+    on!()
+    look()
+    _ = :sys.get_state(Server)
+    assert notices() == [{"person", 1}]
+    File.rm!(Path.join(root, "wait"))
+    ended(run)
+    # Step 20 waits for the owner, and step 7 is not slow now.
+    refute Enum.any?(Koba.Notices.open(20), &(&1.count > 1))
   end
 
   test "K48-AC5 an answer in the database before a stop is not lost", %{root: root} do

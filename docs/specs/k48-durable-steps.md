@@ -46,6 +46,8 @@ So Jido alone does not keep a program alive. A headless session is a child of Ko
    started with, in `work_runs.engine`. The present runner stays.
 10. **On Rex, the turn only opens the tab.** The tab already goes on without Koba.
 11. **A program that works takes a place of the agents** after a new start, but its end does not wait for a place.
+12. **A heavy step without a place (K46) ends its turn,** and the run waits. The server wakes it when there is a
+   place. An outage of the database gives the run a new turn, and the server goes on with it after the outage.
 
 ## Which steps go together
 
@@ -100,6 +102,11 @@ Scenario: K48-AC5 An answer
 Scenario: K48-AC6 The present rules
   Then the tests of the present runner pass with durable steps
   And a stop by the owner also ends the program
+
+Scenario: K48-AC7 One notification
+  Given a run waits for the owner, or a command of its step is slow
+  When Koba stops and starts
+  Then the owner gets no second notification for the same stop
 ```
 
 ## Proof

@@ -1,7 +1,7 @@
 # Runs the Claude session of one step, shows its stream as text, and gives its result to Koba. See
 # docs/specs/k23-steps-to-the-end.md.
 #
-#   perl claude.pl rex|headless ID start|resume NAME CLONE
+#   perl claude.pl rex|headless ID start|resume NAME CLONE [MODEL]
 #
 # Its folder has prompt, schema.json, settings.json, and event.pl. It works in the worktree. On Rex it
 # waits for a message after a turn without a result, and each line of the terminal is one message.
@@ -12,7 +12,7 @@ use File::Basename;
 use JSON::PP;
 use POSIX qw(WNOHANG);
 
-my ($place, $id, $how, $name, $clone) = @ARGV;
+my ($place, $id, $how, $name, $clone, $model) = @ARGV;
 my $run  = dirname(__FILE__);
 my $json = JSON::PP->new->utf8;
 # After these errors the same conversation goes on, but not after so many of them. Koba puts both here,
@@ -21,8 +21,13 @@ my %again = map { $_ => 1 } qw(@AGAIN@);
 my $turns = '@TURNS@';
 # The seconds for a session that gave its result and does not end.
 my $end = $ENV{KOBA_END} // 60;
+# In seconds: the time between two looks at the commands, when a command that does nothing is told and when it
+# ends, and when a command that works is told. See docs/specs/k43-end-a-command-that-waits.md.
+my ($look, $silent, $dead, $long) = split / /, $ENV{KOBA_COMMANDS} // '10 300 600 1800';
 my ($errors, $missing) = (0, 0);
 my ($plain, $resets, $error, $result, $worked);
+# The model that Claude Code said last. It can change it by itself.
+my $said = '';
 
 umask 077;
 $| = 1;
@@ -68,7 +73,7 @@ sub turn {
     my @command = ('claude', '--print', ($how eq 'start' ? '--session-id' : '--resume'), $id,
         '--settings', "$run/settings.json", '--name', $name, '--output-format', 'stream-json',
         '--verbose', '--json-schema', $schema, '--permission-mode', 'auto',
-        '--permission-prompts', 'none');
+        '--permission-prompts', 'none', length($model // '') ? ('--model', $model) : ());
 
     pipe(my $from, my $to) or die "no pipe: $!\n";
     my $pid = fork() // die "no process: $!\n";
@@ -82,7 +87,15 @@ sub turn {
     close $to;
 
     my ($buffer, $status, $last, $open) = ('', undef, time, 1);
+    my ($looked, %commands) = (time);
     while (1) {
+        if (!defined $status && time - $looked >= $look) {
+            # The computer can sleep between two looks, and this is not work.
+            my $seconds = time - $looked;
+            $seconds = 2 * $look if $seconds > 2 * $look;
+            $looked = time;
+            commands($pid, $seconds, \%commands);
+        }
         my $ready = '';
         vec($ready, fileno($from), 1) = 1 if $open;
         if (select($ready, undef, undef, 0.2) > 0) {
@@ -114,6 +127,90 @@ sub turn {
     line($buffer) if length $buffer;
     return given($status & 127 ? 128 + ($status & 127) : $status >> 8);
 }
+
+# Looks at the shell commands of the agent. `shell.sh` wrote the number of each one.
+sub commands {
+    my ($pid, $seconds, $known) = @_;
+    opendir(my $folder, "$run/shells") or return;
+    my @shells = grep { /\A[0-9]+\z/ } readdir $folder;
+    closedir $folder;
+    my ($parents, $used) = @shells ? processes() : return;
+    return unless %$parents;
+    my %children;
+    push @{ $children{ $parents->{$_} } }, $_ for keys %$parents;
+
+    for my $shell (@shells) {
+        # It ended, and another program can have its number now.
+        if (($parents->{$shell} // 0) != $pid) {
+            unlink "$run/shells/$shell";
+            delete $known->{$shell};
+            next;
+        }
+        my @tree = ($shell);
+        for (my $i = 0; $i < @tree; $i++) { push @tree, @{ $children{ $tree[$i] } || [] } }
+        my %now = map { $_ => $used->{$_} } @tree;
+        my $command = $known->{$shell} ||= { used => {%now}, worked => 0, quiet => 0 };
+        my $before = $command->{used};
+        $command->{worked} += $seconds;
+        $command->{quiet}  += $seconds;
+        if (keys %now != keys %$before
+            || grep { !defined $before->{$_} || $now{$_} - $before->{$_} >= 1 } @tree)
+        {
+            @$command{qw(used quiet)} = (\%now, 0);
+        }
+
+        if ($command->{quiet} >= $dead && defined(my $server = server(@tree))) {
+            next if $server;
+            finish(@tree);
+            slow('One command did nothing for ' . span($dead) . '. Koba ended it, and the step goes on.');
+        }
+        elsif ($command->{quiet} >= $silent && !$command->{silent}++) {
+            slow('One command does nothing for ' . span($silent) . '.') unless server(@tree);
+        }
+        elsif ($command->{worked} >= $long && !$command->{long}++) {
+            slow('One command works for ' . span($long) . '.') unless server(@tree);
+        }
+    }
+}
+
+# The parent and the seconds of processor time of each process.
+sub processes {
+    my (%parents, %used);
+    for (`ps -axo pid=,ppid=,time=`) {
+        my ($pid, $parent, $time) = split;
+        my $days = $time =~ s/\A([0-9]+)-// ? $1 : 0;
+        my $used = 0;
+        $used = $used * 60 + $_ for split /:/, $time;
+        ($parents{$pid}, $used{$pid}) = ($parent, $used + $days * 86_400);
+    }
+    return (\%parents, \%used);
+}
+
+# If one of these processes listens on a TCP port, or nothing when nobody can say it.
+sub server {
+    my $output = `lsof -nP -a -iTCP -sTCP:LISTEN -t -p @{[ join ',', @_ ]} 2> /dev/null`;
+    return 1 if $output =~ /[0-9]/;
+    return $? == -1 || $? >> 8 > 1 ? undef : 0;
+}
+
+# The shell first, so that the rest of its command does not run with a missing part.
+sub finish {
+    my @tree = @_;
+    kill 'TERM', @tree;
+    for (1 .. 20) {
+        select(undef, undef, undef, 0.1);
+        return unless grep { kill 0, $_ } @tree;
+    }
+    kill 'KILL', @tree;
+}
+
+sub slow {
+    my ($text) = @_;
+    show("\n$text\n");
+    note('slow', $text);
+}
+
+sub span { return $_[0] >= 120 ? int($_[0] / 60) . ' minutes' : "$_[0] seconds" }
 
 # If a command works in the background after the turn, or if its end started another turn.
 sub works {
@@ -167,6 +264,7 @@ sub line {
     return unless ref $data eq 'HASH';
     my ($type, $sub) = map { $_ // '' } @$data{qw(type subtype)};
 
+    says_model($data->{model}) if $type eq 'system' && $sub eq 'init';
     if ($type eq 'result') { $result = $data }
     elsif ($type eq 'rate_limit_event') {
         my $info = $data->{rate_limit_info} || {};
@@ -189,6 +287,8 @@ sub message {
     my ($data, $type) = @_;
     my $inside = $data->{parent_tool_use_id};
     $error = $data->{error} if $data->{error} && !$inside;
+    says_model($data->{message}{model})
+        if $type eq 'assistant' && !$inside && ref $data->{message} eq 'HASH';
     my $parts = ref $data->{message} eq 'HASH' ? $data->{message}{content} : undef;
     for my $part (ref $parts eq 'ARRAY' ? grep { ref eq 'HASH' } @$parts : ()) {
         my $kind = $part->{type} // '';
@@ -212,6 +312,13 @@ sub message {
             one('  ', "\x{2717} " . ($content // ''));
         }
     }
+}
+
+# An error of Claude Code itself has the name <synthetic>.
+sub says_model {
+    my ($name) = @_;
+    return if !defined $name || ref $name || $name eq $said || $name !~ m{\A[\w.:/\@\[\]-]{1,200}\z}a;
+    note('model', $said = $name);
 }
 
 sub one {
