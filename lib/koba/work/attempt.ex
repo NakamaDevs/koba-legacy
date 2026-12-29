@@ -10,6 +10,8 @@ defmodule Koba.Work.Attempt do
     belongs_to :run, Koba.Work.Run, type: :binary_id
     # The place in the run, from 1.
     field :position, :integer
+    # The durable turn that started it. It is 0 without `Koba.Flow.Engine`.
+    field :turn, :integer, default: 0
     field :step, :integer
     field :attempt, :integer
     # "program", "claude", "fix" for the correction of a program, or "owner"

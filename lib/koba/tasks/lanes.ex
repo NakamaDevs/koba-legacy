@@ -36,6 +36,32 @@ defmodule Koba.Tasks.Lanes do
     end
   end
 
+  @doc """
+  Does the work at once, and takes a place of the lane as soon as there is one. This is for a program
+  that works already: it must count, and its end must not wait.
+  """
+  def hold(lane, work) do
+    parent = self()
+
+    holder =
+      spawn(fn ->
+        ref = Process.monitor(parent)
+
+        run(lane, fn ->
+          receive do
+            {:DOWN, ^ref, _, _, _} -> :ok
+            :done -> :ok
+          end
+        end)
+      end)
+
+    try do
+      work.()
+    after
+      send(holder, :done)
+    end
+  end
+
   defp take(lane) do
     GenServer.call(__MODULE__, {:take, lane})
   catch

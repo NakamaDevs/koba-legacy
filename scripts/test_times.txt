@@ -39,3 +39,4 @@
 2 test/koba/workspace/local_test.exs
 1 test/koba/tasks/checks_test.exs
 4 test/koba/release_test.exs
+60 test/koba/flow/engine_test.exs

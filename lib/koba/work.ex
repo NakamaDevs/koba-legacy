@@ -145,6 +145,7 @@ defmodule Koba.Work do
         folder: folder,
         branch: branch,
         mode: if(steps?, do: "steps", else: "single"),
+        engine: if(steps?, do: Koba.Flow.Engine.new(), else: "runner"),
         prompt:
           if(steps?,
             do: blank(options["text"]) || "",

@@ -10,6 +10,7 @@ defmodule Koba.Work.Runner do
   import Ecto.Query, only: [from: 2]
 
   alias Koba.{Command, Database, Instructions, Repo, Work, Workspace}
+  alias Koba.Flow.{Detached, Engine}
   alias Koba.Tasks.Lanes
 
   alias Koba.Work.{
@@ -69,7 +70,16 @@ defmodule Koba.Work.Runner do
   ## From step to step
 
   @doc "Starts what comes next. With `:step`, it starts this step."
-  def go(run, options \\ []) do
+  def go(run, options \\ [])
+  def go(%{engine: "flow"} = run, options), do: Engine.go(run, options)
+  def go(run, options), do: take_turn(run, options)
+
+  # The attempt ended. A durable run takes its next turn itself, see `Koba.Flow.Engine`.
+  defp next(%{engine: "flow"}), do: :ok
+  defp next(run), do: go(run)
+
+  @doc false
+  def take_turn(run, options) do
     run = Work.get(run.id)
     if run.finished_at == nil, do: decide(run, options), else: :ok
   end
@@ -263,6 +273,10 @@ defmodule Koba.Work.Runner do
     measure = if Heavy.heavy?(step, kind), do: Heavy.measure()
 
     case insert(run, attempts, step, kind, fields, measure) do
+      # Jido saves this first, and then `work/1` starts the program.
+      {:ok, _attempt} when run.engine == "flow" ->
+        :ok
+
       {:ok, attempt} ->
         launch(run, attempts ++ [attempt], attempt, "start", attempt.prompt, instructions)
 
@@ -317,7 +331,8 @@ defmodule Koba.Work.Runner do
            if(hold, do: Repo.rollback({:hold, hold})),
            reason = measure && Heavy.refusal(run, measure),
            if(reason, do: Repo.rollback({:wait, reason})),
-           {:ok, attempt} <- Attempts.start(run, attempts, step, kind, fields) do
+           {:ok, attempt} <-
+             Attempts.start(run, attempts, step, kind, [turn: run.turn] ++ fields) do
         if now.queued_at, do: Work.save(now, queued_at: nil, queued_step: nil, held: nil)
         attempt
       else
@@ -601,10 +616,14 @@ defmodule Koba.Work.Runner do
   accepts other words, and then the next sessions get them. For `by`, see `Questions.answered/2`.
   """
   def answer(question, answer, by \\ "answer") do
-    Questions.answered([{question, answer}], by)
     run = Work.get(question.run_id)
+    if run.engine == "flow", do: Engine.wake(run)
+    Questions.answered([{question, answer}], by)
 
     cond do
+      question.reason == "koba:unsure" ->
+        sure(run, Repo.get(Attempt, question.attempt_id), answer)
+
       question.reason == "koba:owner" ->
         test(question, answer)
         :go
@@ -670,6 +689,7 @@ defmodule Koba.Work.Runner do
 
     case command(run, attempts, attempt, how, prompt, instructions) do
       {:ok, command} when run.place == "rex" -> tab(run, attempt, label, command)
+      {:ok, command} when run.engine == "flow" -> detached(run, attempt, how, prompt, command)
       {:ok, command} -> headless(run, attempt, command)
       {:error, message} -> broken(run, attempt, message)
     end
@@ -725,7 +745,7 @@ defmodule Koba.Work.Runner do
       end)
 
     if opened,
-      do: look(opened, false),
+      do: see(opened, false),
       else: Rex.close(%{run | session: session, block: block})
 
     :ok
@@ -740,14 +760,19 @@ defmodule Koba.Work.Runner do
     end
 
     # A program can wait for a person, so it takes no place from the agents.
-    {output, status} = if attempt.kind == "program", do: work.(), else: Lanes.run("agents", work)
+    result = if attempt.kind == "program", do: work.(), else: Lanes.run("agents", work)
+    ended(run, attempt, result, false)
+  end
+
+  # The program of a headless attempt ended.
+  defp ended(run, attempt, {output, status}, remind?) do
     # In an outage this waits, because only this process knows how the program ended.
     {attempt, now} = Database.wait(fn -> read(run, attempt) end)
     attempts = Database.wait(fn -> Attempts.list(run) end)
 
     cond do
-      attempt.finished_at -> go(run)
-      now == :remind -> launch(Work.get(run.id), attempts, attempt, "resume", @remind)
+      attempt.finished_at -> next(run)
+      now == :remind or remind? -> launch(Work.get(run.id), attempts, attempt, "resume", @remind)
       attempt.resume_at -> rest(run, attempts, attempt)
       # The program still waits for a person.
       attempt.state == "waits" -> launch(Work.get(run.id), attempts, attempt, "start", "")
@@ -756,16 +781,47 @@ defmodule Koba.Work.Runner do
     end
   end
 
-  # Claude has a limit now. The clock of the computer also goes on when it sleeps.
+  # The program goes on when Koba ends, and `work/1` finds it again.
+  defp detached(run, attempt, how, prompt, command) do
+    word = if prompt == @remind, do: "remind", else: how
+
+    work = fn ->
+      Attempts.update(attempt, watched_at: DateTime.utc_now(:second))
+      if attempt.kind != "program", do: Work.update(run, state: "working")
+      Detached.run(run, attempt, word, command, whole(attempt) + 60)
+    end
+
+    result = if attempt.kind == "program", do: work.(), else: Lanes.run("agents", work)
+    settle(run, attempt, result)
+  end
+
+  defp settle(run, attempt, :lost), do: lost(run, attempt)
+
+  # Koba can stop after the note that a handoff is missing, and before it asks for it.
+  defp settle(run, attempt, result) do
+    attempt = Database.wait(fn -> Repo.get(Attempt, attempt.id) end)
+    remind? = attempt.reminded and not Detached.started?(run, attempt, "remind")
+    ended(run, attempt, result, remind?)
+  end
+
+  # Claude has a limit now. The clock of the computer also goes on when it sleeps. The owner can stop the
+  # step in this time, and another process can get a new time from Claude, so this reads the attempt again.
   defp rest(run, attempts, attempt) do
+    now = Database.wait(fn -> Repo.get(Attempt, attempt.id) end)
+    attempt = %{now | resume_at: now.resume_at || attempt.resume_at}
     left = DateTime.diff(attempt.resume_at, DateTime.utc_now())
 
-    if left > 0 do
-      receive do: (:never -> :ok), after: (:timer.seconds(min(left, 30)) -> :ok)
-      rest(run, attempts, attempt)
-    else
-      attempt = Attempts.update(attempt, state: "working", resume_at: nil)
-      launch(Work.get(run.id), attempts, attempt, "resume", @go_on)
+    cond do
+      not Attempts.open?(attempt) ->
+        :ok
+
+      left > 0 ->
+        receive do: (:never -> :ok), after: (:timer.seconds(min(left, 5)) -> :ok)
+        rest(run, attempts, attempt)
+
+      true ->
+        attempt = Attempts.update(attempt, state: "working", resume_at: nil)
+        launch(Work.get(run.id), attempts, attempt, "resume", @go_on)
     end
   end
 
@@ -778,7 +834,7 @@ defmodule Koba.Work.Runner do
     changes = Outcome.failed(message)
     proof = Map.put(attempt.proof || %{}, "stuck", true)
     Attempts.update(attempt, if(stuck?, do: Map.put(changes, :proof, proof), else: changes))
-    go(run)
+    next(run)
   end
 
   ## The watch
@@ -834,7 +890,7 @@ defmodule Koba.Work.Runner do
 
     case Rex.finish(run) do
       :ok ->
-        go(run)
+        next(run)
 
       {:error, error} ->
         text = "#{reason} Koba could not end its program. Close its tab, and then go on. #{error}"
@@ -844,9 +900,11 @@ defmodule Koba.Work.Runner do
 
   @doc "A headless attempt did not end, and its process is gone. Its program needs 2 seconds to end."
   def ended(run, id, reason) do
-    Process.sleep(2_500)
+    attempt = Repo.get(Attempt, id)
+    if run.engine == "flow", do: Detached.stop(run, attempt), else: Process.sleep(2_500)
     attempt = Repo.get(Attempt, id)
     if Attempts.open?(attempt), do: fail(run, attempt, "#{reason} Koba ended it.", true)
+    if run.engine == "flow", do: Engine.go(run), else: :ok
   end
 
   # Another person must act, and nothing is wrong. The owner gets one notification.
@@ -872,7 +930,14 @@ defmodule Koba.Work.Runner do
   Reads the new lines of the open attempt. On Rex, this also starts what comes next. `check?` also
   asks Rex if the tab still works.
   """
-  def look(run, check?) do
+  def look(%{engine: "flow"} = run, check?) do
+    see(run, check?)
+    Engine.looked(run)
+  end
+
+  def look(run, check?), do: see(run, check?)
+
+  defp see(run, check?) do
     run = Work.get(run.id)
     attempt = run.finished_at == nil && run |> Attempts.list() |> Attempts.open()
 
@@ -881,7 +946,7 @@ defmodule Koba.Work.Runner do
       # The server starts it when there is a place.
       !attempt and run.queued_at != nil -> :ok
       # Koba stopped between two steps, or another process starts the next one now.
-      !attempt -> if run.place == "rex" and run.state != "waits", do: go(run), else: :ok
+      !attempt -> if run.place == "rex" and run.state != "waits", do: next(run), else: :ok
       attempt.kind == "owner" -> :ok
       run.place == "headless" -> show(run, attempt, check?)
       attempt.block == nil -> :ok
@@ -894,7 +959,7 @@ defmodule Koba.Work.Runner do
 
     cond do
       attempt.finished_at ->
-        go(run)
+        next(run)
 
       now == :remind ->
         with {:error, message} <- Rex.send_text(run, @remind) do
@@ -928,7 +993,7 @@ defmodule Koba.Work.Runner do
         {attempt, _} = read(run, attempt)
 
         if attempt.finished_at,
-          do: go(run),
+          do: next(run),
           else: fail(run, attempt, "The program of the tab ended without a result.")
 
       _ ->
@@ -1098,7 +1163,11 @@ defmodule Koba.Work.Runner do
     attempt = run |> Attempts.list() |> Attempts.open()
 
     result =
-      if (run.place == "rex" and attempt) && attempt.block, do: Rex.close(run), else: :ok
+      cond do
+        (run.place == "rex" and attempt) && attempt.block -> Rex.close(run)
+        attempt && detached?(run) -> Detached.stop(run, attempt)
+        true -> :ok
+      end
 
     gone? = match?({:error, _}, result) and elem(result, 1) =~ "not found"
 
@@ -1110,6 +1179,8 @@ defmodule Koba.Work.Runner do
       result
     end
   end
+
+  defp detached?(run), do: run.engine == "flow" and run.place == "headless"
 
   @doc """
   Goes on after an outage of the database ended the process of a step. `step` is the one that the owner
@@ -1124,6 +1195,8 @@ defmodule Koba.Work.Runner do
   Goes on after a new start of Koba. A headless program ended with Koba, so its attempt starts again:
   a session continues its conversation, and an action first looks if it is already done.
   """
+  def resume(%{engine: "flow"} = run), do: Engine.resume(run)
+
   def resume(run) do
     run = Work.get(run.id)
     attempts = Attempts.list(run)
@@ -1132,11 +1205,151 @@ defmodule Koba.Work.Runner do
     cond do
       run.finished_at -> :ok
       attempt == nil and run.queued_at != nil -> :ok
-      attempt == nil -> if run.state != "waits", do: go(run), else: :ok
+      attempt == nil -> if run.state != "waits", do: next(run), else: :ok
       attempt.kind == "owner" -> :ok
       run.place == "rex" and attempt.block != nil -> :ok
       run.place == "rex" -> find(run, attempts, attempt)
       true -> again(run, attempts, attempt)
+    end
+  end
+
+  @doc """
+  Does the open attempt of a durable run to its end, or goes on with it after a new start of Koba. On
+  Rex, it only opens the tab.
+  """
+  def work(run) do
+    attempts = Attempts.list(run)
+    attempt = Attempts.open(attempts)
+
+    cond do
+      run.finished_at != nil or attempt == nil or attempt.kind == "owner" -> :ok
+      run.place == "rex" and attempt.block != nil -> :ok
+      run.place == "rex" -> find(run, attempts, attempt)
+      asks?(run, attempt) -> :ok
+      folder = Detached.last(run, attempt) -> attach(run, attempt, folder)
+      attempt.resume_at -> rest(run, attempts, attempt)
+      true -> launch(run, attempts, attempt, "start", attempt.prompt)
+    end
+  end
+
+  # The program of another Koba can still work. It has a place of the agents, as each session.
+  defp attach(run, attempt, folder) do
+    wait = fn -> Detached.attach(folder, whole(attempt) + 60) end
+
+    settle(
+      run,
+      attempt,
+      if(attempt.kind == "program", do: wait.(), else: Lanes.hold("agents", wait))
+    )
+  end
+
+  # The computer stopped, and the program ended without a status. An action of Koba first looks if it is
+  # already done. Koba cannot look for a program of the repository, so only the owner knows it.
+  defp lost(run, attempt) do
+    {attempt, _} = Database.wait(fn -> read(run, attempt) end)
+    attempts = Attempts.list(run)
+
+    cond do
+      attempt.finished_at -> next(run)
+      attempt.kind == "program" and own?(run, attempt) -> unsure(run, attempt)
+      attempt.kind == "program" -> launch(run, attempts, attempt, "start", "")
+      attempt.resume_at -> rest(run, attempts, attempt)
+      Work.talked?(attempt) -> launch(run, attempts, attempt, "resume", @again)
+      true -> launch(run, attempts, attempt, "start", attempt.prompt)
+    end
+  end
+
+  # When Koba cannot read the files, it must not think that the action is safe.
+  defp own?(run, %{step: step}) when step in [12, 16, 17] do
+    case Instructions.read(run.repository) do
+      {:ok, %{note: nil} = instructions} ->
+        Enum.any?(programs(run, step, instructions), fn {_, program} ->
+          not String.starts_with?(program, "koba:")
+        end)
+
+      _ ->
+        true
+    end
+  end
+
+  defp own?(_run, _attempt), do: false
+
+  defp asks?(run, attempt),
+    do:
+      Enum.any?(
+        Questions.open(run),
+        &(&1.attempt_id == attempt.id and &1.reason == "koba:unsure")
+      )
+
+  defp unsure(run, attempt) do
+    text = "The computer stopped while the program of step #{attempt.step} worked."
+
+    Questions.ask_koba(run, attempt, "unsure", attempt.step, %{
+      "question" => "Did the program of step #{attempt.step} do its work?",
+      "why_now" =>
+        "#{text} Koba does not know if the action is done, and a second start can do it again.",
+      "facts" => [
+        %{
+          "text" => "Look at the real system, for example at the release or at the server.",
+          "url" => "/tickets/#{run.repository}/#{run.number}"
+        }
+      ],
+      "answers" => [
+        %{
+          "name" => "It is done",
+          "result" => "Koba goes on with the next step.",
+          "can_undo" => true
+        },
+        %{
+          "name" => "Do it again",
+          "result" => "Koba starts the program of step #{attempt.step} again.",
+          "can_undo" => false
+        },
+        @stop
+      ],
+      "recommended" => %{
+        "answer" => "Stop",
+        "reason" =>
+          "Only a look at the real system can say it, so no other answer is safe by itself."
+      },
+      "waits" => "Step #{attempt.step} and all steps after it.",
+      "continues" => "Nothing. Koba waits for your answer."
+    })
+
+    Attempts.update(attempt, state: "waits", message: text, watched_at: nil)
+    run |> Work.update(state: "waits", message: text) |> Notice.stopped(:question)
+  end
+
+  # Other words are not a yes for a second start.
+  defp sure(run, attempt, "It is done") do
+    handoff = %{"result" => "done", "summary" => "The owner said that this is done."}
+    handoff = if commit = commit(run), do: Map.put(handoff, "commit", commit), else: handoff
+    now = DateTime.utc_now(:second)
+    changes = [state: "done", message: handoff["summary"], handoff: handoff, finished_at: now]
+    Attempts.update(attempt, changes)
+    :go
+  end
+
+  defp sure(_run, attempt, "Do it again") do
+    changes = Outcome.failed("The owner said that the program must start again.")
+    Attempts.update(attempt, Map.put(changes, :proof, %{"stuck" => true}))
+    :go
+  end
+
+  defp sure(run, attempt, answer) do
+    now = DateTime.utc_now(:second)
+    Attempts.update(attempt, state: "stopped", finished_at: now)
+    if answer != "Stop", do: words(run, answer)
+    :stop
+  end
+
+  # The later steps look for this commit on the server.
+  defp commit(run) do
+    folder = Path.join(run.clone, run.folder)
+
+    case Command.run(["git", "-C", folder, "rev-parse", "HEAD"], env: Work.environment()) do
+      {text, 0} -> String.trim(text)
+      _ -> nil
     end
   end
 
@@ -1152,7 +1365,7 @@ defmodule Koba.Work.Runner do
     {attempt, _} = read(run, attempt)
 
     cond do
-      attempt.finished_at -> go(run)
+      attempt.finished_at -> next(run)
       attempt.kind == "program" -> launch(run, attempts, attempt, "start", "")
       attempt.resume_at -> rest(run, attempts, attempt)
       Work.talked?(attempt) -> launch(run, attempts, attempt, "resume", @again)
@@ -1167,6 +1380,7 @@ defmodule Koba.Work.Runner do
 
     if run.finished_at == nil and (run.place == "headless" or attempt == nil) do
       message = "Koba could not go on with this ticket. Send a message to try again."
+      if attempt && detached?(run), do: Detached.stop(run, attempt)
       if attempt, do: Attempts.update(attempt, Outcome.failed(message))
       stop(run, "failed", message)
     end

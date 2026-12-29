@@ -1,0 +1,134 @@
+defmodule Koba.Flow.QueueEngineTest do
+  @moduledoc "The queue of tickets holds a durable step. See `docs/specs/k54-queue-of-tickets.md`."
+  use ExUnit.Case, async: false
+
+  import Koba.AgentFixture
+  import Koba.StepsFixture
+
+  alias Koba.{Repo, Work}
+  alias Koba.Work.{Attempts, Queue, QueueLine, Server}
+
+  @moduletag timeout: 120_000
+
+  setup do
+    committed!()
+    root = durable!()
+    run = middle!(root)
+
+    Repo.insert!(%QueueLine{
+      repository: run.repository,
+      number: run.number,
+      title: run.title,
+      position: 1,
+      run_id: run.id,
+      added_at: DateTime.utc_now()
+    })
+
+    Queue.start()
+    %{root: root, run: run}
+  end
+
+  defp held(run, held), do: wait_for(run.id, &(&1.held == held))
+
+  # What starts a step that waits: a change of the queue, a tick, and a new start of Koba.
+  defp nothing_starts!(run) do
+    before = steps(run)
+
+    for _ <- 1..3 do
+      :ok = Server.places()
+      look()
+    end
+
+    off!()
+    on!()
+    :ok = Server.places()
+    look()
+    assert steps(run) == before
+    assert Work.get(run.id).held
+  end
+
+  defp one_time!(root, run) do
+    ended(run)
+    assert lines(root, "claude.steps") == ["7", "10"]
+    assert lines(root, "mise.log") == ["run checks"]
+    numbers = Enum.map(steps(run), &elem(&1, 0))
+    assert numbers == Enum.uniq(numbers)
+    assert Enum.all?(steps(run), &(elem(&1, 2) == "done"))
+  end
+
+  test "K54-AC6 the step ends while Koba is off, and the pause holds the next one",
+       %{root: root, run: run} do
+    wait = Path.join(root, "wait")
+    File.write!(wait, "")
+
+    File.write!(
+      Path.join(root, "do.7"),
+      File.read!(Path.join(root, "do.7")) <>
+        ~s(\ntouch "#{root}/in"; while [ -e "#{wait}" ]; do sleep 0.05; done\n)
+    )
+
+    launch!(run)
+    wait_until(fn -> File.exists?(Path.join(root, "in")) end)
+    Queue.pause()
+    off!()
+    File.rm!(wait)
+    [folder] = processes(run)
+    wait_until(fn -> File.exists?(Path.join(folder, "status")) end)
+    on!()
+
+    held(run, "paused")
+    assert {7, "claude", "done"} = List.last(steps(run))
+    nothing_starts!(run)
+    Queue.start()
+    one_time!(root, run)
+    assert %{held: nil, queued_at: nil} = Work.get(run.id)
+  end
+
+  test "K54-AC6 a pause and its end at the same time lose no step", %{root: root, run: run} do
+    launch!(run)
+
+    for _ <- 1..15 do
+      Queue.pause()
+      Queue.start()
+    end
+
+    one_time!(root, run)
+  end
+
+  test "K54-AC3 a step that waits for a file goes on after a new start", %{root: root, run: run} do
+    now = DateTime.utc_now(:second)
+
+    first =
+      Repo.insert!(%Work.Run{
+        id: Ecto.UUID.generate(),
+        repository: run.repository,
+        number: "8",
+        title: "First",
+        place: "headless",
+        mode: "steps",
+        engine: "flow",
+        clone: run.clone,
+        folder: ".worktrees/GH-8-first",
+        branch: "feat/GH-8-first",
+        state: "waits",
+        step: 7,
+        started_at: now,
+        changed_at: now
+      })
+
+    for step <- [5, 6], reduce: [] do
+      attempts ->
+        handoff = %{"result" => "done", "summary" => "Good.", "files" => ["lib/link.ex"]}
+        fields = [state: "done", handoff: handoff, finished_at: now]
+        {:ok, attempt} = Attempts.start(first, attempts, step, "claude", fields)
+        attempts ++ [attempt]
+    end
+
+    launch!(run)
+    assert held(run, "files").message =~ "because both change lib/link.ex"
+    nothing_starts!(run)
+    Work.update(Work.get(first.id), state: "stopped", finished_at: now)
+    :ok = Server.places()
+    one_time!(root, run)
+  end
+end

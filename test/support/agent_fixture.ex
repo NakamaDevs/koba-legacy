@@ -208,6 +208,7 @@ defmodule Koba.AgentFixture do
     File.write!(file, Jason.encode!(config))
     :ok = Koba.Workspace.read_config(file)
 
+    if Application.get_env(:koba, :durable_steps), do: start_supervised!(Koba.Jido)
     start_supervised!({Task.Supervisor, name: Koba.Work.Programs})
     start_supervised!({Koba.Work.Server, tick: nil})
     Koba.Work.subscribe()

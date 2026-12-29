@@ -11,7 +11,8 @@ defmodule Koba.QueueTest do
   @moduletag timeout: 180_000
 
   setup do
-    start_supervised!(Koba.Jido)
+    # With durable steps, `agents!/0` starts it.
+    if not Application.get_env(:koba, :durable_steps), do: start_supervised!(Koba.Jido)
     root = agents!()
 
     # The clone is for all repositories, because the queue has at most one ticket of each one at the same time.
@@ -99,6 +100,7 @@ defmodule Koba.QueueTest do
       title: "Ticket #{number}",
       place: "headless",
       mode: "steps",
+      engine: Koba.Flow.Engine.new(),
       clone: Path.join(Application.get_env(:koba, :workspace), "repo"),
       folder: ".worktrees/GH-#{number}",
       branch: "feat/GH-#{number}",

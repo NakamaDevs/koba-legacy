@@ -38,6 +38,8 @@ The owner puts tickets in an order. Koba works through them, and says for each o
 14. **MCP, the API, and `koba page agents` read the queue** (K52): its state, the cost of the day, and each line with the
     same text as on the page. They change nothing in it.
 15. **A stop by the owner ends the line.** The queue does not start this ticket again.
+16. **With durable steps (K48), a held step ends its turn,** as a heavy step without a place. A step that ends while Koba
+    is off counts, and the pause holds the next one after the new start.
 
 Later: a program outside that changes the queue (the owner must decide this), the mouse, hours of work, an estimate if
 all fits, the report of the day and of the week, and a proposal for a ticket without a clear goal.

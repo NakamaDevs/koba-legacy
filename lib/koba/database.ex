@@ -12,6 +12,9 @@ defmodule Koba.Database do
   @codes ~w(admin_shutdown crash_shutdown cannot_connect_now too_many_connections query_canceled
             connection_exception connection_does_not_exist connection_failure)a
 
+  @doc "The errors of PostgreSQL that say that it does not answer."
+  def codes, do: @codes
+
   @doc "The text for a person who asks something in an outage."
   def text, do: "The database does not answer now. Try again in a minute."
 

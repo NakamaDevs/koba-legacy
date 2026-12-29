@@ -11,6 +11,13 @@ defmodule Koba.Work.Run do
     field :place, :string
     # "single" is one conversation for all steps, and "steps" has an attempt for each step.
     field :mode, :string, default: "single"
+    # What takes the run from step to step: "runner" is `Koba.Work.Runner` alone, and "flow" uses
+    # `Koba.Flow.Engine`. A run keeps the one that it started with.
+    field :engine, :string, default: "runner"
+    # The durable turn, the step that it must start or nil, and a count of what came for the run.
+    field :turn, :integer, default: 0
+    field :turn_step, :integer
+    field :wakes, :integer, default: 0
     # If the repository has no checks, so that Koba must ask before its first push.
     field :unchecked, :boolean, default: false
     # The last stop that a notification told. See `Koba.Work.Notice`.

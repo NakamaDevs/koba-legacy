@@ -662,7 +662,8 @@ defmodule Koba.RunnerTest do
   end
 
   test "K31-AC7 a stop and a new start from the API do not permit the file", context do
-    start_supervised!(Koba.Jido)
+    # With durable steps, it works already.
+    start_supervised(Koba.Jido)
     observe!([issue(7)])
     :ok = Koba.Api.Key.create()
     run = middle!(context.root, "headless")
@@ -691,7 +692,8 @@ defmodule Koba.RunnerTest do
   end
 
   test "K31-AC8 K31-AC14 other words for a choice, and the run goes on at once", %{root: root} do
-    start_supervised!(Koba.Jido)
+    # With durable steps, it works already.
+    start_supervised(Koba.Jido)
     observe!([issue(7)])
     :ok = Koba.Api.Key.create()
     run = middle!(root, "headless")

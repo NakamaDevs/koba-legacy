@@ -52,6 +52,11 @@ if config_env() != :test do
     config :koba, notify: false
   end
 
+  # New runs with steps go on when Koba stops. See docs/specs/k48-durable-steps.md.
+  if System.get_env("KOBA_DURABLE_STEPS") in ~w(on true yes 1) do
+    config :koba, durable_steps: true
+  end
+
   if owners = System.get_env("KOBA_OWNERS") do
     config :koba, owners: String.split(owners, ",", trim: true)
   end

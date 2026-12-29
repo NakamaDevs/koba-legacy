@@ -2,7 +2,7 @@ defmodule Koba.OutageTest do
   @moduledoc "A database without an answer. See `docs/specs/k46-stay-up-on-a-busy-computer.md`."
   use ExUnit.Case, async: false
 
-  import Koba.AgentFixture, only: [wait_until: 1, read: 2]
+  import Koba.AgentFixture, only: [wait_until: 1, wait_until: 2, read: 2]
 
   alias Koba.{AgentFixture, Outage, Repo, Work}
   alias Koba.Work.{Attempts, Run, Server}
@@ -19,7 +19,7 @@ defmodule Koba.OutageTest do
     %{root: root}
   end
 
-  defp insert!(outage, changes \\ []) do
+  defp insert!(outage, changes) do
     now = DateTime.utc_now(:second)
 
     run = %Run{
@@ -40,9 +40,9 @@ defmodule Koba.OutageTest do
   end
 
   # A run that did step 1, so step 2 comes next. It is a session of the false `claude`.
-  defp step_1!(outage, root) do
+  defp step_1!(outage, root, engine) do
     :ok = Outage.call(outage, Koba.Workspace, :read_config, [Path.join(root, "koba.json")])
-    run = insert!(outage)
+    run = insert!(outage, engine: engine)
     done = %{"result" => "done", "summary" => "Good.", "decisions" => []}
     fields = [state: "done", handoff: done, finished_at: DateTime.utc_now(:second)]
     {:ok, _} = Outage.call(outage, Attempts, :start, [run, [], 1, "program", fields])
@@ -66,59 +66,67 @@ defmodule Koba.OutageTest do
     wait_until(fn -> not Outage.call(outage, Koba.Database, :down?, []) end)
   end
 
-  test "K46-AC1 K46-AC2 Koba stays, and a step that ends in the outage goes on", %{root: root} do
-    outage = Outage.start!()
-    # Step 2 works until this file is gone.
-    File.write!(Path.join(root, "hold"), "")
-    run = step_1!(outage, root)
-    :ok = Outage.call(outage, Server, :launch, [run])
-    wait_until(fn -> File.exists?(Path.join(root, "claude.steps")) end)
-    before = server(outage)
-    supervisor = Outage.call(outage, Process, :whereis, [Koba.Supervisor])
+  for engine <- ["runner", "flow"] do
+    test "K46-AC1 K46-AC2 Koba stays, and a step that ends in the outage goes on (#{engine})", %{
+      root: root
+    } do
+      outage = Outage.start!()
+      # Step 2 works until this file is gone.
+      File.write!(Path.join(root, "hold"), "")
+      run = step_1!(outage, root, unquote(engine))
+      :ok = Outage.call(outage, Server, :launch, [run])
+      wait_until(fn -> File.exists?(Path.join(root, "claude.steps")) end)
+      before = server(outage)
+      supervisor = Outage.call(outage, Process, :whereis, [Koba.Supervisor])
 
-    tasks = tasks(outage)
-    outage(outage)
-    # The tasks look for work in the outage too.
-    Outage.call(outage, :erlang, :send, [Koba.Tasks.Server, :tick])
-    assert is_map(Outage.call(outage, :sys, :get_state, [Koba.Tasks.Server]))
-    assert tasks(outage) == tasks
-    # Nothing ended, and a click gets a text.
-    assert server(outage) == before
-    assert Outage.call(outage, Process, :whereis, [Koba.Supervisor]) == supervisor
+      tasks = tasks(outage)
+      outage(outage)
+      # The tasks look for work in the outage too.
+      Outage.call(outage, :erlang, :send, [Koba.Tasks.Server, :tick])
+      assert is_map(Outage.call(outage, :sys, :get_state, [Koba.Tasks.Server]))
+      assert tasks(outage) == tasks
+      # Nothing ended, and a click gets a text.
+      assert server(outage) == before
+      assert Outage.call(outage, Process, :whereis, [Koba.Supervisor]) == supervisor
 
-    assert {:error, "The database does not answer" <> _} =
-             Outage.call(outage, Server, :stop, [run])
+      assert {:error, "The database does not answer" <> _} =
+               Outage.call(outage, Server, :stop, [run])
 
-    File.rm!(Path.join(root, "hold"))
-    Process.sleep(1_500)
-    assert read(root, "claude.steps") == "2\n"
+      File.rm!(Path.join(root, "hold"))
+      Process.sleep(1_500)
+      assert read(root, "claude.steps") == "2\n"
 
-    back(outage)
-    wait_until(fn -> length(steps(outage, run)) > 2 end)
-    assert server(outage) == before
+      back(outage)
+      wait_until(fn -> length(steps(outage, run)) > 2 end)
+      assert server(outage) == before
 
-    assert [%{step: 1}, %{step: 2, state: "done", attempt: 1}, %{step: 3} | _] =
-             steps(outage, run)
+      assert [%{step: 1}, %{step: 2, state: "done", attempt: 1}, %{step: 3} | _] =
+               steps(outage, run)
 
-    assert get(outage, run).finished_at == nil
-    assert root |> read("claude.steps") |> String.split() |> Enum.count(&(&1 == "2")) == 1
+      assert get(outage, run).finished_at == nil
+      assert root |> read("claude.steps") |> String.split() |> Enum.count(&(&1 == "2")) == 1
+    end
   end
 
-  test "K46-AC2 a run that starts in the outage starts one time after it", %{root: root} do
-    outage = Outage.start!()
-    run = step_1!(outage, root)
-    File.write!(Path.join(root, "hold"), "")
-    outage(outage)
-    :ok = Outage.call(outage, Server, :launch, [run])
-    Process.sleep(1_500)
-    refute File.exists?(Path.join(root, "claude.steps"))
+  for engine <- ["runner", "flow"] do
+    test "K46-AC2 a run that starts in the outage starts one time after it (#{engine})", %{
+      root: root
+    } do
+      outage = Outage.start!()
+      run = step_1!(outage, root, unquote(engine))
+      File.write!(Path.join(root, "hold"), "")
+      outage(outage)
+      :ok = Outage.call(outage, Server, :launch, [run])
+      Process.sleep(1_500)
+      refute File.exists?(Path.join(root, "claude.steps"))
 
-    back(outage)
-    wait_until(fn -> File.exists?(Path.join(root, "claude.steps")) end)
-    File.rm!(Path.join(root, "hold"))
-    wait_until(fn -> length(steps(outage, run)) > 2 end)
-    assert [%{step: 1}, %{step: 2, attempt: 1}, %{step: 3, attempt: 1} | _] = steps(outage, run)
-    assert root |> read("claude.steps") |> String.split() |> Enum.count(&(&1 == "2")) == 1
+      back(outage)
+      wait_until(fn -> File.exists?(Path.join(root, "claude.steps")) end)
+      File.rm!(Path.join(root, "hold"))
+      wait_until(fn -> length(steps(outage, run)) > 2 end)
+      assert [%{step: 1}, %{step: 2, attempt: 1}, %{step: 3, attempt: 1} | _] = steps(outage, run)
+      assert root |> read("claude.steps") |> String.split() |> Enum.count(&(&1 == "2")) == 1
+    end
   end
 
   test "K46-AC3 a start without the database" do
@@ -133,5 +141,32 @@ defmodule Koba.OutageTest do
     wait_until(fn -> Outage.call(outage, :sys, :get_state, [Server]).started? end)
     wait_until(fn -> Outage.call(outage, Process, :whereis, [Koba.Tasks.Server]) != nil end)
     assert server(outage) == before
+  end
+
+  defp there?(outage, name), do: is_pid(Outage.call(outage, Process, :whereis, [name]))
+
+  test "K46-AC3 K51 Koba waits for the database before its first part, and then all starts" do
+    outage = Outage.start!(up?: false, koba: :own)
+    Process.sleep(3_000)
+    assert there?(outage, Koba.Supervisor)
+    # Koba does not know yet if it is alone, so no part works.
+    refute there?(outage, Koba.Jido)
+    refute there?(outage, Server)
+
+    Outage.back(outage)
+    # The connection of `Koba.Alone` can wait 30 seconds before its next try.
+    wait_until(fn -> there?(outage, Koba.Jido) and there?(outage, Server) end, 4_000)
+  end
+
+  test "K46-AC3 a server starts without the database, and Jido comes later" do
+    outage = Outage.start!(up?: false, koba: :server)
+    assert there?(outage, Koba.Supervisor)
+    assert there?(outage, Koba.Work.Programs)
+    Process.sleep(1_500)
+    assert there?(outage, Koba.Supervisor)
+    refute there?(outage, Koba.Jido)
+
+    Outage.back(outage)
+    wait_until(fn -> there?(outage, Koba.Jido) end)
   end
 end

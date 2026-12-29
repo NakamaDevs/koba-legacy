@@ -7,5 +7,7 @@
   have no horizontal scroll at 375 pixels, measured in a frame of this width in Chrome.
 - In Chrome, with only the keyboard: "down" two times, "Next", and "remove". The focus stayed on the button of the same
   ticket after each move, and went to the state of the queue after the removal.
+- `test/koba/flow/queue_engine_test.exs` stops and starts Koba in a pause and in a wait for a file, with durable steps.
+  Each step starts one time. `KOBA_TEST_DURABLE=1` runs the tests of the queue with this engine.
 
 Not proven: a real ticket with the real Claude, because only the owner starts one.
