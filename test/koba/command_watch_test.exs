@@ -122,6 +122,32 @@ defmodule Koba.CommandWatchTest do
     assert slow(started.folder) == []
   end
 
+  test "K43-AC5 one wrong answer about the ports does not end a server", %{root: root} do
+    # The first answer is right. The second one, at the limit, does not see the port.
+    lsof = System.find_executable("lsof")
+    file = Path.join(root, "bin/lsof")
+
+    File.write!(file, """
+    #!/bin/sh
+    echo look >> '#{root}/lsof.log'
+    [ "$(wc -l < '#{root}/lsof.log')" -eq 2 ] && exit 1
+    exec #{lsof} "$@"
+    """)
+
+    File.chmod!(file, 0o755)
+
+    command!(root, "bash", """
+    perl -MIO::Socket::INET -e '$s = IO::Socket::INET->new(Listen => 1, LocalAddr => "127.0.0.1"); sleep 9'
+    echo rest
+    """)
+
+    started = start!(root, [{"KOBA_COMMANDS", "1 3 4 100"}])
+    assert started.status == 0, started.output
+    assert root |> read("lsof.log") |> String.split() |> length() > 2
+    assert read(root, "command.log") == "rest\n"
+    assert slow(started.folder) == []
+  end
+
   test "K43-AC6 the owner gets one notification", %{root: root} do
     File.write!(Path.join(root, "do.2"), """
     perl "$(cat '#{root}/run')/event.pl" slow "One command does nothing for 5 minutes."

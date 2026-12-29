@@ -28,6 +28,8 @@ a `cat` without a file read its input without an end. Koba saw an open tool, and
    of the command does not run with a missing part. The session goes on, and the agent sees the end of the command.
 6. **A command that listens on a TCP port is a server,** and it can do nothing for a long time. Koba does not end it,
    and its silence gives no notification. When `lsof` cannot say this, Koba tells the owner, but ends nothing.
+   One look can be wrong on a busy computer. So Koba ends a command only after two looks in a row without a port,
+   and after it told the owner.
 7. **The sleep of the computer is not work.** One look counts at most 20 seconds.
 
 ## Limits

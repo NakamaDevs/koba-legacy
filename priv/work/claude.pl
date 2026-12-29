@@ -156,16 +156,26 @@ sub commands {
         if (keys %now != keys %$before
             || grep { !defined $before->{$_} || $now{$_} - $before->{$_} >= 1 } @tree)
         {
-            @$command{qw(used quiet)} = (\%now, 0);
+            @$command{qw(used quiet alone)} = (\%now, 0, 0);
         }
 
-        if ($command->{quiet} >= $dead && defined(my $server = server(@tree))) {
-            next if $server;
-            finish(@tree);
-            slow('One command did nothing for ' . span($dead) . '. Koba ended it, and the step goes on.');
-        }
-        elsif ($command->{quiet} >= $silent && !$command->{silent}++) {
-            slow('One command does nothing for ' . span($silent) . '.') unless server(@tree);
+        if ($command->{quiet} >= $silent) {
+            my $server = server(@tree);
+            if ($server) { $command->{alone} = 0; next }
+            # A busy computer can give a wrong answer, or a server did not open its port yet. So one look is not
+            # enough, and Koba tells it before it ends the command.
+            $command->{alone} = defined $server ? ($command->{alone} // 0) + 1 : 0;
+            next if defined $server && $command->{alone} < 2;
+            if (!$command->{silent}++) {
+                slow('One command does nothing for ' . span($silent) . '.');
+            }
+            elsif ($command->{quiet} >= $dead && defined $server) {
+                finish(@tree);
+                slow('One command did nothing for ' . span($dead) . '. Koba ended it, and the step goes on.');
+            }
+            elsif ($command->{worked} >= $long && !$command->{long}++) {
+                slow('One command works for ' . span($long) . '.');
+            }
         }
         elsif ($command->{worked} >= $long && !$command->{long}++) {
             slow('One command works for ' . span($long) . '.') unless server(@tree);

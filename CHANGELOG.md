@@ -12,6 +12,8 @@
   showed a technical error of the Rex app, because the tests used an invented text (#76).
 - "Done" removes only its row. Before, the complete notification panel opened again with its animation, and the focus
   went to the top. "Start work" keeps its focus, and "Remove this computer?" stays open when the page changes (#116).
+- Koba no longer ends a server of an agent after one wrong answer about its port. It needs two looks in a row, and it
+  tells you before it ends a command (#96).
 
 ## [0.31.0] - 2026-12-28
 
