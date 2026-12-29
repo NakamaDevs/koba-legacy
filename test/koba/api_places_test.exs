@@ -10,7 +10,7 @@ defmodule Koba.ApiPlacesTest do
   import Phoenix.LiveViewTest
 
   alias Koba.Api.Pages
-  alias Koba.{Computers, Observer, Repo, Sessions, SignIn, Work, Workspace}
+  alias Koba.{Computers, Notices, Observer, Repo, Sessions, SignIn, Work, Workspace}
   alias Koba.Planner.{Item, Plan}
   alias Koba.Tasks.Catalog
 
@@ -219,6 +219,71 @@ defmodule Koba.ApiPlacesTest do
 
     {:ok, view, _} = live(conn, "/models")
     assert has_element?(view, "[data-row='2 claude-haiku-4-5']", "$0.25")
+  end
+
+  test "K52-AC14 the notifications, and a read changes none", %{conn: conn} do
+    start_supervised!({Task.Supervisor, name: Koba.Work.Programs})
+    file = Path.join(Work.home(), "koba.json")
+
+    File.write!(
+      file,
+      Jason.encode!(%{
+        "schema_version" => 1,
+        "discord" => %{
+          "url" => "https://oshaberi.example.com",
+          "guild" => "12345",
+          "threads" => %{"repo" => "67890"}
+        },
+        "repositories" => [%{"repository" => "example/repo"}, %{"repository" => "example/other"}]
+      })
+    )
+
+    :ok = Workspace.read_config(file)
+
+    for number <- 1..2 do
+      run = run!(number, [mode: "steps", state: "waits"], [{7, "claude", "done", []}])
+      ask!(run)
+      :ok = Work.Notice.stopped(run, :question)
+    end
+
+    [second, first] = Notices.open(10)
+    Notices.finish(first.id)
+
+    message =
+      Repo.insert!(%Notices.Message{
+        kind: "stop",
+        next_at: DateTime.utc_now(:second),
+        text: "x",
+        key: "k",
+        state: "failed",
+        error: "No answer"
+      })
+
+    second |> Ecto.Changeset.change(message_id: message.id) |> Repo.update!()
+    before = {Repo.all(Notices.Notice), Repo.all(Notices.Message)}
+
+    answer = page("notifications")
+    assert %{"open" => 1, "state" => "open"} = answer["summary"]
+
+    assert [%{"number" => 2, "kind" => "question", "state" => "new", "delivery" => delivery}] =
+             answer["parts"]["notifications"]
+
+    assert %{"state" => "failed", "error" => "No answer", "url" => nil} = delivery
+
+    assert [
+             %{"repository" => "example/repo", "thread" => "repo", "on" => false},
+             %{"place" => nil}
+           ] =
+             answer["parts"]["discord"]
+
+    assert [%{"number" => 1, "state" => "done"}] =
+             page("notifications", %{"state" => "done"})["parts"]["notifications"]
+
+    assert {Repo.all(Notices.Notice), Repo.all(Notices.Message)} == before
+
+    {:ok, view, _} = live(conn, "/notifications")
+    assert has_element?(view, "#notices [data-notice=question]", "example/repo #2")
+    assert has_element?(view, "#notices [data-delivery=failed]", "No answer")
   end
 
   test "K52-AC11 the instructions of the steps" do

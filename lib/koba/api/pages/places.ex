@@ -12,6 +12,7 @@ defmodule Koba.Api.Pages.Places do
     Computers,
     Config,
     Instructions,
+    Notices,
     Observer,
     Planner,
     Relations,
@@ -24,8 +25,9 @@ defmodule Koba.Api.Pages.Places do
   alias Koba.Tasks.Catalog
   alias Koba.Work.{Heavy, Models}
 
-  # The most plans that the page has.
+  # The most plans, and the most notifications, that the page has.
   @plans 20
+  @notices 200
 
   def ticket(%{"repository" => repository, "number" => number}) do
     with {:ok, answer} <- Answer.ticket(repository, number),
@@ -245,6 +247,68 @@ defmodule Koba.Api.Pages.Places do
         end)},
        {"heavy_steps", Size.part(heavy)}
      ]}
+  end
+
+  @doc "Only reads: a notification that is new stays new."
+  def notifications(fields) do
+    state = fields["state"] || "open"
+    config = Workspace.config()
+    # On a server, the page has no setting for Discord.
+    projects = if Koba.ServerMode.on?(), do: [], else: Notices.Discord.projects()
+    notices = if state == "done", do: Notices.done(@notices), else: Notices.open(@notices)
+
+    summary = %{
+      state: state,
+      open: Notices.open_count(),
+      discord_problem: Koba.Tasks.Publisher.problem(config),
+      messages_have_links: get_in(config, ["discord", "page"]) != nil
+    }
+
+    {:ok, summary,
+     [
+       {"notifications", Size.part(notices, &notice/1)},
+       {"discord", Size.part(projects, &project/1)}
+     ]}
+  end
+
+  defp notice(notice) do
+    notice
+    |> Map.take(
+      ~w(id kind source title text path state count repository rex first_at last_at done_at)a
+    )
+    |> Map.merge(%{
+      number: notice.number && Answer.number(notice.number),
+      delivery: delivery(notice.message),
+      failed_answer: if(match?(%{state: "failed"}, notice.answer), do: delivery(notice.answer))
+    })
+  end
+
+  defp delivery(nil), do: nil
+
+  defp delivery(message) do
+    %{
+      state: message.state,
+      error: message.error,
+      delivered_at: message.delivered_at,
+      url: if(message.state == "delivered", do: Notices.Discord.link(message))
+    }
+  end
+
+  defp project(project) do
+    {kind, thread} =
+      case project.place do
+        {:thread, name} -> {"thread", name}
+        :feed -> {"feed", nil}
+        nil -> {nil, nil}
+      end
+
+    %{
+      repository: project.repository,
+      on: project.on?,
+      private: project.private?,
+      place: kind,
+      thread: thread
+    }
   end
 
   def models(_fields) do

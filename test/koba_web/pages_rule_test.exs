@@ -9,6 +9,9 @@ defmodule KobaWeb.PagesRuleTest do
 
   alias Koba.Api.Pages
 
+  # They only open another page.
+  @passages ~w(/notifications/:id /notifications/:id/rex)
+
   # These components have no data of their own, or they are a part of the row of a card.
   @small ~w(button card_content card_description card_header card_title progress lucide link table table_body
             table_cell table_head table_header table_row badge alert alert_title alert_description
@@ -27,6 +30,7 @@ defmodule KobaWeb.PagesRuleTest do
         } <-
           KobaWeb.Router.__routes__(),
         not String.starts_with?(path, "/dev"),
+        path not in @passages,
         do: {path, view}
   end
 

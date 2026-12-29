@@ -240,6 +240,22 @@ defmodule Koba.Api.Pages do
       shows: %{"planner-rules" => "rules", "step-instructions" => "steps"}
     },
     %{
+      name: "notifications",
+      address: "/notifications",
+      read: {Places, :notifications},
+      about:
+        "The notifications that Koba keeps until the person acts, the newest first, with their delivery to " <>
+          "Discord. state is open (the default) or done",
+      parts: ~w(notifications discord),
+      fields: ["state"],
+      states: ~w(open done),
+      shows: %{
+        "notices" => "notifications",
+        ".notice_row" => "notifications",
+        "discord" => "discord"
+      }
+    },
+    %{
       name: "models",
       address: "/models",
       read: {Places, :models},
