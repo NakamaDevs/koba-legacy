@@ -6,7 +6,7 @@ defmodule Koba.Observer.Poller do
   use GenServer
   require Logger
 
-  alias Koba.{Observer, Tasks, Unplaced, Workspace}
+  alias Koba.{FailedReads, Observer, Tasks, Unplaced, Workspace}
 
   def start_link(_options), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
 
@@ -32,13 +32,13 @@ defmodule Koba.Observer.Poller do
   end
 
   def handle_info(:workspace_observed, state) do
-    observe(Workspace.sources() -- Observer.names())
+    Observer.read(Workspace.sources() -- Observer.names())
     {:noreply, state}
   end
 
   # Koba made a ticket there.
   def handle_info({:read, repository}, state) do
-    observe([repository])
+    Observer.read([repository])
     {:noreply, state}
   end
 
@@ -47,18 +47,13 @@ defmodule Koba.Observer.Poller do
     Tasks.record("read-tickets", trigger, [
       {"tickets",
        fn ->
-         repositories = Enum.uniq(Observer.names() ++ Workspace.sources())
-
-         case observe(repositories) do
-           0 -> {:ok, "Repositories: #{length(repositories)}"}
-           failed -> {:error, "#{failed} of #{length(repositories)} repositories failed"}
-         end
+         (Observer.names() ++ Workspace.sources()) |> Enum.uniq() |> Observer.read() |> result()
        end},
       {"unplaced",
        fn ->
          with {:error, reason} <- Unplaced.observe() do
            Logger.warning("read of the tickets with no repository failed: #{inspect(reason)}")
-           {:error, reason}
+           {:error, FailedReads.reason({:error, reason})}
          end
        end}
     ])
@@ -70,7 +65,10 @@ defmodule Koba.Observer.Poller do
     {:noreply, state}
   end
 
-  # Gives the number of repositories that failed.
-  defp observe(repositories),
-    do: repositories |> Observer.read() |> Enum.count(&(elem(&1, 1) != :ok))
+  @doc "What the page of the task says about the results of `Koba.Observer.read/1`."
+  def result(results) do
+    if text = FailedReads.text(results),
+      do: {:error, text},
+      else: {:ok, "Repositories: #{length(results)}"}
+  end
 end
