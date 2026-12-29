@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.32.1] - 2026-12-29
+
 ### Fixed
 
 - Overview has the same side menu, logo and width as the other pages (#120).
