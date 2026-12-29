@@ -8,7 +8,7 @@ prek = "0.4.11"
 MIX_OS_DEPS_COMPILE_PARTITION_COUNT = "6"
 
 [tasks."db:start"]
-description = "Start the local PostgreSQL on port 54391"
+description = "Start the local PostgreSQL on port 54391, and the one of the tests on port 54392"
 run = "docker compose up -d --wait"
 
 [tasks.server]

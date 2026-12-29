@@ -83,7 +83,7 @@ sub remove_databases {
     for my $try (1 .. 3) {
         sleep 1 if $try > 1;
         @left = grep {
-            system(qw(docker compose exec -T postgres psql -q -U postgres),
+            system(qw(docker compose exec -T postgres-test psql -q -U postgres),
                 '-c', qq(drop database if exists "$_" with (force))) != 0
         } @left;
         last unless @left;

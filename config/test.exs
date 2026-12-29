@@ -10,13 +10,14 @@ config :koba, Koba.Repo,
   username: "postgres",
   password: "postgres",
   hostname: "localhost",
-  port: 54391,
+  # The server of the tests in `compose.yaml`. The Koba that works has another one.
+  port: 54392,
   database:
     System.get_env("KOBA_TEST_DATABASE") ||
       "koba_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
-  # A complete `mise run verify` has three pools, and Koba uses the same server with its 100
-  # connections. The size does not grow with the cores, so three runs do not stop Koba.
+  # A complete `mise run verify` has three pools. The size does not grow with the cores, so several
+  # worktrees can run at the same time.
   pool_size: 8,
   # The processes of one test share a connection. On a busy computer, one of them can wait for it
   # longer than the 50 ms of the default, and this is not an error.

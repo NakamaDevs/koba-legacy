@@ -11,5 +11,19 @@ services:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 2s
       retries: 20
+  # Only for the tests, so that they never take the connections of the Koba that works. Several worktrees can run
+  # all tests at the same time. The data is in the memory, and it goes away with the container.
+  postgres-test:
+    image: postgres:18-alpine
+    command: postgres -c max_connections=400 -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports: ["127.0.0.1:54392:5432"]
+    tmpfs: ["/var/lib/postgresql:size=4g"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      retries: 20
 volumes:
   pgdata:
