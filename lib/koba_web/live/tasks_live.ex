@@ -158,7 +158,7 @@ defmodule KobaWeb.TasksLive do
             Daily and weekly work from <code>tasks</code> in <code>koba.json</code>.
           </.card_description>
         </.card_header>
-        <.card_content class="overflow-x-auto">
+        <.card_content class="relative overflow-x-auto">
           <.task_table :if={@reviews != []} id="reviews" rows={@reviews} act?={true} />
           <p :if={@reviews == []} id="no-reviews" class="text-sm text-muted-foreground">
             There is no review yet. Add one to <code>tasks</code> in <code>koba.json</code>.
@@ -171,7 +171,7 @@ defmodule KobaWeb.TasksLive do
           <.card_title class="text-lg">Regular reads</.card_title>
           <.card_description>Koba's own work, which keeps the other pages current.</.card_description>
         </.card_header>
-        <.card_content class="overflow-x-auto">
+        <.card_content class="relative overflow-x-auto">
           <.task_table id="reads" rows={@reads} act?={!@work.server?} />
         </.card_content>
       </.card>
