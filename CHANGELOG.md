@@ -122,6 +122,7 @@
 
 ### Fixed
 
+- The page Notifications opens again when a notification has a repository and no ticket.
 - The work server no longer stops when a closed ticket of Linear has a time with milliseconds.
 - A ticket that closes ends its waiting run and closes its questions. A step that works goes on until it ends.
 - When the worktree of a run is gone, the page says so and offers a new start. Before, a message had no effect.

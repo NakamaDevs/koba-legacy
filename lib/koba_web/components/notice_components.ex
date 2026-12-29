@@ -133,6 +133,9 @@ defmodule KobaWeb.NoticeComponents do
 
   defp name(%{repository: nil, title: title}), do: title
 
+  # A notice of a repository without a ticket, for example a security finding.
+  defp name(%{number: nil} = notice), do: "#{notice.repository}: #{notice.title}"
+
   defp name(notice) do
     number = if notice.number =~ ~r/\A\d+\z/, do: "#" <> notice.number, else: notice.number
     "#{notice.repository} #{number}: #{notice.title}"
