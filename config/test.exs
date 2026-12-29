@@ -57,3 +57,6 @@ config :koba, :work_quiet, 0
 
 # Koba looks often at the session of a model: for its answer, and if it is still open.
 config :koba, :model_look, {20, 100}
+
+# KOBA_TEST_DURABLE=1 runs the tests of the runner with durable steps. See docs/specs/k48-durable-steps.md.
+config :koba, durable_steps: System.get_env("KOBA_TEST_DURABLE") == "1"

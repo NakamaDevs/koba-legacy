@@ -54,6 +54,7 @@ KOBA_OWNERS = "example-org"              # GitHub accounts, with commas between 
 KOBA_SESSION_PREFIX = "test-"            # Only for a second server: another name for its Rex sessions
 KOBA_TRANSCRIPT_ACCESS = "local"         # Who can open the agent sessions: "local" or "person"
 KOBA_NOTIFICATIONS = "off"               # Only if you do not want the notifications of macOS
+KOBA_DURABLE_STEPS = "on"                # New runs with steps go on when Koba stops. It is off at the start
 ```
 
 ### On a server
