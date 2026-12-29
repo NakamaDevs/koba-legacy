@@ -8,6 +8,9 @@ Chromium (headless) opened the page, the panel, and the two links, at 1280 and a
 test environment, with its own database and port 4349. Oshaberi and Rex were false programs. No message left the
 computer, and the real Rex app did not move.
 
+The pictures are from before the merge of 0.30.0. After them, two texts changed: a private repository now says "the
+number, the kind, and the links", and the message after the link to Rex says "The Rex app shows this run".
+
 | Check | Result |
 |---|---|
 | `scrollWidth` and `clientWidth` of the page, the panel, and the ticket | 1280 and 1280, 375 and 375 |
@@ -35,9 +38,20 @@ Rex: <https://koba.example.test/notifications/1/rex>
 Ticket: <https://koba.example.test/notifications/2>
 ```
 
+## The tests can fail
+
+The tests came with the code, so nobody saw them fail first. After the merge of 0.30.0, we broke four rules for a moment.
+In each case, the test of the rule failed. Then the correct code came back: 309 tests of the changed parts, 0 failures.
+
+| Broken rule | Test that failed |
+|---|---|
+| Nothing goes out when a repository is off | K49-AC7 |
+| A private ticket gives no name, title, or question | K49-AC11 |
+| A person who may not act changes nothing in Rex | K49-AC15 |
+| A slow command and another person are two notifications | K49-AC2 |
+
 ## Not tested
 
 - The real Oshaberi, Discord, and Rex app.
 - A click on a link in Discord, on the computer and on a phone, through the private network.
 - A click on a notification of macOS. `terminal-notifier` is not on this computer. A test checks only its command.
-- The new tests did not run on the old code, so nobody saw them fail first.
