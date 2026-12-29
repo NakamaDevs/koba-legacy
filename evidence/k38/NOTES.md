@@ -81,9 +81,57 @@ runs many commands of Git and changes nothing in the database in this time. `wai
 before each command, two of these tests failed with the same error. The limit of the three wait functions in this file
 is now 30 seconds, and the two tests pass with the same slow `git`. The assertions and the limits of Koba did not change.
 
+## Acceptance of the release (step 19)
+
+2026-12-28, 11:46 to 11:57 local time. The tag `v0.27.1`, `origin/main`, and the worktree were all on `18fd8be`. The
+release is public and is the latest one.
+
+**The Koba of the owner on port 4150 does not have this version yet.** `koba status` says 0.26.1, and its checkout is at
+`3c0d6b7`, 15 commits behind `main`. This step only read there: `koba status`, `koba show`, and one page. So this step did not see
+the new buttons with real runs yet.
+
+So a new clone of the tag, from GitHub, ran in the test environment with a real server and with invented data. It had an
+own database, port, and home folder, and the false `rex` and `open` of the tests. Chromium pressed the buttons with Tab
+and Enter. The results at 1280 and 375 pixels were the same.
+
+| Check | Seen |
+|---|---|
+| K38-AC1, AC2, AC9 | The main button, "works now", and the button of step 16 all focused the pane of "16 Release (2)". Step 13 showed "13 On main". After a correction, the main button showed "17 Deploy, fix 1" |
+| K38-AC3 | The main button was there between two steps, with an open try without a tab, and after the end of the run. It showed the newest saved tab |
+| K38-AC4 | One state was a button. Between two steps and after the end, none was |
+| K38-AC5 | Steps 12, 13, 14, and 16 had a button. Step 15, with a closed tab, had none |
+| K38-AC6 | The order was `client ls`, `block focus`, `session.select`, `open`. Without an app, only `client ls`, and "Open the Rex app first" |
+| K38-AC7 | "The tab 17 Deploy, fix 1 is closed. The Rex app shows the session of the ticket." The button went away, and the focus went to the main button |
+| K38-AC8 | The error of Rex, and "The Rex session of this ticket is closed." No `session.select` and no `open` |
+| K38-AC10 | A new tab and a correction, without a click, sent only `window ls`. The start of a tab by Koba itself was not part of this look |
+| K38-AC11 | Each command had `-S mini`, and the page named the tab |
+| K38-AC12 | With a `rex` that did not answer, the page was there after 52 and 61 ms, with the main button only. The other buttons came with the answer |
+| K38-AC13 | With an unknown host name, "works now" was text, there was no button, and no program started. The live connection was refused, so the refused event is only in the tests |
+| K38-AC14 | Steps 99 and `x` gave "This step has no tab in Rex." and sent nothing |
+| K38-AC15 | `scrollWidth` was 1280 and 375, and the console had no error |
+
+The first look had a mistake in its script: it gave the run the state `done`, which Koba does not have. The page then
+failed. With the real state `ended`, all checks passed.
+
+On the same clone, the five files with tests of this ticket passed: 69 tests, 0 failures.
+
+## The first use with a real Rex
+
+2026-12-28, 23:51 local time. The owner clicked "Open in the Rex app" on #76, after its session was closed. The page showed
+`SessionNotFoundOnServerError`, and not the text of K38-AC8. **So the acceptance above was wrong: it used only a false Rex.**
+
+Koba looked for `session target "..." not found`. The real texts are different:
+
+| Command | Text of the real Rex |
+|---|---|
+| `block focus`, closed tab, open session | `Error: block target "block:..." not found` |
+| `block focus`, closed session | `Error: block target "block:..." not found: session scope: session "session:..." not found` |
+| `session.select`, closed session | `Error: The operation couldn’t be completed. (...SessionNotFoundOnServerError error 1.)` |
+
+The tests now have these texts. Three of them failed on the old code, and pass now. With the corrected code and the real
+Rex, the closed session of #76 gives "The Rex session of this ticket is closed.", and Koba sends nothing to the app.
+
 ## Not tested
 
-- The real `rex block focus` and its error text for a closed tab. Koba looks for `not found` in this text. With another
-  text, the page shows the error of Rex, and it selects no session. The owner sees this at the first click on a closed
-  tab.
+- A click with a real Rex for an open tab, for the newest of two tries, and for a closed tab in an open session.
 - A real Rex on another computer.

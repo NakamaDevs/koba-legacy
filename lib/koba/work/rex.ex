@@ -269,16 +269,16 @@ defmodule Koba.Work.Rex do
     end
   end
 
-  # An agent without steps keeps the text of Rex.
-  defp reason(message, nil), do: message
   # The time limit passed.
-  defp reason("", _block), do: "Rex does not answer"
+  defp reason("", block) when block != nil, do: "Rex does not answer"
 
   defp reason(message, _block) do
     if no_session?(message), do: "The Rex session of this ticket is closed.", else: message
   end
 
-  defp no_session?(message), do: message =~ ~r/session target.*not found/
+  # The command names a missing session in two forms, and the app has a third one.
+  defp no_session?(message),
+    do: message =~ ~r/session (target )?"[^"]*" not found|SessionNotFound/
 
   # The action of Rex selects the session, but the app stays behind the browser.
   defp front do

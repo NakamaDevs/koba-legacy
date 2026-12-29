@@ -1,6 +1,6 @@
 # K38: Open the right tab of a step in the Rex app
 
-Issue: [#76](https://github.com/NakamaDevs/koba/issues/76). Release: `v0.27.1`. State: in work.
+Issue: [#76](https://github.com/NakamaDevs/koba/issues/76). Release: `v0.27.1`. State: in work. The checks with a real Rex are open.
 
 ## Goal
 
@@ -65,8 +65,9 @@ has. A try of Claude, of a program, and a correction ("fix") are all tries of th
 - An agent without steps has one tab. Its button stays as it is, with the text "The Rex app shows the session".
 - A headless run has no tabs and no buttons.
 - Koba does not open a closed tab again.
-- The tests use a false `rex`. The owner tried the focus by hand on this computer. The error text of a real
-  `rex block focus` for a closed tab, and a real Rex on another computer, are not tested.
+- The tests use a false `rex`. The owner tried the focus by hand on this computer. The error texts of a
+  real Rex for a closed tab and a closed session are in the tests since 2026-12-28. A click with a real Rex, and a
+  real Rex on another computer, are not proven yet, so #76 is open.
 
 ## Criteria
 

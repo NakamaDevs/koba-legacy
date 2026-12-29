@@ -48,6 +48,9 @@ defmodule Koba.RexTabsTest do
     for {text, message} <- [
           {~s(Error: session target "session:1" not found),
            "The Rex session of this ticket is closed."},
+          # The real text of Rex 1.1.0 for a pane of a closed session.
+          {~s(Error: block target "block:t2" not found: session scope: session "session:1" not found),
+           "The Rex session of this ticket is closed."},
           {"Error: the server does not answer", "Error: the server does not answer"},
           {"", "Rex does not answer"}
         ] do
@@ -59,12 +62,20 @@ defmodule Koba.RexTabsTest do
   end
 
   test "K38-AC8 a session that closes between the two commands", %{root: root} do
-    file!(root, "select.error", ~s(Error: session target "session:1" not found))
+    for text <- [
+          ~s(Error: session target "session:1" not found),
+          # The real text of the Rex app 1.0.3.
+          "Error: The operation couldn’t be completed. ((extension in RexMacOS):RexShared.Workspace." <>
+            "(unknown context at $101e7b608).SessionNotFoundOnServerError error 1.)"
+        ] do
+      file!(root, "rex.log", "")
+      file!(root, "select.error", text)
 
-    assert Rex.show(@run, "block:t2") ==
-             {:error, "The Rex session of this ticket is closed."}
+      assert Rex.show(@run, "block:t2") ==
+               {:error, "The Rex session of this ticket is closed."}
 
-    assert log(root) == [@clients, @focus, @select]
+      assert log(root) == [@clients, @focus, @select]
+    end
   end
 
   test "K38-AC11 each command goes to the Rex server of the run", %{root: root} do

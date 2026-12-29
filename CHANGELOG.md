@@ -6,6 +6,8 @@
 
 - A step that waits for its turn now says "in the queue", which tickets are first, and that you accepted the results. Its
   row no longer shows the result of the try before, such as "sent back".
+- "Open in the Rex app" says "The Rex session of this ticket is closed." when the session is closed. Before, the page
+  showed a technical error of the Rex app, because the tests used an invented text (#76).
 
 ## [0.31.0] - 2026-12-28
 

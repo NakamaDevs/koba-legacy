@@ -225,7 +225,7 @@ defmodule KobaWeb.RexTabsLiveTest do
 
     for {text, message} <- [
           {"Error: the server does not answer", "the server does not answer"},
-          {~s(Error: session target "session:1" not found),
+          {~s(Error: block target "block:t2" not found: session scope: session "session:1" not found),
            "The Rex session of this ticket is closed."}
         ] do
       File.write!(Path.join(root, "focus.error"), text)
