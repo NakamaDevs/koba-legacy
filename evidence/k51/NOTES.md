@@ -27,3 +27,9 @@ database in the PostgreSQL of `compose.yaml`. It did not use the Koba on port 41
   had relative ones. After the correction, a changed page and a changed style came to the browser in some seconds.
 - `version-1280.png` and `version-375.png` show the page Tasks of the release. The table at 375 pixels was already
   too wide before this change.
+
+## The merged code
+
+The release `8ca354f` has 0.30.0, K51, and the notifications of #104. From 0.28.1, with a backup and 5 real migrations,
+the time without an answer was 4.4 seconds. A restart had 4.1 seconds, and the way back to 0.28.1 with its data 5.3
+seconds. All pages of the menu answered. The commands also worked through `mise run`, with and without `--yes`.

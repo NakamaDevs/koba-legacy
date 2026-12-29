@@ -361,7 +361,10 @@ sub show_work {
     return scalar @work;
 }
 
-sub one_at_a_time { lock_('command', LOCK_EX | LOCK_NB) or fail('another update or way back works now') }
+sub one_at_a_time {
+    fail('Koba is not here yet. Use: mise run local:update') unless -d $folder;
+    lock_('command', LOCK_EX | LOCK_NB) or fail('another update or way back works now');
+}
 
 sub commit {
     my ($source, $wanted) = @_;
