@@ -6,9 +6,15 @@
 
 The tests and the code were written together. No run of the tests against the old code is recorded.
 
-The last run of all related files had 374 tests and 1 failure. The failure was in the data of the new test for K52-AC14.
-After the correction, the files `api_places_test.exs`, `pages_rule_test.exs`, and `tasks_live_test.exs` had 26 tests and
-0 failures.
+The last run of all related files, after the merge of K49 and K51, had 374 tests and 0 failures.
+
+Each of these changes made the tests fail, and each one was then removed:
+
+| Change in the code | Tests that failed |
+|---|---|
+| The page Models has no entry in `Koba.Api.Pages` | K52-AC1, two tests |
+| The limit of an answer is 60,000 bytes | K52-AC4 and K52-AC7 |
+| `Answer.clean` keeps the paths of the computer | K52-AC6 |
 
 ## The pages in a real browser
 
