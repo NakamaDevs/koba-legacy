@@ -37,6 +37,12 @@ defmodule Koba.Cycle do
   def show(tickets, :all), do: tickets
   def show(tickets, :current), do: Enum.filter(tickets, &(&1.in_cycle != false or important?(&1)))
 
+  @doc "How many tickets the filter does not show. A ticket in two repositories is one."
+  def hidden(tickets, show) do
+    all = Enum.uniq_by(tickets, & &1.url)
+    length(all) - length(show(all, show))
+  end
+
   # These stay on the page, also out of the cycle.
   defp important?(ticket), do: reason(ticket) in [:answer, :agent]
 

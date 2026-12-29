@@ -37,11 +37,9 @@ defmodule KobaWeb.CycleComponents do
   attr :tickets, :list, required: true, doc: "all tickets of the page, from `Koba.Cycle.mark/1`"
 
   def cycle_filter(assigns) do
-    all = Enum.uniq_by(assigns.tickets, & &1.url)
-
     assigns =
       assign(assigns,
-        hidden: length(all) - length(Cycle.show(all, assigns.choice.show)),
+        hidden: Cycle.hidden(assigns.tickets, assigns.choice.show),
         sources: Cycle.sources(assigns.tickets)
       )
 

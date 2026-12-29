@@ -78,6 +78,33 @@ defmodule Koba.Board do
     })
   end
 
+  @doc "What Home shows of a board with agents. `choice` has `show` and `order` of `Koba.Cycle`."
+  def home(board, %{show: show, order: order}) do
+    {projects, quiet} =
+      board
+      |> Cycle.projects(show, order)
+      |> Enum.split_with(&(&1.planned? or &1.active > 0 or &1.in_work > 0))
+
+    %{
+      waiting: board.waiting |> Cycle.show(show) |> Cycle.sort_waiting(order),
+      in_work:
+        board.tickets
+        |> Cycle.show(show)
+        |> Enum.filter(&(in_work?(&1) and &1.finding.waiting_for != :person))
+        |> Cycle.sort(order),
+      projects: projects,
+      quiet: quiet
+    }
+  end
+
+  @doc "The two lists of Tickets for a board with agents."
+  def list(board, %{show: show, order: order}) do
+    %{
+      shown: board.tickets |> Cycle.show(show) |> Cycle.sort(order),
+      waiting: board.waiting |> Cycle.show(show) |> Cycle.sort_waiting(order)
+    }
+  end
+
   # A ticket of Linear can be in more than one repository. Mine are first, and then the priority decides.
   defp one_each(waiting) do
     repositories = Enum.group_by(waiting, & &1.url, & &1.repository)
