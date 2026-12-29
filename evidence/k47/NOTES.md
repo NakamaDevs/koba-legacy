@@ -28,3 +28,12 @@ A headless Chromium, with an own server on port 4279 and an own database. No rea
 
 Pictures: [Home](home-1280.png), [Tickets](tickets-1280.png), [all tickets, date first](tickets-all-1280.png), and the
 same with 375 pixels: [Home](home-375.png), [Tickets](tickets-375.png), [all tickets](tickets-all-375.png).
+
+## The second part
+
+The new tests for K47-AC9 to K47-AC11 ran first against the old code: with the tests of #107, 8 of 47 failed. With the
+code, 12 files had 90 tests and 0 failures.
+
+In the browser, a false reader gave an error for two repositories, and there was no key for Linear. Home and Tickets show
+both notices and the tickets with no repository, at 1280 and 375 pixels. Nothing is wider than the page, and the console
+has no error. Pictures: [1280](notices-1280.png), [375](notices-375.png).
