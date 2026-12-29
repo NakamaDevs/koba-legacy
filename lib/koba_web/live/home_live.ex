@@ -2,7 +2,7 @@ defmodule KobaWeb.HomeLive do
   @moduledoc "What is pressing in all repositories."
   use KobaWeb, :live_view
 
-  alias Koba.{Board, Cleanup, Cycle, Observer, Pulls, Trackers, Unplaced, Workspace}
+  alias Koba.{Board, Cleanup, Observer, Pulls, Trackers, Unplaced, Workspace}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -43,27 +43,7 @@ defmodule KobaWeb.HomeLive do
     # Not with the name of the saved value: LiveView would compare it with that one, and not with the
     # last one on the page.
     board = Board.with_agents(assigns.report, assigns.work)
-    %{show: show, order: order} = assigns.choice
-
-    in_work =
-      board.tickets
-      |> Cycle.show(show)
-      |> Enum.filter(&(Board.in_work?(&1) and &1.finding.waiting_for != :person))
-      |> Cycle.sort(order)
-
-    {projects, quiet} =
-      board
-      |> Cycle.projects(show, order)
-      |> Enum.split_with(&(&1.planned? or &1.active > 0 or &1.in_work > 0))
-
-    assigns =
-      assign(assigns,
-        board: board,
-        in_work: in_work,
-        waiting: board.waiting |> Cycle.show(show) |> Cycle.sort_waiting(order),
-        projects: projects,
-        quiet: quiet
-      )
+    assigns = assign(assigns, [board: board] ++ Map.to_list(Board.home(board, assigns.choice)))
 
     ~H"""
     <Layouts.app flash={@flash} work={@work}>

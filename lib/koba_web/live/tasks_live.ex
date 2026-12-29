@@ -62,19 +62,6 @@ defmodule KobaWeb.TasksLive do
     )
   end
 
-  # The step that is open now, with its place.
-  defp now_at(row) do
-    steps = if row.run.state == "running", do: Tasks.progress(row.task, row.run), else: []
-
-    case Enum.find_index(steps, &(&1.state in ["running", "waiting"])) do
-      nil ->
-        nil
-
-      index ->
-        "Step #{index + 1} of #{length(steps)}: #{Enum.at(steps, index).name}"
-    end
-  end
-
   defp next_text(%{paused?: true}), do: "Paused"
   defp next_text(%{next: nil}), do: "Soon"
   defp next_text(row), do: local_time(row.next)
@@ -114,7 +101,7 @@ defmodule KobaWeb.TasksLive do
             <%= if row.run do %>
               <.task_state state={row.run.state} />
               <p class="text-xs text-muted-foreground">
-                {now_at(row) || local_time(row.run.started_at)}
+                {Tasks.now_at(row) || local_time(row.run.started_at)}
               </p>
             <% else %>
               <span class="whitespace-nowrap text-muted-foreground">No run yet</span>
@@ -164,14 +151,14 @@ defmodule KobaWeb.TasksLive do
       <.task_alerts alerts={@alerts} act?={!@work.server?} />
       <.task_queue queue={@queue} lanes={@lanes} act?={!@work.server?} />
 
-      <.card :if={!@work.server?}>
+      <.card :if={!@work.server?} id="project-reviews">
         <.card_header>
           <.card_title class="text-lg">Project reviews</.card_title>
           <.card_description>
             Daily and weekly work from <code>tasks</code> in <code>koba.json</code>.
           </.card_description>
         </.card_header>
-        <.card_content>
+        <.card_content class="relative overflow-x-auto">
           <.task_table :if={@reviews != []} id="reviews" rows={@reviews} act?={true} />
           <p :if={@reviews == []} id="no-reviews" class="text-sm text-muted-foreground">
             There is no review yet. Add one to <code>tasks</code> in <code>koba.json</code>.
@@ -179,12 +166,14 @@ defmodule KobaWeb.TasksLive do
         </.card_content>
       </.card>
 
-      <.card>
+      <.card id="regular-reads">
         <.card_header>
           <.card_title class="text-lg">Regular reads</.card_title>
           <.card_description>Koba's own work, which keeps the other pages current.</.card_description>
         </.card_header>
-        <.card_content><.task_table id="reads" rows={@reads} act?={!@work.server?} /></.card_content>
+        <.card_content class="relative overflow-x-auto">
+          <.task_table id="reads" rows={@reads} act?={!@work.server?} />
+        </.card_content>
       </.card>
     </Layouts.app>
     """

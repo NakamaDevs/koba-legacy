@@ -1,7 +1,7 @@
 defmodule KobaWeb.TicketsLive do
   use KobaWeb, :live_view
 
-  alias Koba.{Board, Cleanup, Cycle, Observer, Pulls, Tasks, Trackers, Unplaced, Workspace}
+  alias Koba.{Board, Cleanup, Observer, Pulls, Tasks, Trackers, Unplaced, Workspace}
 
   # The tickets of one project in the card of the tickets with no repository.
   @unplaced 20
@@ -113,14 +113,13 @@ defmodule KobaWeb.TicketsLive do
     # Not with the name of the saved value: LiveView would compare it with that one, and not with the
     # last one on the page.
     board = Board.with_agents(assigns.report, assigns.work)
-    %{show: show, order: order} = assigns.choice
-    shown = board.tickets |> Cycle.show(show) |> Cycle.sort(order)
+    %{shown: shown, waiting: waiting} = Board.list(board, assigns.choice)
     tickets = if assigns.all?, do: shown, else: Enum.take(shown, @limit)
 
     assigns =
       assign(assigns,
         board: board,
-        waiting: board.waiting |> Cycle.show(show) |> Cycle.sort_waiting(order),
+        waiting: waiting,
         count: length(shown),
         tickets: tickets
       )
@@ -219,7 +218,7 @@ defmodule KobaWeb.TicketsLive do
 
       <.waiting_card tickets={@waiting} repository?={@many?} work={@work} />
 
-      <.card>
+      <.card id="tickets">
         <.card_header>
           <.card_title class="text-lg">
             {if @count == length(@board.tickets),

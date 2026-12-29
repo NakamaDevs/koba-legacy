@@ -135,7 +135,7 @@ defmodule KobaWeb.TicketLive do
         </.card_content>
       </.card>
 
-      <.card :if={@step && !@steps?}>
+      <.card :if={@step && !@steps?} id="step">
         <.card_header>
           <.card_title class="text-lg">
             Step {@step.number} of 20: {@step.name}
@@ -169,7 +169,7 @@ defmodule KobaWeb.TicketLive do
         </.card_content>
       </.card>
 
-      <.card>
+      <.card id="evidence">
         <.card_header>
           <.card_title class="text-lg">Evidence</.card_title>
           <.card_description>
@@ -249,7 +249,7 @@ defmodule KobaWeb.TicketLive do
         </.card_content>
       </.card>
 
-      <.card>
+      <.card id="local-work">
         <.card_header>
           <.card_title class="text-lg">Work on this computer</.card_title>
           <.card_description>

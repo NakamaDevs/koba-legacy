@@ -2,7 +2,7 @@ defmodule Koba.Api.State do
   @moduledoc "The actions of `Koba.Api`. It has no data of its own: `Koba.Api.Answer` makes each map."
   use Ash.Resource, domain: Koba.Api, extensions: [AshJsonApi.Resource]
 
-  alias Koba.Api.{Act, Answer}
+  alias Koba.Api.{Act, Answer, Pages}
 
   # Without this, Ash removes the spaces of a text, and makes nil from a blank one.
   @as_it_is [trim?: false, allow_empty?: true]
@@ -41,6 +41,12 @@ defmodule Koba.Api.State do
 
     action :questions, :map do
       run fn _input, _context -> {:ok, Answer.questions()} end
+    end
+
+    # `Koba.Api.Pages.check/1` looked at the fields of the address before.
+    action :page, :map do
+      argument :fields, :map, allow_nil?: false
+      run fn input, _context -> done(Pages.read(input.arguments.fields)) end
     end
 
     # `Koba.Api.Act.check/2` looked at the fields of the body before Ash gets them.

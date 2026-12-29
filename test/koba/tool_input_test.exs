@@ -22,6 +22,19 @@ defmodule Koba.ToolInputTest do
     assert input(:start, Map.merge(@ticket, all)) == {:ok, %{"input" => Map.merge(@ticket, all)}}
   end
 
+  test "K52-AC9 the tool page checks its own arguments" do
+    assert check(:page, %{}) == {:ok, %{"input" => %{}}}
+    good = %{"name" => "tickets", "part" => "tickets", "offset" => 0, "cycle" => "all"}
+    assert input(:page, good) == {:ok, %{"input" => good}}
+
+    for wrong <- [%{"name" => "SECRET"}, %{"SECRET" => 1}, %{"name" => "log", "item" => "7"}] do
+      assert {:error, "wrong_arguments: " <> text} = input(:page, wrong)
+      refute text =~ "SECRET"
+    end
+
+    assert {:error, _} = check(:page, %{"name" => "home"})
+  end
+
   test "K33-AC4 a whole number becomes a text" do
     for tool <- [:ticket, :start],
         do: assert(input(tool, %{@ticket | "number" => 7}) == {:ok, %{"input" => @ticket}})
