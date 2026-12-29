@@ -221,6 +221,58 @@ defmodule Koba.ApiPlacesTest do
     assert has_element?(view, "[data-row='2 claude-haiku-4-5']", "$0.25")
   end
 
+  test "K54-AC12 the queue of the page, and why each ticket waits", %{conn: conn} do
+    line = fn number, position, changes ->
+      Repo.insert!(
+        struct!(
+          %Work.QueueLine{
+            repository: "example/repo",
+            number: to_string(number),
+            title: "Ticket #{number}",
+            position: position,
+            added_at: DateTime.utc_now()
+          },
+          changes
+        )
+      )
+    end
+
+    line.(5, 1, after: "6")
+    line.(6, 2, [])
+    line.(7, 0, due: "later")
+    line.(8, 0, done_at: DateTime.utc_now(), ended_at: DateTime.utc_now())
+    :ok = Work.save_setting(day_cost: 12.5)
+
+    answer = page("agents")
+
+    assert %{"queue" => "The queue is paused", "queue_cost_limit" => 12.5} = answer["summary"]
+
+    assert [
+             %{
+               "number" => 5,
+               "state" => "waits",
+               "after" => 6,
+               "text" => "Waits until #6 is done"
+             },
+             %{"number" => 6, "text" => "Waits until you start the queue"},
+             %{"number" => 7, "due" => "later"},
+             %{"number" => 8, "state" => "ended", "text" => "Done"}
+           ] = answer["parts"]["queue"]
+
+    start_supervised!({Task.Supervisor, name: Koba.Work.Programs})
+    {:ok, view, _} = live(conn, "/agents")
+    assert has_element?(view, "#queue-state", answer["summary"]["queue"])
+
+    for %{"text" => text, "number" => number} <- answer["parts"]["queue"],
+        do:
+          assert(
+            has_element?(view, "#queue li", "example/repo ##{number}: Ticket #{number} #{text}")
+          )
+
+    # A read starts nothing.
+    assert Work.setting().queue == "off"
+  end
+
   test "K52-AC14 the notifications, and a read changes none", %{conn: conn} do
     start_supervised!({Task.Supervisor, name: Koba.Work.Programs})
     file = Path.join(Work.home(), "koba.json")

@@ -91,7 +91,8 @@ defmodule Koba.Work.Heavy do
   def waiting do
     Repo.all(
       from(r in Run,
-        where: is_nil(r.finished_at) and not is_nil(r.queued_at),
+        # The queue of tickets holds the others.
+        where: is_nil(r.finished_at) and not is_nil(r.queued_at) and is_nil(r.held),
         order_by: [r.queued_at, r.id]
       )
     )
@@ -171,10 +172,11 @@ defmodule Koba.Work.Heavy do
     end
   end
 
-  defp tell(%{message: text}, text), do: :ok
+  @doc "Says on the page for what a run waits now."
+  def tell(%{message: text}, text), do: :ok
 
   # The owner can stop the run in this time.
-  defp tell(run, text) do
+  def tell(run, text) do
     mine = from(r in Run, where: r.id == ^run.id and not is_nil(r.queued_at))
     Repo.update_all(mine, set: [message: text])
     Work.broadcast()

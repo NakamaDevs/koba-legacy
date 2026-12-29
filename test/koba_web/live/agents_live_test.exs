@@ -90,6 +90,66 @@ defmodule KobaWeb.AgentsLiveTest do
     assert has_element?(view, "#agent", "1 ticket is before it")
   end
 
+  test "K54-AC11 the queue on the page", %{conn: conn} do
+    issues =
+      for number <- 1..3 do
+        %Issue{
+          number: number,
+          title: "Synthetic #{number}",
+          url: "https://example.test/issues/#{number}",
+          created_at: ~U[2026-12-14 08:00:00Z],
+          board_status: "Todo",
+          comments: []
+        }
+      end
+
+    :ok = Observer.observe("example/repo", fn _ -> {:ok, %{issues: issues, tags: []}} end)
+    {:ok, tickets, _} = live(conn, ~p"/tickets?repos=example/repo")
+
+    for number <- 1..3 do
+      tickets |> element("#ticket-example-repo-#{number} button", "Start") |> render_click()
+      others = if number == 3, do: %{after: "1"}, else: %{}
+      form = form(tickets, "#start-work-form", start: Map.merge(%{place: "headless"}, others))
+      render_submit(form, %{"queue" => "true"})
+      refute has_element?(tickets, "#start-work-form")
+      assert has_element?(tickets, "#ticket-example-repo-#{number} [data-in-queue]")
+    end
+
+    # Nothing starts before the owner says so.
+    assert Work.runs("example/repo", 1) == []
+    {:ok, view, _} = live(conn, ~p"/agents")
+    assert has_element?(view, "#queue-state[data-queue=off]", "The queue is paused")
+    lines = Koba.Repo.all(Koba.Work.QueueLine) |> Map.new(&{&1.number, &1.id})
+    assert has_element?(view, "#queue-line-#{lines["3"]}", "Waits until #1 is done")
+    assert has_element?(view, "#queue-today li:first-child", "Synthetic 1")
+
+    view |> element("#queue-down-#{lines["1"]}") |> render_click()
+    assert_push_event(view, "focus-on", %{id: _})
+    assert has_element?(view, "#queue-today li:first-child", "Synthetic 2")
+    view |> element("#queue-next-#{lines["3"]}") |> render_click()
+    assert has_element?(view, "#queue-today li:first-child", "Synthetic 3")
+
+    view
+    |> element("#queue-line-#{lines["2"]} form")
+    |> render_change(%{line: lines["2"], due: "later"})
+
+    assert has_element?(view, "#queue-later li", "Koba does not start it")
+    view |> element("#queue-line-#{lines["2"]} [phx-click=queue-remove]") |> render_click()
+    refute has_element?(view, "#queue-later")
+
+    view |> form("#queue-cost", cost: "12,5") |> render_submit()
+    assert Work.setting().day_cost == 12.5
+    view |> form("#queue-cost", cost: "much") |> render_submit()
+    assert Work.setting().day_cost == 12.5
+    view |> form("#queue-cost", cost: "") |> render_submit()
+    assert Work.setting().day_cost == nil
+
+    view |> element("#queue-start") |> render_click()
+    assert has_element?(view, "#queue-state[data-queue=on]", "The queue works")
+    view |> element("#queue-pause") |> render_click()
+    assert Work.setting().queue == "off"
+  end
+
   test "K23-AC48 the form says that the repository has no checks", %{conn: conn, root: root} do
     open = fn ->
       {:ok, view, _} = live(conn, ~p"/tickets?repos=example/repo")

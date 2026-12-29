@@ -13,5 +13,11 @@ defmodule Koba.Work.Setting do
     # The model of each step, and if a later review reads only what changed. See `Koba.Work.Models`.
     field :models, :map, default: %{}
     field :short_reviews, :boolean, default: false
+
+    # The queue of tickets: "off", "on", or "stopped" after three failures, since when, and the highest cost
+    # of a day. See `Koba.Work.Queue`.
+    field :queue, :string, default: "off"
+    field :queue_since, :utc_datetime_usec
+    field :day_cost, :float
   end
 end

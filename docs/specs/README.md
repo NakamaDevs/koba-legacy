@@ -54,11 +54,12 @@ earlier one then names it.
 | [K51](k51-fast-restart.md) | Run Koba as a built release, with a fast restart | [#71](https://github.com/NakamaDevs/koba/issues/71) | `v0.31.0` |
 | [K52](k52-read-everything-through-mcp.md) | Read all that the pages show through MCP, the API, and the command | [#109](https://github.com/NakamaDevs/koba/issues/109) | the next one |
 | [K53](k53-say-why-a-read-failed.md) | Say why a read failed | [#107](https://github.com/NakamaDevs/koba/issues/107) | part 1: `v0.29.0`, the rest: `v0.30.0` |
+| [K54](k54-queue-of-tickets.md) | Work through a queue of tickets | [#53](https://github.com/NakamaDevs/koba/issues/53) | not decided |
 
 ## Not written yet
 
 These issues have the status `Needs spec` on the [board](../project-board.md). The next free
-number is K54. Other branches have K40, K41, K44, K45, K48, K51, and K52.
+number is K55. Other branches have K40, K41, K44, K45, and K48.
 
 | Issue | What the spec must decide |
 |---|---|

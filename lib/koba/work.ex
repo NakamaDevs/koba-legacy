@@ -111,15 +111,15 @@ defmodule Koba.Work do
   end
 
   @doc "Starts a run with steps, as the page and the API do. A field that is missing has the value of `form/0`."
-  def start_steps(ticket, fields),
-    do: start(ticket, form() |> Map.merge(fields) |> Map.put("mode", "steps"))
+  def start_steps(ticket, fields, id \\ Ecto.UUID.generate()),
+    do: start(ticket, form() |> Map.merge(fields) |> Map.put("mode", "steps"), id)
 
   @doc """
   Starts an agent for a ticket of `Koba.Board`. The options are the fields of the form: `place`,
   `server`, `kind`, `step`, `text`, and `may_push`. With `mode` as "steps", each step is a program
   or a small session (K23), and only a program of Koba pushes.
   """
-  def start(ticket, options) do
+  def start(ticket, options, id \\ Ecto.UUID.generate()) do
     setting = setting()
     place = options["place"] || setting.place
     server = blank(options["server"])
@@ -135,7 +135,7 @@ defmodule Koba.Work do
       parts = Instructions.parts(instructions.children, ticket.parts)
 
       %Run{
-        id: Ecto.UUID.generate(),
+        id: id,
         repository: ticket.repository,
         number: to_string(ticket.number),
         title: ticket.title,
@@ -271,6 +271,16 @@ defmodule Koba.Work do
   @doc "If the next step waits for a place. For a program outside, this run still has the phase `works`."
   def queued?(run), do: run.finished_at == nil and run.queued_at != nil
 
+  @doc "For what the next step waits: `:queued` for a place, `:paused`, `:files` of another ticket, or nil."
+  def wait(run) do
+    cond do
+      not queued?(run) -> nil
+      run.held == "paused" -> :paused
+      run.held == "files" -> :files
+      true -> :queued
+    end
+  end
+
   @doc "The conversation exists after the first event of the agent."
   def talked?(run), do: Enum.any?(run.events, &(&1["event"] not in ~w(failed note)))
 
@@ -315,7 +325,7 @@ defmodule Koba.Work do
     # A run with another state does not wait for a place now.
     changes =
       if changes[:state] && not is_map_key(changes, :queued_at),
-        do: Map.merge(changes, %{queued_at: nil, queued_step: nil}),
+        do: Map.merge(changes, %{queued_at: nil, queued_step: nil, held: nil}),
         else: changes
 
     run
@@ -328,11 +338,12 @@ defmodule Koba.Work do
 
   def setting, do: Repo.get(Setting, 1) || %Setting{id: 1}
 
+  @doc "Saves only these fields, so two saves at the same time keep both changes."
   def save_setting(changes) do
+    changes = Map.new(changes)
+
     Repo.insert!(struct(setting(), changes) |> Map.put(:__meta__, %Setting{}.__meta__),
-      on_conflict:
-        {:replace,
-         [:place, :server, :folders, :heavy_steps, :load_limit, :models, :short_reviews]},
+      on_conflict: {:replace, Map.keys(changes)},
       conflict_target: :id
     )
 

@@ -23,7 +23,7 @@ defmodule Koba.Api.Pages.Places do
   }
 
   alias Koba.Tasks.Catalog
-  alias Koba.Work.{Heavy, Models}
+  alias Koba.Work.{Heavy, Models, Queue}
 
   # The most plans, and the most notifications, that the page has.
   @plans 20
@@ -201,6 +201,7 @@ defmodule Koba.Api.Pages.Places do
     # On a server, the page has no heavy steps, because no agent works there.
     working = if server?, do: [], else: Heavy.working()
     waiting = if server?, do: [], else: Enum.map(Heavy.waiting(), &{&1, &1.step})
+    queue = if !server?, do: Queue.view()
 
     summary = %{
       active: map_size(Work.active()),
@@ -212,7 +213,10 @@ defmodule Koba.Api.Pages.Places do
       heavy_waiting: length(waiting),
       load: if(!server?, do: Heavy.load()),
       load_limit: setting.load_limit || Heavy.default_load(),
-      server: server?
+      server: server?,
+      queue: queue && Queue.state_text(queue),
+      queue_cost_today: queue && queue.cost,
+      queue_cost_limit: queue && queue.limit
     }
 
     heavy =
@@ -245,8 +249,30 @@ defmodule Koba.Api.Pages.Places do
             question: asked != nil and asked.run.id == run.id
           })
         end)},
+       {"queue", Size.part(queue_lines(queue))},
        {"heavy_steps", Size.part(heavy)}
      ]}
+  end
+
+  defp queue_lines(nil), do: []
+
+  # In the order of the page.
+  defp queue_lines(queue) do
+    Enum.map(queue.works, &queue_line(&1.line, "works", Queue.work_text(&1.line, &1.run))) ++
+      Enum.map(queue.waits, &queue_line(&1.line, "waits", &1.text)) ++
+      Enum.map(queue.ended, &queue_line(&1, "ended", Queue.end_text(&1)))
+  end
+
+  defp queue_line(line, state, text) do
+    %{
+      state: state,
+      repository: line.repository,
+      number: Answer.number(line.number),
+      title: line.title,
+      due: line.due,
+      after: line.after && Answer.number(line.after),
+      text: text
+    }
   end
 
   @doc "Only reads: a notification that is new stays new."

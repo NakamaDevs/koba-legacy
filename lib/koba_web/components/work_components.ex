@@ -23,6 +23,12 @@ defmodule KobaWeb.WorkComponents do
     queued:
       {"waits for a place", "lucide-hourglass", @stone,
        "Koba starts the next step by itself. You have nothing to do."},
+    paused:
+      {"paused", "lucide-circle-pause", @stone,
+       "The queue is paused. Koba goes on when you start it on the page Agents."},
+    files:
+      {"waits for a ticket", "lucide-hourglass", @stone,
+       "Koba goes on by itself when the other ticket is done. You have nothing to do."},
     decision:
       {"your decision", "lucide-circle-question-mark", @amber, "Your decision is needed."},
     test: {"your test", "lucide-flask-conical", @amber, "Do the test, and write the result."},
@@ -52,7 +58,7 @@ defmodule KobaWeb.WorkComponents do
 
   def work_state(assigns) do
     phase = Work.phase(assigns.run, questions(assigns.asking, assigns.run))
-    phase = if phase == :works and Work.queued?(assigns.run), do: :queued, else: phase
+    phase = if(phase == :works, do: Work.wait(assigns.run)) || phase
     {name, icon, color, sentence} = Map.fetch!(@phases, phase)
 
     assigns =
@@ -93,10 +99,19 @@ defmodule KobaWeb.WorkComponents do
     assigns =
       assign(assigns,
         run: Work.of(assigns.work.active, assigns.ticket),
-        asking: Work.of(assigns.work.asking, assigns.ticket)
+        asking: Work.of(assigns.work.asking, assigns.ticket),
+        line: Work.of(assigns.work.queue, assigns.ticket)
       )
 
     ~H"""
+    <.link
+      :if={!@run and @line}
+      navigate="/agents#queue"
+      data-in-queue
+      class="mb-1 flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground underline-offset-4 hover:underline"
+    >
+      <.lucide name="lucide-list-ordered" class="size-3.5 shrink-0" /> In the queue
+    </.link>
     <.link
       :if={@run}
       navigate={"/tickets/#{@ticket.repository}/#{@ticket.number}"}
@@ -201,12 +216,37 @@ defmodule KobaWeb.WorkComponents do
             <.textarea name="start[text]" value={@start.form["text"]} rows="3" />
           </label>
 
+          <fieldset class="grid gap-4 sm:grid-cols-2">
+            <legend class="sr-only">Only for the queue</legend>
+            <label class="block space-y-1 text-sm">
+              <span class="font-medium">In the queue for</span>
+              <select name="start[due]" class={@select}>
+                {Phoenix.HTML.Form.options_for_select(
+                  [{"Today", "today"}, {"This week", "week"}, {"Later", "later"}],
+                  @start.form["due"]
+                )}
+              </select>
+            </label>
+            <label class="block space-y-1 text-sm">
+              <span class="font-medium">In the queue after ticket</span>
+              <.input
+                name="start[after]"
+                id="start-after"
+                value={@start.form["after"]}
+                placeholder="None"
+              />
+            </label>
+          </fieldset>
+
           <.no_checks :if={@start.unchecked?} id="start-no-checks" />
 
           <p :if={@start.error} role="alert" class="text-sm text-red-700 dark:text-red-400">
             {@start.error}
           </p>
-          <.dialog_footer>
+          <.dialog_footer class="gap-2">
+            <.button type="submit" name="queue" value="true" variant="outline">
+              <.lucide name="lucide-list-ordered" class="mr-2" /> Add to the queue
+            </.button>
             <.button type="submit" phx-disable-with="Starting…">
               <.lucide name="lucide-bot" class="mr-2" /> Start the agent
             </.button>

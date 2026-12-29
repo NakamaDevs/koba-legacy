@@ -1,0 +1,443 @@
+defmodule Koba.QueueTest do
+  @moduledoc "The queue of tickets. See `docs/specs/k54-queue-of-tickets.md`."
+  use Koba.DataCase, async: false
+
+  import Koba.AgentFixture
+
+  alias Koba.{Board, Observer, Repo, Work}
+  alias Koba.Tickets.Issue
+  alias Koba.Work.{Attempts, Queue, QueueLine, QueueServer, Questions, Run, Server}
+
+  @moduletag timeout: 180_000
+
+  setup do
+    # With durable steps, `agents!/0` starts it.
+    if not Application.get_env(:koba, :durable_steps), do: start_supervised!(Koba.Jido)
+    root = agents!()
+
+    # The clone is for all repositories, because the queue has at most one ticket of each one at the same time.
+    names = for name <- ~w(repo one two three four), do: "example/#{name}"
+
+    config = %{
+      "schema_version" => 1,
+      "repositories" => Enum.map(names, &%{"repository" => &1, "path" => "repo"})
+    }
+
+    file = Path.join(root, "koba.json")
+    File.write!(file, Jason.encode!(config))
+    :ok = Koba.Workspace.read_config(file)
+
+    for name <- names do
+      issues = for number <- 1..5, do: issue(Path.basename(name), number)
+      :ok = Observer.observe(name, fn _ -> {:ok, %{issues: issues, tags: []}} end)
+    end
+
+    # Step 1 says that it works, and then it waits here, so a test decides when it ends.
+    File.write!(Path.join(root, "hold"), "")
+
+    instructions!(root, %{
+      ".koba/steps/01.md" =>
+        "Program: touch \"#{root}/works.$(basename \"$PWD\")\"; while [ -e \"#{root}/hold\" ]; do sleep 0.05; done"
+    })
+
+    Process.put(:root, root)
+    %{root: root}
+  end
+
+  # The name is in the title, so each worktree has its own folder.
+  defp issue(name, number) do
+    %Issue{
+      number: number,
+      title: "#{name} #{number}",
+      url: "https://example.test/issues/#{number}",
+      created_at: ~U[2026-12-14 08:00:00Z],
+      board_status: "Todo",
+      comments: []
+    }
+  end
+
+  defp add!(name, number, form \\ %{}) do
+    {:ok, ticket} = Board.ticket("example/#{name}", number)
+    {:ok, line} = Queue.add(ticket, form)
+    line
+  end
+
+  defp waits, do: Enum.map(Queue.view().waits, &name(&1.line))
+  defp name(line), do: String.replace_prefix("#{line.repository}##{line.number}", "example/", "")
+  defp started, do: Enum.map(Queue.look(), &name/1)
+  defp text(line), do: Enum.find(Queue.view().waits, &(&1.line.id == line.id)).text
+  defp line(line), do: Repo.get(QueueLine, line.id)
+
+  # The step works then, so a stop does not come in the middle of a query. All processes of a test have one
+  # connection, and the end of a process that uses it would close it.
+  defp run_of(line) do
+    run = Work.get(line(line).run_id)
+    settled!(run)
+    run
+  end
+
+  defp settled!(run) do
+    file = Path.join(Process.get(:root), "works." <> Path.basename(run.folder))
+    wait_until(fn -> File.exists?(file) end)
+  end
+
+  # A run at the end of all its steps, without the work of them.
+  defp done!(line) do
+    run = run_of(line)
+    :ok = Work.stop(run)
+    run.id |> Work.get() |> Work.update(state: "waits", step: 20, finished_at: nil)
+  end
+
+  defp fail!(line), do: line |> run_of() |> Work.update(state: "failed", finished_at: now())
+  defp now, do: DateTime.utc_now(:second)
+
+  # A run with these steps, that no process works on.
+  defp run!(number, steps, files, changes \\ []) do
+    run = %Run{
+      id: Ecto.UUID.generate(),
+      repository: "example/repo",
+      number: to_string(number),
+      title: "Ticket #{number}",
+      place: "headless",
+      mode: "steps",
+      engine: Koba.Flow.Engine.new(),
+      clone: Path.join(Application.get_env(:koba, :workspace), "repo"),
+      folder: ".worktrees/GH-#{number}",
+      branch: "feat/GH-#{number}",
+      state: "working",
+      started_at: now(),
+      changed_at: now()
+    }
+
+    run = Repo.insert!(struct!(run, changes))
+
+    for step <- steps, reduce: [] do
+      attempts ->
+        handoff = %{"result" => "done", "summary" => "Good.", "decisions" => [], "files" => files}
+        fields = [state: "done", handoff: handoff, finished_at: now()]
+        {:ok, attempt} = Attempts.start(run, attempts, step, "claude", fields)
+        attempts ++ [attempt]
+    end
+
+    run
+  end
+
+  defp line!(run) do
+    Repo.insert!(%QueueLine{
+      repository: run.repository,
+      number: run.number,
+      title: run.title,
+      position: 1,
+      run_id: run.id,
+      added_at: DateTime.utc_now()
+    })
+  end
+
+  test "K54-AC5 two tickets work, one for each repository, and today is first" do
+    week = add!("one", 1, %{"due" => "week"})
+    add!("two", 1, %{"due" => "later"})
+    a = add!("repo", 1)
+    b = add!("repo", 2)
+    add!("three", 1)
+    assert waits() == ["repo#1", "repo#2", "three#1", "one#1", "two#1"]
+    assert started() == []
+    assert text(a) == "Waits until you start the queue"
+
+    Queue.start()
+    assert started() == ["repo#1", "three#1"]
+    assert started() == []
+    assert text(b) =~ "Waits for #1, because it works in the same repository"
+    assert text(week) == "Waits for a place. 2 tickets work at the same time"
+
+    done!(a)
+    assert started() == ["repo#2"]
+    assert %{done_at: %DateTime{}, ended_at: %DateTime{}} = line(a)
+    done!(b)
+    assert started() == ["one#1"]
+    # The line for later never starts.
+    assert waits() == ["two#1"]
+    assert hd(Queue.view().waits).reason == :later
+  end
+
+  test "K54-AC5 the owner moves the lines, and each ticket has one line" do
+    [a, b, c] = for number <- 1..3, do: add!("repo", number)
+    d = add!("repo", 4, %{"due" => "week"})
+    :ok = Queue.move(c.id, :up)
+    assert waits() == ["repo#1", "repo#3", "repo#2", "repo#4"]
+    :ok = Queue.move(a.id, :down)
+    assert waits() == ["repo#3", "repo#1", "repo#2", "repo#4"]
+    # The first one stays, and the last one of today does not go into the week.
+    :ok = Queue.move(c.id, :up)
+    :ok = Queue.move(b.id, :down)
+    assert waits() == ["repo#3", "repo#1", "repo#2", "repo#4"]
+    :ok = Queue.move(d.id, :next)
+    assert waits() == ["repo#4", "repo#3", "repo#1", "repo#2"]
+    :ok = Queue.due(c.id, "later")
+    assert waits() == ["repo#4", "repo#1", "repo#2", "repo#3"]
+    :ok = Queue.remove(a.id)
+    assert waits() == ["repo#4", "repo#2", "repo#3"]
+    assert {:error, "This ticket does not wait" <> _} = Queue.remove(a.id)
+
+    {:ok, ticket} = Board.ticket("example/repo", 2)
+    assert {:error, "This ticket is already in the queue"} = Queue.add(ticket, %{})
+  end
+
+  test "K54-AC1 a question gives the place to the next ticket" do
+    [a, b, c] = for name <- ~w(one two three), do: add!(name, 1)
+    Queue.start()
+    assert started() == ["one#1", "two#1"]
+
+    # The second ticket waits for a person.
+    second = run_of(b)
+    :ok = Work.stop(second)
+    second = second.id |> Work.get() |> Work.update(state: "waits", step: 3, finished_at: nil)
+    attempt = List.last(Attempts.list(second))
+    :ok = koba_asks!(second, attempt)
+    assert Work.phase(second, Questions.open(second)) == :decision
+
+    assert started() == ["three#1"]
+    done!(a)
+    done!(c)
+    assert started() == []
+    assert line(a).done_at && line(c).done_at
+    assert line(b).ended_at == nil
+    assert [%{phase: :decision}] = Queue.view().works
+  end
+
+  defp koba_asks!(run, attempt) do
+    Questions.ask_koba(run, attempt, "limit", 3, %{
+      "question" => "What does Koba do now?",
+      "answers" => [%{"name" => "Go on", "result" => "Again", "can_undo" => true}],
+      "recommended" => %{"answer" => "Go on", "reason" => "It is safe."}
+    })
+
+    :ok
+  end
+
+  test "K54-AC2 a new start of Koba keeps the order, and starts nothing two times" do
+    [a, b, c] = for name <- ~w(one two three), do: add!(name, 1)
+    d = add!("four", 1)
+    Queue.start()
+    start_supervised!(QueueServer)
+    wait_until(fn -> Enum.count(Work.active()) == 2 end)
+    ids = [run_of(a).id, run_of(b).id]
+
+    stop_supervised!(QueueServer)
+    stop_supervised!(Server)
+    # Koba ended after it saved the identifier, and before the run was there.
+    c |> line() |> Ecto.Changeset.change(run_id: Ecto.UUID.generate()) |> Repo.update!()
+    start_supervised!({Server, tick: nil})
+    start_supervised!(QueueServer)
+    wait_until(fn -> line(c).run_id == nil end)
+    assert Enum.sort(ids) == Work.active() |> Map.values() |> Enum.map(& &1.id) |> Enum.sort()
+    assert waits() == ["three#1", "four#1"]
+
+    done!(a)
+    wait_until(fn -> line(c).run_id && Work.get(line(c).run_id) end)
+    run_of(c)
+    assert line(d).run_id == nil
+    assert Repo.aggregate(Run, :count) == 3
+  end
+
+  test "K54-AC3 two tickets do not change the same file at the same time" do
+    first = run!(1, [1, 2, 3, 5, 6], ["lib/a.ex", "lib/b.ex"])
+    second = run!(2, [1, 2, 3, 5], ["lib/b.ex"])
+    other = run!(3, [1, 2, 3, 5], ["lib/c.ex"])
+    line!(second)
+    line!(other)
+    Queue.start()
+
+    assert {:files, %{number: "1"}, "lib/b.ex"} = Queue.hold(second, 6, Attempts.list(second))
+    assert Queue.hold(second, 5, Attempts.list(second)) == nil
+    assert Queue.hold(other, 6, Attempts.list(other)) == nil
+
+    :ok = Server.launch(second)
+    held = wait_for(second.id, &(&1.held == "files"))
+    assert held.message == "Step 6 waits for example/repo #1, because both change lib/b.ex."
+    assert Work.wait(held) == :files
+    # It has no place, and its repository has no other ticket.
+    line = add!("repo", 4)
+    assert text(line) =~ "it works in the same repository"
+
+    Work.update(first, state: "waits", step: 20)
+    :ok = Server.places()
+    goes_on = wait_for(second.id, &(&1.held == nil and &1.queued_at == nil))
+    assert goes_on.finished_at == nil
+    wait_until(fn -> Enum.any?(Attempts.list(second), &(&1.step == 6)) end)
+  end
+
+  test "K54-AC4 the limit of the cost stops new tickets" do
+    old = run!(5, [1], [])
+    [attempt] = Attempts.list(old)
+    Attempts.update(attempt, cost: 4.5)
+    Work.update(old, state: "stopped", finished_at: now())
+    a = add!("one", 1)
+    Work.save_setting(day_cost: 4.5)
+    Queue.start()
+    assert Queue.cost() == 4.5
+    assert started() == []
+    assert text(a) == "Waits, because the cost of today is at its limit of $4.50"
+    Work.save_setting(day_cost: 5.0)
+    assert started() == ["one#1"]
+    # The settings of the page stay.
+    assert %{queue: "on", heavy_steps: 2} = Work.setting()
+  end
+
+  test "K54-AC4 the cost of yesterday does not count" do
+    old = run!(5, [1], [])
+    [attempt] = Attempts.list(old)
+    Attempts.update(attempt, cost: 4.5, started_at: DateTime.add(now(), -25, :hour))
+    assert Queue.cost() == 0.0
+  end
+
+  test "K54-AC6 a pause lets the open step end, and the next one waits", %{root: root} do
+    a = add!("one", 1)
+    Queue.start()
+    [run] = Queue.look()
+    settled!(run)
+    {:ok, ticket} = Board.ticket("example/two", 1)
+    {:ok, by_hand} = Work.start_steps(ticket, %{})
+    settled!(by_hand)
+
+    Queue.pause()
+    assert [%{state: state}] = Attempts.list(run)
+    assert state in ~w(starting working)
+    File.rm!(Path.join(root, "hold"))
+
+    held = wait_for(run.id, &(&1.held == "paused"))
+    assert [%{step: 1, state: "done"}] = Attempts.list(run)
+    assert held.message == "Step 2 waits, because the queue is paused."
+    assert Work.wait(held) == :paused
+    look_for(by_hand.id, fn run -> length(Attempts.list(run)) > 1 end)
+    # A new start of Koba, or a look, does not end the pause.
+    stop_supervised!(Server)
+    start_supervised!({Server, tick: nil})
+    :ok = Server.places()
+    _ = :sys.get_state(Server)
+    assert [_] = Attempts.list(run)
+
+    File.write!(Path.join(root, "hold"), "")
+    Queue.start()
+    wait_until(fn -> length(Attempts.list(run)) == 2 end)
+    assert %{held: nil, queued_at: nil} = Work.get(run.id)
+    assert line(a).ended_at == nil
+  end
+
+  test "K54-AC6 a save of another setting cannot undo a pause" do
+    test = self()
+    event = Koba.Repo.config()[:telemetry_prefix] || [:koba, :repo]
+    query = fn _, _, %{query: query}, _ -> send(test, {:query, query}) end
+    :telemetry.attach("settings", event ++ [:query], query, nil)
+    on_exit(fn -> :telemetry.detach("settings") end)
+
+    # A page can read the settings before the pause and save them after it, so it writes only its own fields.
+    Queue.pause()
+    Work.save_setting(heavy_steps: 3)
+    queries = queries()
+    assert [update] = for(q <- queries, q =~ "heavy_steps\" = ", do: q)
+    refute update =~ "\"queue\" = "
+    assert %{queue: "off", heavy_steps: 3} = Work.setting()
+  end
+
+  defp queries do
+    receive do
+      {:query, query} -> [query | queries()]
+    after
+      0 -> []
+    end
+  end
+
+  test "K54-AC7 three failures one after the other stop the queue" do
+    lines = for name <- ~w(one two three four), do: add!(name, 1)
+    [a, b, c, d] = lines
+    Queue.start()
+    started()
+    fail!(a)
+    started()
+    done!(b)
+    assert started() == ["four#1"]
+    fail!(c)
+    fail!(d)
+    more = for number <- 2..3, do: add!("one", number)
+    assert started() == ["one#2"]
+    fail!(hd(more))
+    assert started() == []
+    assert %{state: "stopped"} = Queue.view()
+    assert text(List.last(more)) =~ "stopped after 3 failures"
+    # Only the owner starts it, and the old failures do not count then.
+    assert started() == []
+    Queue.start()
+    assert started() == ["one#3"]
+  end
+
+  test "K54-AC8 a ticket waits for another one, and a circle is refused" do
+    a = add!("one", 1, %{"after" => "#2"})
+    b = add!("one", 2, %{"after" => "3"})
+    {:ok, ticket} = Board.ticket("example/one", 3)
+    assert {:error, "Ticket 1 already waits" <> _} = Queue.add(ticket, %{"after" => "1"})
+    assert {:error, "A ticket cannot wait for itself"} = Queue.add(ticket, %{"after" => "3"})
+    assert {:error, "Write the number" <> _} = Queue.add(ticket, %{"after" => "2; 3"})
+    c = add!("one", 3, %{"due" => "week"})
+
+    Queue.start()
+    assert started() == ["one#3"]
+    assert text(a) == "Waits until #2 is done"
+    fail!(c)
+    assert started() == []
+    assert text(b) == "Waits until #3 is done"
+  end
+
+  test "K54-AC8 the ticket starts when the other one is done" do
+    a = add!("one", 1, %{"after" => "2"})
+    b = add!("one", 2)
+    Queue.start()
+    assert started() == ["one#2"]
+    done!(b)
+    assert started() == ["one#1"]
+    assert line(a).run_id
+  end
+
+  test "K54-AC9 a usage limit of Claude stops new tickets" do
+    run = run!(5, [], [])
+    later = DateTime.add(now(), 600)
+    {:ok, attempt} = Attempts.start(run, [], 1, "claude", state: "waits", resume_at: later)
+    a = add!("one", 1)
+    Queue.start()
+    assert started() == []
+    assert text(a) =~ "Waits for the usage limit of Claude, until "
+    Attempts.update(attempt, state: "working", resume_at: nil)
+    assert started() == ["one#1"]
+  end
+
+  test "K54-AC10 a ticket that cannot start has a text, and the next one starts" do
+    a = add!("one", 1)
+    add!("two", 1)
+    Repo.update_all(QueueLine, set: [options: %{"place" => "moon"}])
+
+    Repo.get_by!(QueueLine, repository: "example/two")
+    |> Ecto.Changeset.change(options: %{})
+    |> Repo.update!()
+
+    Queue.start()
+    assert started() == ["two#1"]
+    assert %{run_id: nil, problem: "Koba does not know this place"} = line(a)
+    assert text(a) == "Koba does not know this place"
+    :ok = Queue.again(a.id)
+    assert line(a).problem == nil
+  end
+
+  test "K54-AC10 a ticket that the owner starts by hand leaves the waiting lines" do
+    a = add!("one", 1)
+    {:ok, ticket} = Board.ticket("example/one", 1)
+    {:ok, run} = Work.start_steps(ticket, %{})
+    assert started() == []
+    assert %{by_hand: true, run_id: id} = line(a)
+    assert id == run.id
+    assert Queue.hold(run, 2, []) == nil
+    assert {:error, "An agent already works on this ticket"} = Queue.add(ticket, %{})
+    settled!(run)
+    :ok = Work.stop(run)
+    started()
+    assert line(a).ended_at
+  end
+end

@@ -217,13 +217,14 @@ defmodule Koba.Api.Pages do
       address: "/agents",
       read: {Places, :agents},
       about:
-        "The last agents with their state and their message, the heavy steps that work or wait, and the " <>
-          "settings of the places",
-      parts: ~w(agents heavy_steps),
+        "The last agents with their state and their message, the queue of tickets in its order and why each " <>
+          "one waits, the heavy steps that work or wait, and the settings of the places",
+      parts: ~w(agents queue heavy_steps),
       fields: [],
       shows: %{
         "agents" => "agents",
         ".question_line" => "agents",
+        ".queue" => "queue",
         "heavy" => "heavy_steps",
         "places" => "summary"
       }
