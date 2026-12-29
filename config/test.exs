@@ -57,3 +57,6 @@ config :koba, :work_quiet, 0
 
 # Koba looks often at the session of a model: for its answer, and if it is still open.
 config :koba, :model_look, {20, 100}
+
+# A busy computer must not change what the tests see.
+config :koba, :work_measure, %{load: 0.0, processor: 0}

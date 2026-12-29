@@ -267,6 +267,9 @@ defmodule Koba.Work do
     end
   end
 
+  @doc "If the next step waits for a place. For a program outside, this run still has the phase `works`."
+  def queued?(run), do: run.finished_at == nil and run.queued_at != nil
+
   @doc "The conversation exists after the first event of the agent."
   def talked?(run), do: Enum.any?(run.events, &(&1["event"] not in ~w(failed note)))
 
@@ -306,6 +309,14 @@ defmodule Koba.Work do
 
   @doc "The same without a word to the pages, for a transaction."
   def save(run, changes) do
+    changes = Map.new(changes)
+
+    # A run with another state does not wait for a place now.
+    changes =
+      if changes[:state] && not is_map_key(changes, :queued_at),
+        do: Map.merge(changes, %{queued_at: nil, queued_step: nil}),
+        else: changes
+
     run
     |> Ecto.Changeset.change(changes)
     |> Ecto.Changeset.put_change(:changed_at, now())
@@ -318,7 +329,7 @@ defmodule Koba.Work do
 
   def save_setting(changes) do
     Repo.insert!(struct(setting(), changes) |> Map.put(:__meta__, %Setting{}.__meta__),
-      on_conflict: {:replace, [:place, :server, :folders]},
+      on_conflict: {:replace, [:place, :server, :folders, :heavy_steps, :load_limit]},
       conflict_target: :id
     )
 
