@@ -46,9 +46,10 @@ defmodule Koba.Tickets.StoreFailuresTest do
     assert id == turn.turn_id
     assert is_binary(id)
 
-    # Jido does not know if the write is there, so it takes no other one. This is not new with K45.
+    # Jido does not know if the write is there, so it takes no other one. Koba remembers this failure, asks Jido
+    # for the repair, and saves one more time (K110).
     accept!()
-    assert {:error, :reconciliation_required} = save(1)
+    assert :ok = save(1)
     assert [%{kind: :not_started}, %{kind: :database}] = activity().failures
   end
 

@@ -59,6 +59,31 @@ defmodule Koba.Api.Actions.Tickets do
     end
   end
 
+  @doc """
+  The button "Check now" of the ticket page (#146): asks Rex for the session, the tab and the pane of the
+  newest run, and gives the last lines of the pane as plain text. It only reads, and it sends nothing to a pane.
+  """
+  def rex_check(fields) do
+    with {:ok, run} <- newest(fields) do
+      check = Koba.Inspection.Live.check(Work.get(run.id))
+
+      {:ok,
+       %{
+         repository: run.repository,
+         number: Answer.number(run.number),
+         run: run.id,
+         at: check.at,
+         state: check.state,
+         note: check.note,
+         session: check.session,
+         tab: check.tab,
+         pane: check.pane,
+         attempt: check.attempt,
+         text: check.text && Answer.clean(check.text)
+       }}
+    end
+  end
+
   defp tab(%{session: nil}, _step), do: {:error, "not_done", "This run has no session in Rex."}
 
   defp tab(%{mode: "steps"} = run, step) do

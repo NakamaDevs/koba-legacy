@@ -160,6 +160,8 @@ defmodule Koba.ContinuityRecoveryTest do
   test "K66-AC7 an answer before a stop starts one next step", %{root: root} do
     File.write!(Path.join(root, "silent"), "")
     run = run!(root)
+    # Koba takes an answer only when the worktree of the run is there (K55).
+    worktree!(run)
     last = List.last(Attempts.list(run))
 
     Questions.ask_koba(run, last, "limit", 6, %{

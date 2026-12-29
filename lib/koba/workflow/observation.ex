@@ -17,7 +17,11 @@ defmodule Koba.Workflow.Observation do
     {"verify:assets", ["verify:static"]},
     {"verify:test", ["verify:static", "verify:assets"]}
   ]
-  @names Enum.map(@graph, &elem(&1, 0))
+  # The check of a ticket (#155). `scripts/related.pl` runs the first three checks itself. It runs the
+  # assets and all tests only when its rule asks for the wider set, so a run without them is complete.
+  @related "verify:related"
+  @optional ~w(verify:assets verify:test)
+  @programs ["mise run verify", "mise run " <> @related]
 
   def read(repository, number) do
     with true <- Process.whereis(Koba.Jido) != nil,
@@ -166,15 +170,17 @@ defmodule Koba.Workflow.Observation do
          [
            %{
              "folder" => ".",
-             "program" => "mise run verify",
+             "program" => program,
              "checks" => rows,
              "status" => status
            }
-         ] <- proof["programs"],
+         ]
+         when program in @programs <- proof["programs"],
          true <- is_integer(status) and status in 0..255 and proof["status"] == status,
          true <- attempt.state == "done" == (status == 0),
-         true <- proof["clean"] == true and valid_source?(run, attempt, source, revision),
-         {:ok, steps} <- checks(rows, revision, status) do
+         true <-
+           proof["clean"] == true and valid_source?(run, attempt, source, revision, program),
+         {:ok, steps} <- checks(rows, revision, status, graph(program, rows)) do
       id = "check-" <> binary_part(Projection.digest({run.id, attempt.id, revision}), 0, 58)
 
       {:ok,
@@ -199,11 +205,19 @@ defmodule Koba.Workflow.Observation do
 
   defp evidence(_, _), do: {:error, :not_found}
 
-  defp valid_source?(run, attempt, claim, revision) do
+  defp graph("mise run " <> @related, rows) when is_list(rows) do
+    ran = for %{"name" => name} <- rows, do: name
+    wide = Enum.reject(@graph, fn {name, _} -> name in @optional and name not in ran end)
+    wide ++ [{@related, ["security:secrets", "verify:static"]}]
+  end
+
+  defp graph(_, _), do: @graph
+
+  defp valid_source?(run, attempt, claim, revision, program) do
     is_map(claim) and is_map(claim["source"]) and
       is_binary(revision) and revision =~ ~r/\A[0-9a-f]{40}(?:[0-9a-f]{24})?\z/ and
       claim["operation_id"] == attempt.id and claim["state"] == "claimed" and
-      claim["programs"] == [%{"part" => ".", "command" => "mise run verify"}] and
+      claim["programs"] == [%{"part" => ".", "command" => program}] and
       Map.take(claim["source"], ~w(repository branch clone folder server revision)) ==
         %{
           "repository" => run.repository,
@@ -215,12 +229,14 @@ defmodule Koba.Workflow.Observation do
         }
   end
 
-  defp checks(rows, revision, status) when is_list(rows) and length(rows) in 1..7 do
-    if Enum.all?(rows, &valid_row?(&1, revision)) do
+  defp checks(rows, revision, status, graph) when is_list(rows) and length(rows) in 1..8 do
+    names = Enum.map(graph, &elem(&1, 0))
+
+    if Enum.all?(rows, &valid_row?(&1, revision, names)) do
       groups = Enum.group_by(rows, & &1["name"])
 
       steps =
-        for {name, needs} <- @graph do
+        for {name, needs} <- graph do
           history = Map.get(groups, name, [])
           last = List.last(history)
 
@@ -245,7 +261,7 @@ defmodule Koba.Workflow.Observation do
       if Enum.all?(groups, &valid_attempts?/1) and (status != 0 or all_passed) do
         join = %{
           "id" => "join",
-          "needs" => @names,
+          "needs" => names,
           "attempt" => 1,
           "status" => if(status == 0, do: "passed", else: "failed"),
           "evidence" => %{"status" => status}
@@ -260,11 +276,11 @@ defmodule Koba.Workflow.Observation do
     end
   end
 
-  defp checks(_, _, _), do: {:error, :invalid_receipt}
+  defp checks(_, _, _, _), do: {:error, :invalid_receipt}
 
-  defp valid_row?(row, revision) do
+  defp valid_row?(row, revision, names) do
     is_map(row) and Map.keys(row) |> Enum.sort() == ~w(attempt commit name seconds status) and
-      row["name"] in @names and row["commit"] == revision and row["attempt"] in [1, 2] and
+      row["name"] in names and row["commit"] == revision and row["attempt"] in [1, 2] and
       is_integer(row["status"]) and row["status"] in 0..255 and
       is_integer(row["seconds"]) and row["seconds"] in 0..1_000_000
   end

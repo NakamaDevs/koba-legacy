@@ -292,9 +292,14 @@ defmodule Koba.Notices.Discord do
         )
       )
 
-    if first,
-      do: String.trim_trailing(notice.text, ".") <> ": " <> plain(first.parts["question"]),
-      else: notice.text
+    if first do
+      text = String.trim_trailing(notice.text, ".") <> ": " <> plain(first.parts["question"])
+      # Part 2 of #104: how the owner answers in the thread. An approval has no such line.
+      line = Koba.Notices.Replies.line(Workspace.config(), first)
+      if line, do: text <> "\n" <> line, else: text
+    else
+      notice.text
+    end
   end
 
   defp with_question(notice), do: notice.text

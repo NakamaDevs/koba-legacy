@@ -30,6 +30,7 @@ defmodule KobaWeb.ComputerLive do
       page_title: computer.name,
       computer: computer,
       connected?: computer.id in connected,
+      steps: Koba.Computers.Steps.list(computer.id),
       recovery: Recovery.page(computer, connected)
     )
   end
@@ -49,7 +50,13 @@ defmodule KobaWeb.ComputerLive do
   end
 
   def handle_info({:computer_refused, id, reason}, %{assigns: %{computer: %{id: id}}} = socket),
-    do: {:noreply, put_flash(socket, :error, "The computer refused. #{@reasons[reason]}")}
+    do:
+      {:noreply,
+       put_flash(
+         socket,
+         :error,
+         "The computer refused. #{@reasons[reason] || Koba.Computers.Steps.reason_text(reason)}"
+       )}
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
@@ -82,6 +89,40 @@ defmodule KobaWeb.ComputerLive do
       end
 
     {:noreply, put_computer(socket, computer)}
+  end
+
+  # A step of a ticket on this computer. See `Koba.Computers.Steps`.
+  def handle_event("step-start", params, socket) do
+    case Koba.Computers.Steps.start(socket.assigns.computer, params) do
+      {:ok, _step, :sent} -> {:noreply, put_flash(socket, :info, "The computer has the step")}
+      {:ok, _step, {:waits, text}} -> {:noreply, put_flash(socket, :info, text)}
+      {:error, text} -> {:noreply, put_flash(socket, :error, text)}
+    end
+  end
+
+  def handle_event("step-" <> action, %{"step" => id} = params, socket)
+      when action in ~w(follow stop text) do
+    step = Koba.Computers.Steps.get(id)
+
+    result =
+      cond do
+        step == nil or step.computer_id != socket.assigns.computer.id ->
+          {:error, "Koba does not have this step"}
+
+        action == "follow" ->
+          Koba.Computers.Steps.follow(step)
+
+        action == "stop" ->
+          Koba.Computers.Steps.stop(step)
+
+        action == "text" ->
+          Koba.Computers.Steps.text(step, params["text"])
+      end
+
+    case result do
+      :ok -> {:noreply, put_flash(socket, :info, "The computer has the request")}
+      {:error, text} -> {:noreply, put_flash(socket, :error, text)}
+    end
   end
 
   def handle_event("remove", _params, socket) do
@@ -287,6 +328,13 @@ defmodule KobaWeb.ComputerLive do
         </div>
 
         <.recovery recovery={@recovery} allowed?={@work.computers?} />
+
+        <KobaWeb.ComputerStepsComponents.steps_card
+          computer={@computer}
+          steps={@steps}
+          connected?={@connected?}
+          allowed?={@work.computers?}
+        />
 
         <.card id="clones">
           <.card_header>

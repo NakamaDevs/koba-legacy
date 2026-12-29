@@ -69,6 +69,14 @@ defmodule Koba.Api.Actions.Releases do
     {:ok, %{state: "reads"}}
   end
 
+  @doc "Starts the demo video of one release (#41). A small session of Claude writes the scenes, so it costs money."
+  def demo_make(%{"repository" => repository, "version" => version} = fields) do
+    case Koba.Demo.make(name(repository), version, fields["size"] || "1:1") do
+      {:ok, video} -> {:ok, Koba.Demo.view(video)}
+      {:error, text} -> {:error, "not_done", text}
+    end
+  end
+
   @doc "Asks one destination of a ticket again, and no other one."
   def target_again(%{"repository" => repository, "number" => number, "target" => target}) do
     case Targets.again(name(repository), number, target) do

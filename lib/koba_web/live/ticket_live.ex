@@ -93,9 +93,37 @@ defmodule KobaWeb.TicketLive do
   def handle_event("read_now", _params, socket),
     do: {:noreply, socket |> worktree() |> read(:person)}
 
+  # One click makes the draft of a ticket from a gap of the walkthrough (#45). A second click opens it.
+  def handle_event("walkthrough-gap", %{"index" => index}, socket) do
+    %{repository: repository, number: number} = socket.assigns.ticket
+    walk = Koba.Walkthrough.Step.read(repository, number, socket.assigns.runs)
+
+    with true <- socket.assigns.work.allowed?,
+         {index, ""} <- Integer.parse(index),
+         %{} = gap <- walk && Enum.at(walk.walkthrough.gaps, index),
+         source = Koba.Walkthrough.Step.gap_source(repository, number, gap),
+         {:ok, plan, _new} <- Koba.Planner.Source.draft(source) do
+      {:noreply, push_navigate(socket, to: Koba.Planner.Source.path(plan))}
+    else
+      {:error, text} ->
+        {:noreply, put_flash(socket, :error, text)}
+
+      false ->
+        text = "Koba does not know you, so it makes no draft"
+        {:noreply, put_flash(socket, :error, KobaWeb.WorkHook.refusal(socket.assigns.work, text))}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "The walkthrough does not have this gap any more")}
+    end
+  end
+
   # One read-only check of the Rex location of the newest run (#146). It sends nothing to a pane.
   def handle_event("check-location", _params, %{assigns: %{location_checking?: true}} = socket),
     do: {:noreply, socket}
+
+  # A server asks Rex nothing. See K38-AC13.
+  def handle_event("check-location", _params, %{assigns: %{work: %{server?: true}}} = socket),
+    do: {:noreply, put_flash(socket, :error, Koba.ServerMode.text())}
 
   def handle_event("check-location", _params, socket) do
     case List.first(socket.assigns.runs) do
@@ -206,6 +234,16 @@ defmodule KobaWeb.TicketLive do
         # one on the page.
         finding: finding,
         location: if(run = List.first(assigns.runs), do: Koba.Inspection.Location.read(run)),
+        # The text file of the walkthrough, from the worktree or the clone (#45).
+        walk:
+          if(!assigns.work.server?,
+            do:
+              Koba.Walkthrough.Step.read(
+                assigns.ticket.repository,
+                assigns.ticket.number,
+                assigns.runs
+              )
+          ),
         open_pulls:
           if(finding.rule == "issue_closed",
             do: Enum.filter(assigns.ticket.pulls, &(&1.state in [:open, :stuck, :draft])),
@@ -410,6 +448,19 @@ defmodule KobaWeb.TicketLive do
         location={@location}
         check={@location_check}
         checking?={@location_checking?}
+      />
+
+      <KobaWeb.WalkthroughComponents.walkthrough
+        :if={@walk}
+        walk={@walk}
+        repository={@ticket.repository}
+        act?={@work.allowed?}
+      />
+
+      <KobaWeb.ComputerStepsComponents.ticket_steps
+        :if={@ticket}
+        repository={@ticket.repository}
+        number={to_string(@ticket.number)}
       />
 
       <.card :if={@step && !@steps?} id="step">

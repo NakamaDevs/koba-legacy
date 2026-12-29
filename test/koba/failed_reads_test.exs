@@ -40,7 +40,8 @@ defmodule Koba.FailedReadsTest do
           {{:graphql, ["Could not resolve to a Repository with the name 'example/app'."]},
            "the repository was not found, or the token cannot see it"},
           {{:graphql, ["One.", "Two"]}, "an error in the answer: One. Two"},
-          {{:save, 7, :closed}, "ticket 7 was not saved"}
+          {{:save, 7, :closed},
+           "ticket 7 was not saved and shows old data, because the save failed"}
         ] do
       assert FailedReads.reason({:error, reason}) == text
     end

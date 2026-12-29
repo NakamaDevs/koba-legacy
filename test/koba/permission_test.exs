@@ -123,9 +123,15 @@ defmodule Koba.PermissionTest do
     end
 
     refute Permission.start?(returned.(1, %{"name" => "control", "text" => "mise.toml"}))
-    refute Permission.start?(returned.(2, %{"name" => "data", "step" => nil}))
+    # The gate gives a text for each condition, and Koba joins the texts for the agent (#79).
+    refute Permission.start?(
+             returned.(2, %{"name" => "data", "step" => nil, "text" => "No data"})
+           )
+
     # A step can make this evidence.
-    assert Permission.start?(returned.(3, %{"name" => "criteria", "step" => 7}))
+    assert Permission.start?(
+             returned.(3, %{"name" => "criteria", "step" => 7, "text" => "No evidence for T1"})
+           )
   end
 
   test "K31-AC7 a stop hides the result of the gate, so the page decides" do

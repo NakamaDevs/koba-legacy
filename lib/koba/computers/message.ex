@@ -7,7 +7,13 @@ defmodule Koba.Computers.Message do
   The reason never repeats a part of the message, and no function here makes an atom from it.
   """
 
-  @reasons ~w(unknown_message wrong_message unknown_folder file_error read_failed)
+  # The last six are for a step on a computer, part 2. See `Koba.Computers.Steps`.
+  @reasons ~w(unknown_message wrong_message unknown_folder file_error read_failed
+    forbidden_action busy unknown_step no_session no_program worktree_failed)
+  # What a computer can forbid in its own file. No message of the server changes this.
+  @actions ~w(push merge release deploy)
+  @step_states ~w(working ended)
+  @result_states ~w(done failed stopped lost)
   @clone ~w(folder repository branch changes last_commit_at worktrees worktrees_outside)
   @worktree ~w(folder branch changes last_commit_at)
   # The most clones of a computer, and the most worktrees of a clone.
@@ -39,8 +45,55 @@ defmodule Koba.Computers.Message do
 
   def from_server("replaced", fields) when fields == %{}, do: {:ok, :replaced}
 
-  def from_server(name, fields) when name in ~w(read read_folder replaced),
-    do: wrong(good_id(fields))
+  # Part 2. No field is a command: the computer finds the program of the step in its own clone.
+  def from_server("start_step", %{"id" => id} = fields) when map_size(fields) == 6 do
+    %{"folder" => folder, "ticket" => ticket, "branch" => branch, "step" => step, "text" => text} =
+      Map.merge(
+        %{"folder" => nil, "ticket" => nil, "branch" => nil, "step" => nil, "text" => 0},
+        fields
+      )
+
+    cond do
+      not id?(id) ->
+        wrong(nil)
+
+      folder?(folder) and ticket?(ticket) and branch?(branch) and step?(step) and
+          (text == nil or (is_binary(text) and byte_size(text) <= 12_000 and String.valid?(text))) ->
+        {:ok,
+         {:start_step, id,
+          %{folder: folder, ticket: ticket, branch: branch, step: step, text: text}}}
+
+      true ->
+        wrong(id)
+    end
+  end
+
+  def from_server("follow_step", %{"id" => id} = fields) when map_size(fields) == 1,
+    do: if(id?(id), do: {:ok, {:follow_step, id}}, else: wrong(nil))
+
+  def from_server("stop_step", %{"id" => id} = fields) when map_size(fields) == 1,
+    do: if(id?(id), do: {:ok, {:stop_step, id}}, else: wrong(nil))
+
+  def from_server("step_text", %{"id" => id, "text" => text} = fields)
+      when map_size(fields) == 2 do
+    cond do
+      not id?(id) ->
+        wrong(nil)
+
+      is_binary(text) and text != "" and byte_size(text) <= 4_000 and String.valid?(text) ->
+        {:ok, {:step_text, id, text}}
+
+      true ->
+        wrong(id)
+    end
+  end
+
+  def from_server("result_saved", %{"result" => result} = fields) when map_size(fields) == 1,
+    do: if(id?(result), do: {:ok, {:result_saved, result}}, else: wrong(nil))
+
+  def from_server(name, fields)
+      when name in ~w(read read_folder replaced start_step follow_step stop_step step_text result_saved),
+      do: wrong(good_id(fields))
 
   def from_server(_name, fields), do: {:error, good_id(fields), "unknown_message"}
 
@@ -71,8 +124,64 @@ defmodule Koba.Computers.Message do
       else: wrong()
   end
 
-  def from_computer(name, _fields) when name in ~w(add state folder refused), do: wrong()
+  # Part 2: what a step does now, and its result. The server uses each identifier of a result one time.
+  def from_computer("step", %{"id" => id, "state" => state, "lines" => lines} = fields)
+      when map_size(fields) == 3 do
+    if id?(id) and state in @step_states and lines?(lines, 4_000),
+      do: {:ok, {:step, id, %{state: state, lines: lines}}},
+      else: wrong()
+  end
+
+  def from_computer("result", %{"id" => id, "result" => result, "state" => state} = fields)
+      when map_size(fields) == 7 do
+    %{"status" => status, "summary" => summary, "commit" => commit, "action" => action} =
+      Map.merge(%{"status" => :none, "summary" => 0, "commit" => 0, "action" => 0}, fields)
+
+    if id?(id) and id?(result) and state in @result_states and
+         (status == nil or (is_integer(status) and status in 0..255)) and lines?(summary, 2_000) and
+         (commit == nil or (is_binary(commit) and commit =~ ~r/\A[0-9a-f]{40,64}\z/)) and
+         (action == nil or action in @actions),
+       do:
+         {:ok,
+          {:result, id,
+           %{
+             result: result,
+             state: state,
+             status: status,
+             summary: summary,
+             commit: commit,
+             action: action
+           }}},
+       else: wrong()
+  end
+
+  def from_computer(name, _fields) when name in ~w(add state folder refused step result),
+    do: wrong()
+
   def from_computer(_name, _fields), do: {:error, "unknown_message"}
+
+  @doc "The actions that the file of a computer can forbid."
+  def actions, do: @actions
+
+  @doc "The name of a step: the fixed name, also with the part before it, such as `apps/web:screens`."
+  def step?(step),
+    do: is_binary(step) and step =~ ~r"\A[a-z0-9][a-z0-9/_.-]{0,80}(:[a-z0-9][a-z0-9-]{0,29})?\z"
+
+  @doc "The number of a ticket, such as `7` or `APP-7`."
+  def ticket?(ticket), do: is_binary(ticket) and ticket =~ ~r/\A[A-Za-z0-9][A-Za-z0-9_-]{0,39}\z/
+
+  @doc "The name of a branch that Git accepts, and that is no option of a command."
+  def branch?(branch) do
+    is_binary(branch) and branch =~ ~r"\A[A-Za-z0-9][A-Za-z0-9/_.-]{0,199}\z" and
+      not String.contains?(branch, ["..", "//", "@{"]) and
+      not String.ends_with?(branch, [".lock", "/", "."])
+  end
+
+  # Some lines of plain text. A tab and a new line are possible, and no other control character.
+  defp lines?(text, longest) do
+    is_binary(text) and String.valid?(text) and byte_size(text) <= longest and
+      not (text =~ ~r/[\x00-\x08\x0b-\x1f\x7f]/)
+  end
 
   @doc "If a computer can send this name of a clone or a worktree."
   def folder?(folder) do

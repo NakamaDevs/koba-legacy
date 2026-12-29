@@ -80,6 +80,10 @@ defmodule Koba.Work.Run do
     field :tabs, {:array, :map}, default: []
     field :tabs_closed_at, :utc_datetime_usec
     field :tabs_problem, :string
+
+    # The list of the steps at the start, from `.koba/steps.json` of the default branch. A run keeps it. Nil in
+    # a run from before K40. See `Koba.Work.StepsList`.
+    field :steps, :map
     field :started_at, :utc_datetime
     field :changed_at, :utc_datetime
     field :finished_at, :utc_datetime

@@ -375,7 +375,11 @@ defmodule KobaWeb.SettingsLive do
                 <option value="local" selected={@lease_form[:place].value == "local"}>
                   This computer
                 </option>
-                <option value="server" selected={@lease_form[:place].value == "server"}>
+                <option
+                  value="server"
+                  selected={@lease_form[:place].value == "server"}
+                  disabled={Lease.refusal() != nil}
+                >
                   The server, while it answers
                 </option>
               </select>
@@ -391,6 +395,14 @@ defmodule KobaWeb.SettingsLive do
             </label>
             <.button type="submit" id="schedule-save" variant="outline">Save</.button>
           </.form>
+          <p
+            :if={!@work.server? && Lease.refusal()}
+            id="schedule-no-server"
+            role="note"
+            class="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2"
+          >
+            {Lease.refusal()} You cannot select the server.
+          </p>
           <p class="text-muted-foreground">
             A task that a person starts by hand always runs on the computer of this page.
             <.link navigate={~p"/tasks"} class="underline underline-offset-4">Schedules</.link>

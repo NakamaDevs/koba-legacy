@@ -12,20 +12,33 @@ defmodule Koba.Outside do
   @real %{
     github_graphql: "https://api.github.com/graphql",
     github_rest: "https://api.github.com",
+    # The sign-in with GitHub of an account (#57).
+    github_login: "https://github.com",
     linear: "https://api.linear.app/graphql",
     osv: "https://api.osv.dev",
     cisa: "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
     # The real address of Oshaberi is in `koba.json`.
-    oshaberi: nil
+    oshaberi: nil,
+    # The sources of the inbox (#143). A mailbox has its address in its source.
+    slack: "https://slack.com/api",
+    monitoring: "https://sentry.io",
+    mail: nil,
+    # The read of the answers of the owner in a thread (#104).
+    discord: "https://discord.com/api/v10"
   }
 
   @paths %{
     github_graphql: "/github/graphql",
     github_rest: "/github",
+    github_login: "/github-login",
     linear: "/linear/graphql",
     osv: "/osv",
     cisa: "/cisa",
-    oshaberi: "/oshaberi"
+    oshaberi: "/oshaberi",
+    slack: "/slack",
+    monitoring: "/monitoring",
+    mail: "/mail",
+    discord: "/discord"
   }
 
   # A pilot starts only the scripts with these names.
@@ -59,6 +72,15 @@ defmodule Koba.Outside do
 
   @doc "The address of Oshaberi: the one of `koba.json`, or the simulator."
   def oshaberi(given), do: if(simulated?(), do: url(:oshaberi), else: given || "")
+
+  @doc "The address of a service that a setting can name: the simulator, the given one, or the real one."
+  def given(service, address) when is_map_key(@real, service) do
+    cond do
+      simulated?() -> url(service)
+      is_binary(address) and address != "" -> String.trim_trailing(address, "/")
+      true -> @real[service] || ""
+    end
+  end
 
   @doc "`Req.new/1` with the check of `guard/1`. Each request to an outside service starts here."
   def new(options), do: options |> Req.new() |> guard()

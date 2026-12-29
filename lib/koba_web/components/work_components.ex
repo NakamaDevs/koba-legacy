@@ -556,7 +556,7 @@ defmodule KobaWeb.WorkComponents do
 
       <p :if={@run.step} class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
         <span data-agent-step={@run.step} class="font-medium">
-          Step {@run.step} of 20: {step_name(@run.step)}
+          {Koba.Work.StepsList.place_text(@run)}
         </span>
         <span :if={@run.step_text} class="text-muted-foreground">{@run.step_text}</span>
       </p>
@@ -973,7 +973,8 @@ defmodule KobaWeb.WorkComponents do
     """
   end
 
-  def step_name(number), do: Progress.steps() |> List.keyfind(number, 0) |> elem(1)
+  def step_name(number),
+    do: Progress.steps() |> List.keyfind(number, 0, {number, "Step of the repository"}) |> elem(1)
 
   defp clock(seconds) when is_integer(seconds),
     do: seconds |> DateTime.from_unix!() |> local_time() |> String.slice(-5, 5)

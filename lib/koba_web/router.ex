@@ -49,6 +49,7 @@ defmodule KobaWeb.Router do
       live "/settings", SettingsLive
       live "/tasks", TasksLive
       live "/runs-review", RunsReviewLive
+      live "/slow", SlowLive
       live "/tasks/:id", TaskLive
       live "/dependabot/:id", DependabotLive
       live "/boards/:owner/:name", BoardLive
@@ -63,6 +64,7 @@ defmodule KobaWeb.Router do
       live "/agents", AgentsLive
       live "/releases", ReleasesLive
       live "/steps", StepsLive
+      live "/comparisons", SandboxLive
       live "/notifications", NoticesLive
       live "/notifications/:id", NoticeLive, :ticket
       live "/notifications/:id/rex", NoticeLive, :rex
@@ -71,12 +73,22 @@ defmodule KobaWeb.Router do
       live "/computers/:id", ComputerLive
       live "/simulator", SimulatorLive
       live "/memory", MemoryLive
+      live "/accounts", AccountsLive
+      live "/inbox", InboxLive
+    end
+
+    # The pages of a guest and of the own account. They show no agent and no notification (#57).
+    live_session :account, on_mount: [KobaWeb.SignedIn] do
+      live "/account", AccountLive
+      live "/guest", GuestLive
     end
   end
 
   scope "/", KobaWeb do
     pipe_through :evidence
     get "/tickets/:owner/:name/:number/evidence/:run/:attempt/:index", EvidenceController, :show
+    # The file of a demo video of a release (#41).
+    get "/releases/demo/:id", DemoController, :show
   end
 
   # A group of its own, so that a link from another page makes a full request, and the plug checks it.
@@ -114,6 +126,18 @@ defmodule KobaWeb.Router do
     post "/sign-in", SignInController, :create, log: false
     get "/sign-in/callback", SignInController, :return, log: false
     post "/sign-out", SignInController, :delete, log: false
+
+    # The accounts: a passkey, GitHub, an invite, a recovery code, and the request for access (#57).
+    post "/sign-in/passkey/start", AccountSignInController, :passkey_start, log: false
+    post "/sign-in/passkey", AccountSignInController, :passkey, log: false
+    post "/sign-in/github", AccountSignInController, :github, log: false
+    get "/sign-in/github/callback", AccountSignInController, :github_return, log: false
+    get "/sign-in/invite", AccountSignInController, :invite, log: false
+    post "/sign-in/invite", AccountSignInController, :accept, log: false
+    get "/sign-in/recovery", AccountSignInController, :recovery, log: false
+    post "/sign-in/recovery", AccountSignInController, :recover, log: false
+    get "/sign-in/access", AccountSignInController, :access, log: false
+    post "/sign-in/access", AccountSignInController, :ask, log: false
 
     live_session :server, on_mount: [KobaWeb.SignedIn, KobaWeb.WorkHook, KobaWeb.NoticeHook] do
       live "/sign-ins", SignInsLive

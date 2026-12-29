@@ -83,9 +83,16 @@ defmodule Koba.WatchTest do
         pid = String.trim(read(context.root, "pid"))
         assert {_, 1} = System.cmd("kill", ["-0", pid], stderr_to_stdout: true)
       else
-        # The tab stays readable.
-        refute read(context.root, "rex.log") =~ "block close"
-        assert read(context.root, "rex.log") =~ "ctrl+c"
+        # The second try takes the tab of the step (#72). The text of the first try stays readable in
+        # its folder, and Koba saves it before it closes the old pane.
+        log = read(context.root, "rex.log")
+        assert log =~ "ctrl+c"
+        assert [_, after_copy] = String.split(log, "\ncapture ", parts: 2)
+        assert after_copy =~ "block close"
+        refute hd(String.split(log, "\ncapture ")) =~ "block close"
+        folder = Path.join([Work.home(), ".koba/runs", run.id, first.id])
+        assert [file] = Path.wildcard(Path.join(folder, "tab-*.txt"))
+        assert File.read!(file) =~ "1. Yes"
       end
     end
 

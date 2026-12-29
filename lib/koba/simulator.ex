@@ -19,7 +19,8 @@ defmodule Koba.Simulator do
   @keys ~w(GITHUB_TOKEN GH_TOKEN LINEAR_API_KEY OSHABERI_API_TOKEN ANTHROPIC_API_KEY OPENAI_API_KEY)
 
   @doc "The processes of the simulator for `Koba.Application`: none without the switch."
-  def children, do: if(Outside.simulated?(), do: [__MODULE__], else: [])
+  def children,
+    do: if(Outside.simulated?(), do: [__MODULE__, Koba.Simulator.Computer], else: [])
 
   def child_spec(_options),
     do: %{id: __MODULE__, start: {__MODULE__, :start_link, []}, type: :worker}

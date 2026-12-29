@@ -114,7 +114,9 @@ defmodule KobaWeb.ModelsLiveTest do
 
     assert has_element?(view, "#local-profile", "example/repo")
     assert has_element?(view, "#local-profile", "haiku")
-    assert has_element?(view, "#provider-codex", "No verified runner")
+    # #101: Codex has a runner now. The first profile is not for it, and the page says why.
+    assert has_element?(view, "#provider-codex", "Codex is not signed in with a subscription")
+    refute has_element?(view, "#provider-codex", "No verified runner")
     assert has_element?(view, "#provider-cursor", "Manual")
     assert Koba.Work.Profiles.list() == []
     view |> form("#local-profile", setup: %{budget: "100"}) |> render_submit()

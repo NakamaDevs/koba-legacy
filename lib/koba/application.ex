@@ -40,6 +40,8 @@ defmodule Koba.Application do
       jido(),
       {DNSCluster, query: Application.get_env(:koba, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Koba.PubSub},
+      # The limit of the wrong tries of a sign-in (#57).
+      Koba.Accounts.Limit,
       Koba.Computers.Connections,
       # The end of a session waits here, so it is there before the first request.
       {Task.Supervisor, name: Koba.Work.Programs},
@@ -67,7 +69,8 @@ defmodule Koba.Application do
       if(start_jido?, do: [Koba.Alone, jido()], else: []) ++
       [
         {DNSCluster, query: Application.get_env(:koba, :dns_cluster_query) || :ignore},
-        {Phoenix.PubSub, name: Koba.PubSub}
+        {Phoenix.PubSub, name: Koba.PubSub},
+        Koba.Accounts.Limit
       ] ++
       Koba.Simulator.children() ++
       if(start_jido?,
@@ -95,6 +98,8 @@ defmodule Koba.Application do
           {Keeper, Koba.Notices.Keeper},
           # The writes to a tracker and the pushes that wait for their destination.
           {Keeper, Koba.Outbox.Sender},
+          # The recurring reads of the sources of the inbox (#143).
+          {Keeper, Koba.Inbox.Poller},
           {Keeper, Koba.Observer.One},
           {Keeper, Koba.Observer.Poller},
           {Keeper, Koba.Cleanup.Poller},
@@ -102,6 +107,7 @@ defmodule Koba.Application do
           # The releases of the repositories, and what Koba sees at their destinations.
           {Keeper, Koba.ReleaseHistory.Poller},
           {Keeper, Koba.Delivery.Recheck},
+          {Keeper, Koba.Demo.Watcher},
           {Keeper, Koba.Tasks.CatalogPoller},
           # The files of the projects, and the sources of the page Security.
           {Keeper, Koba.Projects.Poller},

@@ -41,6 +41,8 @@ defmodule Koba.Api.Pages.Places do
       checks = if outcome.workflow, do: outcome.workflow.steps, else: []
       destinations = if is_list(outcome.targets), do: outcome.targets, else: []
 
+      walk = Koba.Walkthrough.Step.read(repository, ticket.number, runs)
+
       artifacts =
         for row <- history,
             item <- row.items,
@@ -62,6 +64,8 @@ defmodule Koba.Api.Pages.Places do
         |> Map.put(:delivery_unavailable, outcome.targets == :invalid)
         |> Map.put(:first_release, Koba.Api.Pages.Releases.first(repository, ticket.number))
         |> Map.put(:rex_location, if(run = List.first(runs), do: Location.read(run)))
+        # The same walkthrough as on the page: its file, its errors, and the count of its gaps (#45).
+        |> Map.put(:walkthrough, walk && walkthrough(walk))
         |> Map.put(:run, if(answer.run, do: Map.merge(run, newest(repository, ticket))))
 
       {:ok, summary,
@@ -74,11 +78,45 @@ defmodule Koba.Api.Pages.Places do
          {"artifacts", Size.part(artifacts)},
          {"checks", Size.part(checks)},
          {"destinations", Size.part(destinations)},
+         {"walkthrough", Size.part(if(walk, do: walkthrough_lines(walk.walkthrough), else: []))},
          {"local_work", Size.part(ticket.work, &local_work/1)}
        ]}
     else
       _ -> {:error, :not_found}
     end
+  end
+
+  defp walkthrough(%{walkthrough: w} = walk) do
+    %{
+      path: walk.path,
+      kind: w.kind,
+      commit: walk.commit,
+      errors: w.errors,
+      gaps: length(w.gaps),
+      # A read starts no program, so Koba did not look for the names again.
+      names_checked: false
+    }
+  end
+
+  # One line for each fact of a walkthrough: the data, each diagram as its text, the telemetry, and the gaps.
+  defp walkthrough_lines(%{kind: :small} = w), do: [%{part: "short", text: w.text}]
+
+  defp walkthrough_lines(w) do
+    [%{part: "short", text: w.sections["short"]}] ++
+      Enum.map(w.data, &Map.put(&1, :part, "data")) ++
+      Enum.map(w.diagrams, fn diagram ->
+        %{
+          part: "diagram",
+          name: diagram.heading,
+          source: diagram.source,
+          text: diagram.text,
+          code: diagram.code
+        }
+      end) ++
+      Enum.map(w.telemetry, &Map.put(&1, :part, "telemetry")) ++
+      [%{part: "built", text: w.sections["built"]}] ++
+      Enum.map(w.look, &Map.put(&1, :part, "look")) ++
+      Enum.map(w.gaps, &Map.put(&1, :part, "gap"))
   end
 
   defp check_graph(repository, number) do
@@ -299,8 +337,35 @@ defmodule Koba.Api.Pages.Places do
           })
         end)},
        {"queue", Size.part(queue_lines(queue))},
-       {"heavy_steps", Size.part(heavy)}
+       {"heavy_steps", Size.part(heavy)},
+       # The runs that are paused, and the tickets that are set aside. See `Koba.Work.Pause`.
+       {"paused", Size.part(if(server?, do: [], else: paused()))}
      ]}
+  end
+
+  defp paused do
+    runs =
+      for run <- Work.Pause.list() do
+        %{
+          repository: run.repository,
+          number: Answer.number(run.number),
+          step: run.step || 1,
+          state: if(run.pause == "pausing", do: "pauses", else: "paused"),
+          text: Work.Pause.text(run)
+        }
+      end
+
+    aside =
+      for line <- Work.Aside.list() do
+        %{
+          repository: line.repository,
+          number: Answer.number(line.number),
+          state: "set aside",
+          text: Work.Aside.text(line)
+        }
+      end
+
+    runs ++ aside
   end
 
   defp queue_lines(nil), do: []

@@ -108,7 +108,7 @@ defmodule KobaWeb.ProjectsLive do
        put_flash(
          socket,
          :error,
-         if(work.server?, do: Setup.refusal(), else: "This page only reads here.")
+         KobaWeb.WorkHook.refusal(work, "This page only reads here.")
        )}
 
   def handle_event("read", _params, socket) do
@@ -297,7 +297,9 @@ defmodule KobaWeb.ProjectsLive do
         </.card_content>
       </.card>
 
-      <.card id="project-setup">
+      <.no_work_here :if={@work.server?} />
+
+      <.card :if={!@work.server?} id="project-setup">
         <.card_header>
           <.card_title class="text-lg">Set up a project, or fill a gap</.card_title>
           <.card_description>

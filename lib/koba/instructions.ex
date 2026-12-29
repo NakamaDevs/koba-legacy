@@ -86,10 +86,21 @@ defmodule Koba.Instructions do
 
     kind =
       case rest do
-        [".koba", "spec.md"] -> :spec
-        [".koba", "plan.md"] -> :plan
-        [".koba", "steps", <<number::binary-size(2), ".md">>] -> step(number)
-        _ -> nil
+        [".koba", "spec.md"] ->
+          :spec
+
+        [".koba", "plan.md"] ->
+          :plan
+
+        [".koba", "steps", <<number::binary-size(2), ".md">>] ->
+          step(number)
+
+        # The fixed name of a step is also valid, for example `code.md`. See K40.
+        [".koba", "steps", file] ->
+          Koba.Work.StepsPattern.number(String.replace_suffix(file, ".md", ""))
+
+        _ ->
+          nil
       end
 
     if kind && not Enum.any?(part, &(&1 in @ignored)), do: {Enum.join(part, "/"), kind}

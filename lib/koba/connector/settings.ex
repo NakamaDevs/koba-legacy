@@ -15,10 +15,11 @@ defmodule Koba.Connector.Settings do
 
     with {:ok, text} <- PrivateFile.read(path, home, :public),
          {:ok, %{} = file} <- Jason.decode(text),
-         :ok <- fields(file, ~w(server folders), []),
+         :ok <- fields(file, ~w(server folders), ~w(forbid)),
          {:ok, server} <- server(file["server"]),
-         {:ok, folders} <- folders(file["folders"], home) do
-      {:ok, %{server: server, folders: folders}}
+         {:ok, folders} <- folders(file["folders"], home),
+         {:ok, forbid} <- forbid(Map.get(file, "forbid", [])) do
+      {:ok, %{server: server, folders: folders, forbid: forbid}}
     else
       {:error, :enoent} -> {:error, "#{path} is missing. README.md has an example."}
       {:error, :not_a_file} -> {:error, "#{path} is not a normal file."}
@@ -46,6 +47,13 @@ defmodule Koba.Connector.Settings do
   end
 
   defp server(_other), do: {:error, @address}
+
+  # What no step can do on this computer: push, merge, release, or deploy. The server cannot change this.
+  defp forbid(list) do
+    if is_list(list) and list -- Koba.Computers.Message.actions() == [],
+      do: {:ok, list},
+      else: {:error, "forbid must be a list with push, merge, release, or deploy"}
+  end
 
   defp folders([_ | _] = folders, home) do
     found = Enum.map(folders, &folder(&1, home))

@@ -41,6 +41,11 @@ defmodule Koba.Delivery.Outcome do
               |> Map.take(@target)
               |> Map.merge(links(row))
               |> Map.put("candidate_version", report["version"])
+              # The button "Look again" of a destination needs its ticket.
+              |> Map.merge(%{
+                "repository" => ticket.repository,
+                "number" => to_string(ticket.number)
+              })
 
             if report["source"] == "synthetic", do: Map.put(row, "source", "synthetic"), else: row
           end

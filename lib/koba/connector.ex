@@ -12,7 +12,7 @@ defmodule Koba.Connector do
 
   alias Koba.Computers
   alias Koba.Computers.Message
-  alias Koba.Connector.{Client, Key, Settings, State}
+  alias Koba.Connector.{Client, Key, Settings, State, Work}
 
   # In milliseconds. `beat` is the time between two signs of life, and `answer` the time for an answer.
   @times %{
@@ -168,7 +168,11 @@ defmodule Koba.Connector do
 
       Process.send_after(self(), :tick, options.times.every)
 
+      # The steps that the server asks for. They do not need the connection. See `Koba.Connector.Work`.
+      {:ok, work} = Work.start_link(options.home, self())
+
       state = %{
+        work: work,
         server: settings.server,
         client: nil,
         joined: false,
@@ -238,6 +242,12 @@ defmodule Koba.Connector do
     Task.shutdown(task, :brutal_kill)
     failed(state, id, "A read of the folders took too long, so it ended without a state.")
   end
+
+  # A step tells its state or its result. Without a connection, the result waits on this computer, and
+  # `Koba.Connector.Work` sends it again.
+  def handle_info({:work, name, fields}, %{joined: true} = state)
+      when name in ~w(step result refused),
+      do: {:noreply, push(state, :work, "computer", name, fields)}
 
   # A message of a connection that ended, or the end of a read.
   def handle_info(_message, state), do: {:noreply, state}
@@ -340,6 +350,7 @@ defmodule Koba.Connector do
       {:ok, {:read, id}} -> {:noreply, read(state, :all, id)}
       {:ok, {:read_folder, id, folder}} -> {:noreply, read(state, {:folder, folder}, id)}
       {:ok, :replaced} -> stop("Another connector uses the key of this computer now.", state)
+      {:ok, work} -> {:noreply, work(work, state)}
       {:error, id, reason} -> {:noreply, refuse(state, id, reason)}
     end
   end
@@ -347,8 +358,23 @@ defmodule Koba.Connector do
   defp message(_name, _topic, _ref, _fields, state),
     do: {:noreply, refuse(state, nil, "unknown_message")}
 
+  # The messages of part 2. Each one names a step, and none is a command.
+  defp work({:start_step, id, fields}, state),
+    do: tap(state, fn _ -> Work.start(state.work, id, fields) end)
+
+  defp work({:follow_step, id}, state), do: tap(state, fn _ -> Work.follow(state.work, id) end)
+  defp work({:stop_step, id}, state), do: tap(state, fn _ -> Work.stop(state.work, id) end)
+
+  defp work({:step_text, id, text}, state),
+    do: tap(state, fn _ -> Work.text(state.work, id, text) end)
+
+  defp work({:result_saved, result}, state),
+    do: tap(state, fn _ -> Work.saved(state.work, result) end)
+
   defp reply(:join, true, state) do
     Logger.info("Connected to #{state.server}")
+    # Each result that the server did not confirm goes to it again.
+    Work.resend(state.work)
     read(%{state | joined: true}, :all, nil)
   end
 

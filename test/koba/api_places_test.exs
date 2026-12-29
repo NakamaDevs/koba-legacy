@@ -46,12 +46,18 @@ defmodule Koba.ApiPlacesTest do
 
     ticket = page("ticket", %{"repository" => "example/repo", "number" => "1"})
 
-    assert ticket ==
-             Map.put(
-               page("ticket", %{"repository" => "example/repo", "number" => 1}),
-               "now",
-               ticket["now"]
-             )
+    # #139: two attempts without an end overlap until now, so this time is new in each read.
+    assert [%{"until" => until}] = ticket["summary"]["overlapping_attempts"]
+
+    same =
+      "ticket"
+      |> page(%{"repository" => "example/repo", "number" => 1})
+      |> Map.put("now", ticket["now"])
+      |> update_in(["summary", "overlapping_attempts"], fn [pair] ->
+        [%{pair | "until" => until}]
+      end)
+
+    assert ticket == same
 
     assert %{"number" => 1, "title" => "Synthetic 1", "rule" => _, "run" => summary} =
              ticket["summary"]

@@ -34,9 +34,14 @@ defmodule Koba.Api.Pages.Boards do
     questions = Delivery.scoped(Answer.questions().questions, repo)
     unplaced = if only == [], do: Unplaced.report(report.tickets), else: %{count: 0, in_cycle: 0}
     workspace = Workspace.report()
+    # The same list as the card "Since your last visit" of Home. A read saves no visit.
+    changes = Delivery.Visit.changes(report.names, Delivery.Visit.mark())
+    changed = Delivery.scoped(changes.rows, repo)
 
     summary = %{
       current_cycle: home.delivery.counts,
+      last_visit: changes.since,
+      changes: Enum.frequencies_by(changed, &Delivery.Visit.text(&1.kind)),
       view: results.filters["view"],
       matching: results.count,
       drafts: board.drafts.counts,
@@ -59,6 +64,7 @@ defmodule Koba.Api.Pages.Boards do
 
     {:ok, summary,
      [
+       {"changes", Size.part(changed, &change/1)},
        {"work", Size.part(results.rows, &result/1)},
        {"recent", Size.part(Delivery.recent(latest, filters))},
        {"priorities", Size.part(home.delivery.priorities)},
@@ -78,6 +84,9 @@ defmodule Koba.Api.Pages.Boards do
         )}
      ]}
   end
+
+  defp change(row),
+    do: row |> Map.drop([:kind]) |> Map.put(:change, Delivery.Visit.text(row.kind))
 
   defp result(row) do
     row

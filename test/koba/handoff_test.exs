@@ -77,7 +77,7 @@ defmodule Koba.HandoffTest do
   end
 
   describe "K23-AC52 the schema" do
-    @known ~w(result summary decisions files evidence criteria findings data questions artifacts)
+    @known ~w(result summary decisions files evidence criteria findings data questions artifacts facts)
 
     test "permits only what Koba knows, and asks for what the later steps need" do
       for step <- 1..20 do
@@ -201,7 +201,8 @@ defmodule Koba.HandoffTest do
     12 => [3, 5, 7, 8, 9, 10, 11],
     13 => [12],
     14 => [13],
-    15 => [3, 7, 14],
+    # The session that accepts the work (#81) also gets the evidence of the checks, the correction, and the server.
+    15 => [3, 7, 9, 11, 13, 14],
     16 => [3, 5, 7, 8, 9, 10, 11, 14, 15],
     17 => [14, 16],
     18 => [16, 17],

@@ -13,12 +13,17 @@ defmodule Koba.Api.Answer do
 
   @doc "The numbers of Home."
   def status do
-    board = board([], work())
+    work = work()
+    board = board([], work)
 
     %{
       version: to_string(Application.spec(:koba, :vsn)),
       read_at: board.read_at,
       questions: length(questions().questions),
+      # What is paused, and the last update of this Koba. See `docs/specs/k87-pause-and-update.md`.
+      queue: Work.setting().queue,
+      paused: paused(work),
+      update: update(),
       repositories:
         for repository <- board.repositories do
           %{
@@ -30,6 +35,33 @@ defmodule Koba.Api.Answer do
           }
         end
     }
+  end
+
+  defp pause_of(%{pause: nil}), do: nil
+  defp pause_of(%{pause_by: "aside"}), do: "set_aside"
+  defp pause_of(%{pause: pause}), do: pause
+
+  # The open runs with a pause, the oldest pause first.
+  defp paused(work) do
+    for {_id, %{pause: "" <> pause} = run} <- work.active do
+      %{
+        repository: run.repository,
+        number: number(run.number),
+        title: run.title,
+        step: run.step,
+        pause: if(run.pause_by == "aside", do: "set_aside", else: pause),
+        by: run.pause_by,
+        since: run.paused_at
+      }
+    end
+    |> Enum.sort_by(&((&1.since && DateTime.to_unix(&1.since)) || 0))
+  end
+
+  # A read of the state never stops the status.
+  defp update do
+    Koba.LocalUpdate.state()
+  rescue
+    _error -> %{"state" => "none"}
   end
 
   @doc "The open tickets of all repositories, or of this one."
@@ -44,6 +76,7 @@ defmodule Koba.Api.Answer do
         ticket
         |> about(Work.step(work.active, ticket))
         |> Map.put(:agent, run && run.state)
+        |> Map.put(:pause, run && pause_of(run))
       end
 
     %{read_at: board.read_at, tickets: tickets}

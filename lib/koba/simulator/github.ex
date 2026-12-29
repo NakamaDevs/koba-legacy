@@ -846,7 +846,7 @@ defmodule Koba.Simulator.Github do
 
   defp git(remote, arguments, trim? \\ true) do
     {output, status} =
-      System.cmd("git", ["--git-dir", remote | arguments],
+      Koba.Program.cmd("git", ["--git-dir", remote | arguments],
         stderr_to_stdout: true,
         env: [{"GIT_DIR", nil}]
       )

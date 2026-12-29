@@ -17,7 +17,7 @@ defmodule KobaWeb.NoWorkTest do
 
   # What the owner can do there: look at more, read the tickets, and change the computers.
   @reads ~w(select more log open-span open-all open-item cancel search read_now notices-open notices-close
-           notice-done notices-done toggle-work-panel more-work search-work)
+           notice-done notices-done toggle-work-panel more-work search-work notify-by notify-try)
   @computers ~w(open close add read read-folder remove)
   @programs ~w(git gh rex claude codex perl sh bash env iostat vmstat entire mise curl osascript docker
                terminal-notifier open)
@@ -167,7 +167,10 @@ defmodule KobaWeb.NoWorkTest do
       "setting" => %{"place" => "rex", "server" => ""},
       "start" => %{"place" => "headless", "kind" => "feat"},
       "computer" => %{"name" => "two"},
-      "on" => "true"
+      "on" => "true",
+      # What shows a notification. The owner of a server can select it there, as "notice-done".
+      "way" => "browser",
+      "index" => "0"
     }
   end
 
@@ -253,7 +256,9 @@ defmodule KobaWeb.NoWorkTest do
 
       free = if path =~ "/computers", do: @computers ++ @reads, else: @reads
       # A form of a draft without a button, and it is off.
-      assert (Enum.uniq(buttons) -- free) -- ~w(plan-edit plan-add) == [], path
+      assert (Enum.uniq(buttons) -- free) -- ~w(plan-edit plan-add) == [],
+             "#{path}: #{inspect(Enum.uniq(buttons) -- free)}"
+
       refute render(view) =~ "Koba does not know you", path
     end
 

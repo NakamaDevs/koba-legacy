@@ -13,20 +13,14 @@ for tag in one db scan-app scan-db; do
     trivy image --quiet --scanners vuln,secret --exit-code 1 --input "$WORK/$tag.tar"
   rm -f "$WORK/$tag.tar"
 done
-# No advisory is permitted. The issue #80 updated ash, ash_json_api and mint.
-permitted=''
+# No advisory is permitted. The issue #80 updated ash, ash_json_api and mint, and removed the list of exceptions.
+# Each other result of `mix hex.audit` is also a failure: no network, or a retired package.
 packages() {
   mix hex.audit > "$WORK/audit" 2>&1 && return 0
   cat "$WORK/audit"
-  # Another problem, such as no network or a retired package, has another last line or a line with "etired".
-  [ "$(tail -n 1 "$WORK/audit")" = "Found packages with security advisories" ] || return 1
-  ! grep -q etired "$WORK/audit" || return 1
-  found=$(sed -n 's/^  \([a-z0-9_]* [^ ]*\) - \([^ ]*\) .*/\1 \2/p' "$WORK/audit")
-  # Each advisory has one address, so a line in a new form is also a failure.
-  [ "$(echo "$found" | grep -c .)" -eq "$(grep -c 'https://osv.dev/vulnerability/' "$WORK/audit")" ] || return 1
-  ! echo "$found" | grep -vFx "$permitted"
+  return 1
 }
-check "K37-AC3 the packages of Koba have no open advisory that the owner did not permit" packages
+check "K37-AC3 the packages of Koba have no open advisory" packages
 check "K37-AC3 trivy finds no open advisory in mix.lock" \
   trivy fs --quiet --scanners vuln --exit-code 1 mix.lock
 

@@ -263,7 +263,10 @@ defmodule Koba.Work.Evidence do
       owner_accepted: owner_accepted(run, attempts),
       checks: last_checks(counted),
       review: review(counted),
-      planned: Enum.flat_map([3, 5], &((handoffs[&1] || %{})["files"] || [])),
+      # The walkthrough of the ticket is always in the plan, also when step 5 did not name it (#45).
+      planned:
+        Enum.flat_map([3, 5], &((handoffs[&1] || %{})["files"] || [])) ++
+          [Koba.Walkthrough.path(run.number)],
       decided:
         for(
           attempt <- good,

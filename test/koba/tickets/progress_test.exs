@@ -153,7 +153,9 @@ defmodule Koba.Tickets.ProgressTest do
           {[], place(:production, "prod-*"), [], :accepting}
         ] do
       found = finding(work, place, pulls)
-      assert {found.state, found.rule, found.waiting_for} == {state, "work_evidence", nil}
+      # A change that is in production waits for the check of step 19 (#75).
+      waits = if state == :accepting, do: :check
+      assert {found.state, found.rule, found.waiting_for} == {state, "work_evidence", waits}
       assert found.quote == Progress.at("In Progress", work, place, pulls).reason
     end
 

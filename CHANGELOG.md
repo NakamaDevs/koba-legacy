@@ -87,6 +87,30 @@
 - Koba refuses work for a connector with an incompatible version and says why on Computers, and it records the time without service and the time of the reconciliation after each start (#127).
 - `mise run pilot:local` starts a Koba with a simulated GitHub, Linear, Discord and agent, on its own port and database. It makes no request to a real service.
 - Koba uses ash 3.43.0, ash_json_api 1.9.0 and mint 1.12.2, and the check of the versions permits no advisory (#80).
+- A server has accounts: a person signs in with a passkey, with GitHub, with an invite or with a recovery code, a guest can only read the projects that the owner selects, and a GitHub account can ask for access one time in 30 days (#57).
+- The page Inbox reads a tracker, Slack, a mailbox and a monitoring service for each workspace, shows what a read gives before it keeps something, and makes a ticket by itself only when one of your rules says so (#143).
+- You can answer a simple question of Koba in the Discord thread of its project with the code of the question and a number, and only your Discord account counts (#104).
+- A step that leaves the queue shows that it starts, and no more the old reason of its wait (#115).
+- A repository defines its steps in `.koba/steps.json`, a run keeps its list, and the page Steps shows the complete list and each error with its line (#55).
+- You start one step of a ticket on another computer, follow it, send it a text, and stop it, and the result comes one time, also after a lost connection (#68).
+- The page Comparisons runs the same test plan for the solution of today and for each candidate in separate worktrees, shows the correctness first, and keeps the selected patch and the report after the clean-up (#131).
+- Each ticket has a walkthrough with its data, its flow and its telemetry, Koba stops a step when the walkthrough names something that is not in the code, and the ticket page shows the diagrams and the gaps (#45).
+- Koba makes a short demo video for a release from pages with example data, checks its length, its size and its reading time, and shows it on the page Releases (#41).
+- The read page of Home has the changes since your last visit, with the time of that visit (#128, #120).
+- `koba status` shows the paused agents, a queue that is off and the update of Koba, and a paused ticket says that it is paused (#159).
+- The cleanup of a worktree removes its database, its ports and its temporary folder (#118).
+- Settings refuses the server as the place of the schedule, because a Koba on a server starts no scheduled task (#111).
+- The ticket page has the button Look again for each destination of a release (#142).
+- A notification without a repository has a select for the repository of its draft (#88).
+- The action `rex_check` gives the Rex location of a ticket and the last lines of its pane (#146).
+- A page without a connection to Koba turns its buttons off until the connection is there again (#135).
+- The observation of a workflow and the default text of step 9 use the check of a ticket, mise run verify:related, and that check also runs the stories check (#155).
+- The proof of the versions on the server permits no advisory of a package (#80).
+- mise run checks:specs proves each criterion of the specs with a passed test of the last complete run, and it keeps a list of old gaps that can only get shorter (#40).
+- A check that passed for exactly the same files does not run again, and scripts/measure.pl measures the complete check (#153).
+- The page Slow delivery shows the five largest causes of slow delivery for each repository and makes the draft of a ticket from one (#54).
+- A test that uses the real pool gives the sandbox back, so later tests keep their own database connection (#113).
+- The configuration accepts `discord.owner`.
 
 ### Changed
 

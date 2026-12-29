@@ -246,8 +246,9 @@ defmodule Koba.TasksTest do
     config!([@task])
     server!(slow(self()))
 
+    # The review of the runs and the triage have an interval, and they start by themselves (#152, #12).
     tick(utc(~N[2026-12-26 11:00:00]))
-    refute_received {:began, _, _}
+    refute_received {:began, "daily", _}
 
     # Koba was off for three days.
     tick(utc(~N[2026-12-29 11:00:00]))
@@ -255,7 +256,7 @@ defmodule Koba.TasksTest do
     finish(pid)
 
     tick(utc(~N[2026-12-29 11:01:00]))
-    refute_received {:began, _, _}
+    refute_received {:began, "daily", _}
     assert [%{trigger: "schedule", slot: slot}] = runs("daily")
     assert slot == utc(~N[2026-12-29 09:00:00])
   end
@@ -289,7 +290,8 @@ defmodule Koba.TasksTest do
     tick(utc(~N[2026-12-26 08:00:00]))
     Tasks.pause(task, true)
     tick(DateTime.add(DateTime.utc_now(:second), 2, :day))
-    refute_received {:began, _, _}
+    # The tasks with an interval start by themselves (#152, #12). The pause is for this task.
+    refute_received {:began, "daily", _}
     assert Tasks.next(task, nil, true) == nil
 
     assert {:ok, :started} = Tasks.start(task)

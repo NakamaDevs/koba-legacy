@@ -258,7 +258,8 @@ defmodule Koba.RunnerTest do
     new = Enum.filter(lines, &(&1 =~ ~r/^new /))
     tabs = Enum.filter(lines, &(&1 =~ ~r/^window new /))
     assert [first] = new
-    assert first =~ ~r/new GH-7-search --window 01 Backlog \[[-0-9a-f]+\] --keep-open/
+    # The name of the session starts with its project (#70).
+    assert first =~ ~r/new repo-GH-7-search --window 01 Backlog \[[-0-9a-f]+\] --keep-open/
 
     names =
       for tab <- tabs,
@@ -281,10 +282,18 @@ defmodule Koba.RunnerTest do
              "20 Published and reported"
            ]
 
-    blocks = for attempt <- Attempts.list(run), do: attempt.block
-    assert length(Enum.uniq(blocks)) == 14
-    # No tab of an earlier step closes.
-    refute read(root, "rex.log") =~ "block close"
+    # Each step has its own tab: one session, 13 more tabs, and no second program in a tab.
+    assert length(tabs) == 13
+    refute Enum.any?(lines, &(&1 =~ ~r/^run /))
+
+    # No tab of an earlier step closes while the run works. All steps ended well, so Koba closes the 14 tabs
+    # after the last step (#72).
+    run = wait_for(run.id, &(&1.tabs_closed_at != nil))
+    assert Enum.all?(Attempts.list(run), &(&1.block == nil))
+    log = read(root, "rex.log")
+    assert length(Regex.scan(~r/^block close /m, log)) == 14
+    [before_last, _] = String.split(log, ~r/^window new -s session:1 20 /m, parts: 2)
+    refute before_last =~ "block close"
   end
 
   test "K38-AC10 a new step and a second try do not move the view", %{root: root} do
@@ -301,8 +310,18 @@ defmodule Koba.RunnerTest do
     tabs = Enum.filter(lines, &(&1 =~ ~r/^window new /))
     [first, retry] = Enum.filter(Attempts.list(run), &(&1.step == 7))
     assert Enum.any?(tabs, &(&1 =~ "07 Tests and code [#{first.id}] --focus=false"))
-    assert Enum.any?(tabs, &(&1 =~ "07 Tests and code (2) [#{retry.id}] --focus=false"))
-    assert Enum.all?(tabs, &(&1 =~ " --focus=false "))
+
+    # The second try starts in the tab of the step, below the old program, and the tab gets its name (#72).
+    again = Enum.filter(lines, &(&1 =~ ~r/^run /))
+    assert [second] = again
+    assert second =~ ~r/^run -s session:1 -b block:t\d+ --split=below /
+
+    assert Enum.any?(
+             lines,
+             &(&1 =~ ~r/^window rename -s session:1 \S+ 07 Tests and code \(2\) \[#{retry.id}\]$/)
+           )
+
+    assert Enum.all?(tabs ++ again, &(&1 =~ " --focus=false "))
     refute Enum.any?(lines, &(&1 =~ ~r/^(new|open) |block focus|session\.select/))
   end
 
@@ -328,7 +347,7 @@ defmodule Koba.RunnerTest do
     wait_for(run.id, &(&1.step == 7 and &1.block != nil))
     log = read(root, "rex.log")
     assert log =~ ~r/window new -s session:1 06 Started \[[-0-9a-f]+\] --focus=false/
-    assert log =~ "new GH-7-search --window 06 Started ["
+    assert log =~ "new repo-GH-7-search --window 06 Started ["
   end
 
   test "Koba asks one time for a handoff that is missing", %{root: root} do
@@ -416,7 +435,7 @@ defmodule Koba.RunnerTest do
     launch!(run)
     run = waits(run)
 
-    assert read(root, "prompt.7") =~ "this is missing: No evidence for K1-AC1"
+    assert read(root, "prompt.7") =~ "this is missing:\n- No evidence for K1-AC1"
     # Step 7 changed nothing, so a third round would give the same.
     assert Enum.count(steps(run), &(&1 == {12, "program", "returned"})) == 2
     assert main(source) == before
@@ -542,10 +561,15 @@ defmodule Koba.RunnerTest do
     assert [%{"step" => 7, "text" => "Add a task"}] = parts["control"]["reasons"]
     refute run.message =~ "[tasks]"
 
-    # The button for all recommendations does not permit the file.
+    # The button for all recommendations does not permit the file. A review read the change, and a decision
+    # gives its reason, so Koba recommends nothing, and the question stays open.
     does!(root, 11, "rm mise.toml")
     handoff!(root, 11, %{files: ["mise.toml"]})
+    refute parts["recommended"]
     assert :ok = Work.accept(run)
+    assert [%{reason: "koba:control", state: "open"} = question] = Questions.open(run)
+    assert steps(Work.get(run.id)) == steps(run)
+    assert :ok = Work.answer(question.id, "Take it out")
     run = ended(run)
     assert read(root, "prompt.11") =~ "control files: `mise.toml`. Take it out"
     assert Enum.count(steps(run), &(elem(&1, 0) == 11)) == 1
@@ -789,7 +813,10 @@ defmodule Koba.RunnerTest do
     looks =
       for %{step: step, proof: proof} when step in [8, 9] <- Attempts.list(run), do: proof["gone"]
 
-    assert looks == [[], [], [], [], [asked], []]
+    # The second round can leave out step 9, when the checks are still for the commit of step 8 (K42).
+    assert length(looks) in 5..6
+    assert Enum.take(looks, -2) == [[asked], []]
+    assert Enum.all?(Enum.drop(looks, -2), &(&1 == []))
   end
 
   test "K28-AC15 the second part after a push uses the new base", context do
@@ -945,7 +972,9 @@ defmodule Koba.RunnerTest do
     File.write!(Path.join(root, "hold"), "")
     launch!(run)
     wait_until(fn -> File.exists?(Path.join(root, "claude.steps")) end)
-    assert {:error, "The agent works now" <> _} = Work.say(Work.get(run.id), nil, "Hello")
+    # The agent gets a message while it works (#157).
+    assert :ok = Work.say(Work.get(run.id), nil, "Hello")
+    assert [%{text: "Hello", way: "after"}] = Koba.Work.Messages.list(run)
     assert :ok = Work.stop(Work.get(run.id))
     run = Work.get(run.id)
     assert run.state == "stopped"
@@ -1234,7 +1263,9 @@ defmodule Koba.RunnerTest do
     run = waits(run)
     assert List.last(steps(run)) == {15, "owner", "waits"}
     assert [question] = Questions.open(run)
-    assert [%{"text" => "K1-AC2: It looks good"}] = question.parts["facts"]
+    # Each point has the reason why the owner tests it.
+    assert [%{"text" => "K1-AC2: It looks good" <> why}] = question.parts["facts"]
+    assert why =~ "No acceptance looked at it."
     assert :ok = Work.answer(question.id, "Yes")
     assert run |> ended() |> steps() |> List.last() == {15, "owner", "done"}
   end

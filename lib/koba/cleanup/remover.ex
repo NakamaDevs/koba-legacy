@@ -331,8 +331,13 @@ defmodule Koba.Cleanup.Remover do
 
   defp worktree(directory, %{path: path}) do
     case git(directory, ["worktree", "remove", path], 300) do
-      {_, 0} -> {:ok, ["removed the worktree"]}
-      {text, _} -> {:error, "Git did not remove the worktree. #{short(text)}"}
+      {_, 0} ->
+        # The database, the ports, and the temporary folder of this worktree go with it (#118).
+        Koba.Work.Environment.free(path)
+        {:ok, ["removed the worktree"]}
+
+      {text, _} ->
+        {:error, "Git did not remove the worktree. #{short(text)}"}
     end
   end
 

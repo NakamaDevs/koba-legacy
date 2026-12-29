@@ -12,6 +12,8 @@ my %commands = (
     'verify:test'      => [[qw(perl scripts/test_run.pl 3)]],
 );
 my $name = shift // '';
+# A person must see at once that a check waits in the line, also when the output goes to a file or a pipe.
+$| = 1;
 die "Unknown check.\n" unless exists $commands{$name} && !@ARGV;
 
 # Only one complete run of the tests works at a time on one computer, also when a person or an agent starts
@@ -44,20 +46,77 @@ my $revision = $folder ? clean_revision() : '';
 $revision = '' if $revision ne ($ENV{KOBA_VERIFY_REVISION} // '');
 my $retryable = $name eq 'verify:static' || $name eq 'verify:assets';
 
+# A check that passed for exactly these files does not run again (#153). The content is the tree of Git, and
+# it counts only when the worktree is clean. This script reads the tree from Git each time, and the text of
+# an agent changes nothing. The records are outside the worktree. A check that is not green writes no record.
+# KOBA_VERIFY_FRESH=1 runs the check in each case, for example for a measurement. The scan for secrets reads
+# the history and not only the files, so it always runs.
+my %kept = map { $_ => 1 } qw(check:stories verify:static verify:assets verify:test);
+my $tree = $kept{$name} && !$ENV{KOBA_VERIFY_FRESH} ? clean_tree() : '';
+my $proof = $tree ? proof_path($tree) : '';
+if ($proof && passed_before($proof, $tree)) {
+    print "$name passed for these files before, so it does not run again. Tree: $tree. Record: $proof\n";
+    record(1, 0, 0, $revision);
+    exit 0;
+}
+
 for my $attempt (1, 2) {
     my $start = time;
     my $status = check();
     my $unchanged = $revision && clean_revision() eq $revision;
-    if ($folder) {
-        my $record = encode_json({ name => $name, status => $status, attempt => $attempt,
-            seconds => time - $start, commit => $unchanged ? $revision : '' });
-        sysopen(my $file, "$folder/$name-$attempt.json", O_WRONLY | O_CREAT | O_EXCL, 0600)
-            or die "Cannot record this check.\n";
-        print {$file} $record or die "Cannot record this check.\n";
-        close $file or die "Cannot record this check.\n";
-    }
+    record($attempt, $status, time - $start, $unchanged ? $revision : '');
+    keep_proof($proof, $tree, time - $start) if $status == 0 && $proof && clean_tree() eq $tree;
     exit $status unless $status == 75 && $retryable && $unchanged && $attempt == 1;
     print "Retry $name once on the same commit.\n";
+}
+
+# For priv/work/program.pl: one file for each attempt.
+sub record {
+    my ($attempt, $status, $seconds, $commit) = @_;
+    return unless $folder;
+    my $record = encode_json({ name => $name, status => $status, attempt => $attempt,
+        seconds => $seconds, commit => $commit });
+    sysopen(my $file, "$folder/$name-$attempt.json", O_WRONLY | O_CREAT | O_EXCL, 0600)
+        or die "Cannot record this check.\n";
+    print {$file} $record or die "Cannot record this check.\n";
+    close $file or die "Cannot record this check.\n";
+    return;
+}
+
+# The tree of the commit, or nothing when a file is changed or new.
+sub clean_tree {
+    return '' unless clean_revision();
+    my $tree = qx(git rev-parse --verify 'HEAD^{tree}' 2>/dev/null);
+    return $? || $tree !~ /\A([0-9a-f]{40}(?:[0-9a-f]{24})?)\n\z/ ? '' : $1;
+}
+
+sub proof_path {
+    my ($tree) = @_;
+    require File::Path;
+    my $cache = $ENV{XDG_CACHE_HOME} // ($^O eq 'darwin' ? "$ENV{HOME}/Library/Caches" : "$ENV{HOME}/.cache");
+    my $records = "$cache/koba/verified";
+    eval { File::Path::make_path($records); 1 } or return '';
+    (my $file = $name) =~ tr/:/-/;
+    return "$records/$tree-$file.json";
+}
+
+sub passed_before {
+    my ($path, $tree) = @_;
+    open(my $file, '<', $path) or return 0;
+    local $/;
+    my $record = eval { decode_json(scalar <$file>) };
+    close $file;
+    return ref $record eq 'HASH' && ($record->{name} // '') eq $name && ($record->{tree} // '') eq $tree
+        && defined $record->{status} && $record->{status} eq '0';
+}
+
+sub keep_proof {
+    my ($path, $tree, $seconds) = @_;
+    open(my $file, '>', "$path.$$") or return;
+    print {$file} encode_json({ name => $name, tree => $tree, status => 0, seconds => $seconds, at => time });
+    close $file;
+    rename("$path.$$", $path);
+    return;
 }
 
 sub check {

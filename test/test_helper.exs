@@ -8,5 +8,6 @@ ExUnit.after_suite(fn _ -> File.rm_rf(folder) end)
 
 # `assert_receive` waits 100 ms by default. That is too short on a computer with much other work. A message
 # that comes ends the wait at once, so only a test that fails takes longer.
-ExUnit.start(assert_receive_timeout: 5_000)
+# With KOBA_TEST_RESULTS, each test also writes its result to a file. See test/support/test_results.ex.
+ExUnit.start(assert_receive_timeout: 5_000, formatters: Koba.TestResults.formatters())
 Ecto.Adapters.SQL.Sandbox.mode(Koba.Repo, :manual)

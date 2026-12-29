@@ -174,8 +174,13 @@ sub step {
         touch("$state/broke") if $broken;
         save($code, "The change of ticket $ticket.\n" . ($broken ? "BROKEN\n" : ''));
         changelog("- The pilot change of ticket $ticket.");
+        # The walkthrough of a small change: one sentence, and no diagram. See `Koba.Walkthrough`.
+        my $walkthrough = 'docs/walkthroughs/' . ($ticket =~ s/[^A-Za-z0-9_-]/-/gr) . '.md';
+        make_path('docs/walkthroughs');
+        tool('Write', $walkthrough);
+        save($walkthrough, "The pilot change of ticket $ticket adds one file, without new data, parts, or flow.\n");
         $handoff{summary} = "Add the pilot change of ticket $ticket.";
-        $handoff{files} = [$code, $test, 'CHANGELOG.md'];
+        $handoff{files} = [$code, $test, 'CHANGELOG.md', $walkthrough];
         $handoff{evidence} = [{ criterion => $criterion, test => $test }];
         $handoff{decisions} = [{ text => 'Keep the change in one file', reason => 'The change is small.' }];
     }

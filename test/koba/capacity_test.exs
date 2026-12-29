@@ -1,5 +1,6 @@
 defmodule Koba.CapacityTest do
-  use ExUnit.Case, async: false
+  # The summary reads the samples of the work from the database (#136), so each test owns a connection.
+  use Koba.DataCase, async: false
 
   alias Koba.Work.{Capacity, Heavy, Run, Sampler}
 

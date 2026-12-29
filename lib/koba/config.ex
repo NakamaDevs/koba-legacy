@@ -82,7 +82,7 @@ defmodule Koba.Config do
   @worktrees ".worktrees"
 
   # The order in the file.
-  @order ~w(schema_version github_owners linear flow first_view skip_folders tasks discord url guild threads feed page
+  @order ~w(schema_version github_owners linear flow first_view skip_folders tasks discord url guild threads feed page owner
     setup items not_wanted check files health
     trusted accounts apps people people_checks github
     repositories repository path github_issues linear_projects flow board tracker_writes default_branch
@@ -444,7 +444,7 @@ defmodule Koba.Config do
   defp model?(name), do: is_binary(name) and name =~ ~r/\Aclaude-[\w.-]+\z/
 
   # `feed` takes what has no thread, and `page` is the address of Koba for a phone. Both are optional.
-  @discord Map.from_keys(~w(url guild threads feed page), nil)
+  @discord Map.from_keys(~w(url guild threads feed page owner), nil)
 
   # `items` changes or adds an item of the setup list. `not_wanted` has, for the ID of an item, the
   # repositories that do not need it, or "*" for all of them.

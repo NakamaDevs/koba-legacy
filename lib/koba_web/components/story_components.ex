@@ -16,7 +16,6 @@ defmodule KobaWeb.StoryComponents do
       agent_events: 1,
       terminal: 1,
       step_options: 1,
-      step_name: 1,
       message_field: 1,
       message_state: 1,
       owner_words: 1
@@ -190,7 +189,7 @@ defmodule KobaWeb.StoryComponents do
         class="space-y-2 rounded-xl border bg-muted/40 p-4"
       >
         <h3 data-agent-step={@run.step} class="text-xl font-semibold tracking-tight">
-          Step {@run.step} of 20: {step_name(@run.step)}
+          {Koba.Work.StepsList.place_text(@run)}
         </h3>
         <p :if={@story.current} class="text-sm text-muted-foreground">
           {who(@story.current, @run)}

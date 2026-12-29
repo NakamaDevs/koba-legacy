@@ -140,7 +140,7 @@ defmodule KobaWeb.MessageLiveTest do
 
     view = open(conn)
     assert has_element?(view, "#agent [role=alert]", "feat/GH-7-synthetic-7")
-    refute has_element?(view, "#agent", "Sent to the agent")
+    refute has_element?(view, "#agent", "The agent has it")
     assert has_element?(view, "[data-words=failed]", @words)
     assert field(view) == @words
   end
@@ -164,7 +164,7 @@ defmodule KobaWeb.MessageLiveTest do
     assert Work.get(run.id).session == "session:1"
     view = open(conn)
     assert has_element?(view, "#agent", "already")
-    refute has_element?(view, "#agent", "Sent to the agent")
+    refute has_element?(view, "#agent", "The agent has it")
   end
 
   test "K55-AC14 a message that starts no agent is in the field, also after a reload", %{
@@ -184,11 +184,12 @@ defmodule KobaWeb.MessageLiveTest do
       assert field(view) == @words
       assert has_element?(view, "#message-problem", "Error: no Rex server")
       assert has_element?(view, "[data-words=failed]", @words)
-      refute has_element?(view, "#agent", "Sent to the agent")
+      refute has_element?(view, "#agent", "The agent has it")
     end
   end
 
-  test "K55-AC15 \"Sent to the agent\" shows only after the agent has the message", %{
+  # #157: the words are now "Koba has it", then "The agent has it since", then "The agent answered at".
+  test "K55-AC15 \"The agent has it\" shows only after the agent has the message", %{
     conn: conn,
     root: root
   } do
@@ -198,8 +199,10 @@ defmodule KobaWeb.MessageLiveTest do
     look_for(run.id, &(&1.state == "waits"))
     view = open(conn)
     say(view, @words)
-    assert has_element?(view, "#message-state", "Saved. The agent does not have it yet")
-    refute has_element?(view, "body", "Sent to the agent")
+    assert has_element?(view, "#message-state", "Koba has it. The agent does not have it yet")
+    refute has_element?(view, "#message-state", "The agent has it since")
+    refute has_element?(view, "#message-state", "The agent answered")
+    refute has_element?(view, "#agent", "Sent to the agent")
     assert Enum.any?(log(root), &(&1 =~ "send " and &1 =~ @words))
 
     # The hook of Claude Code writes that the agent took it.
@@ -209,7 +212,7 @@ defmodule KobaWeb.MessageLiveTest do
     File.write!(input, event)
     assert {_, 0} = Koba.Command.run(["perl", hook], input: input)
     look_for(run.id, fn run -> match?([%{state: "got"}], Messages.list(run)) end)
-    assert has_element?(view, "#message-state", "Sent to the agent at")
+    assert has_element?(view, "#message-state", "The agent has it since")
     assert has_element?(view, "[data-words=got]", @words)
     assert field(view) == ""
   end
@@ -226,7 +229,8 @@ defmodule KobaWeb.MessageLiveTest do
     say(view, @words)
     [run] = Work.runs("example/repo", 7)
     run = wait_for(run.id, &(&1.block != nil and &1.finished_at == nil))
-    assert has_element?(view, "#message-state", "Saved. The agent does not have it yet")
+    assert has_element?(view, "#message-state", "Koba has it. The agent does not have it yet")
+    refute has_element?(view, "#message-state", "The agent has it since")
     assert %Run{state: "starting"} = run
     :ok = Work.stop(run)
     assert field(view) == @words

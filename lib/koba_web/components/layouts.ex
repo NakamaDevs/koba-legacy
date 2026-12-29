@@ -205,7 +205,10 @@ defmodule KobaWeb.Layouts do
 
     access =
       if server?,
-        do: [{"Sign-ins", ~p"/sign-ins", "lucide-user", [KobaWeb.SignInsLive]}],
+        do: [
+          {"Sign-ins", ~p"/sign-ins", "lucide-user", [KobaWeb.SignInsLive]},
+          {"Account", ~p"/account", "lucide-key-round", [KobaWeb.AccountLive]}
+        ],
         else: []
 
     # Jido and its Studio are only on the computer of the owner.
@@ -229,6 +232,7 @@ defmodule KobaWeb.Layouts do
          {"Plan", ~p"/plan", "lucide-notebook-pen", [KobaWeb.PlanLive]},
          {"People", ~p"/people", "lucide-users", [KobaWeb.PeopleLive]},
          {"Outbox", ~p"/outbox", "lucide-send", [KobaWeb.OutboxLive]},
+         {"Inbox", ~p"/inbox", "lucide-inbox", [KobaWeb.InboxLive]},
          {"Queue & runs", ~p"/agents", "lucide-list-todo", if(settings?, do: [], else: agent)},
          {"Releases", ~p"/releases", "lucide-tag", [KobaWeb.ReleasesLive]}
        ] ++ sessions},
@@ -236,6 +240,7 @@ defmodule KobaWeb.Layouts do
        [
          {"Schedules", ~p"/tasks", "lucide-clock", [KobaWeb.TasksLive, KobaWeb.TaskLive]},
          {"Review of the runs", ~p"/runs-review", "lucide-repeat", [KobaWeb.RunsReviewLive]},
+         {"Slow delivery", ~p"/slow", "lucide-gauge", [KobaWeb.SlowLive]},
          {"Triage", ~p"/triage", "lucide-stethoscope", [KobaWeb.TriageLive]},
          {"Repository tasks", ~p"/repository-tasks", "lucide-terminal",
           [KobaWeb.RepositoryTasksLive]},
@@ -254,11 +259,15 @@ defmodule KobaWeb.Layouts do
          {"Execution", ~p"/agents?view=settings", "lucide-bot",
           if(settings?, do: agent, else: [])},
          {"Steps", ~p"/steps", "lucide-workflow", [KobaWeb.StepsLive]},
+         {"Comparisons", ~p"/comparisons", "lucide-scale", [KobaWeb.SandboxLive]},
          {"Memory", ~p"/memory", "lucide-brain", [KobaWeb.MemoryLive]},
          {"Models", ~p"/models", "lucide-boxes", [KobaWeb.ModelsLive]},
          {"Notifications", ~p"/notifications", "lucide-bell",
           [KobaWeb.NoticesLive, KobaWeb.NoticeLive]}
-       ] ++ jido ++ access ++ simulator}
+       ] ++
+         jido ++
+         [{"Accounts", ~p"/accounts", "lucide-user-plus", [KobaWeb.AccountsLive]}] ++
+         access ++ simulator}
     ]
   end
 

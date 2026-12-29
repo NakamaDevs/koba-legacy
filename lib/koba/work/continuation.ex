@@ -167,7 +167,7 @@ defmodule Koba.Work.Continuation do
     agent = attempts |> Enum.filter(&(&1.kind in @agent and not &1.old)) |> List.last()
 
     cond do
-      (current && current.state in @open) and run.place == "rex" and current.block != nil and
+      current != nil and current.state in @open and run.place == "rex" and current.block != nil and
           current.unanswered_at == nil ->
         %{
           kind: "open",
@@ -175,7 +175,7 @@ defmodule Koba.Work.Continuation do
           command: nil
         }
 
-      (current && current.state in @open) and run.place == "rex" and current.block != nil ->
+      current != nil and current.state in @open and run.place == "rex" and current.block != nil ->
         %{
           kind: "handoff",
           reason:

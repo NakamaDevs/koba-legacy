@@ -139,6 +139,75 @@ defmodule Koba.ProgramVerifyTest do
     refute hd(result["programs"])["checks"]
   end
 
+  defp calls(context) do
+    case File.read(Path.join(context.root, "calls")) do
+      {:ok, text} -> String.split(text)
+      _ -> []
+    end
+  end
+
+  test "K89-AC9 a check that passed for the same files does not run again, and other files run all checks",
+       context do
+    assert %{"status" => 0} = run(context, "mise run verify")
+    first = calls(context)
+    assert "format" in first and "compile" in first
+
+    File.rm!(Path.join(context.root, "calls"))
+    result = run(context, "mise run verify")
+    assert result["status"] == 0
+    # The scan for secrets reads the history, so it always runs.
+    assert calls(context) == ["secrets"]
+
+    assert result["shown"] =~
+             "verify:test passed for these files before, so it does not run again. Tree: "
+
+    checks = hd(result["programs"])["checks"]
+
+    assert Enum.map(checks, &{&1["name"], &1["attempt"], &1["status"]}) == [
+             {"check:stories", 1, 0},
+             {"security:secrets", 1, 0},
+             {"verify:assets", 1, 0},
+             {"verify:static", 1, 0},
+             {"verify:test", 1, 0}
+           ]
+
+    assert Enum.all?(checks, &(&1["commit"] == head(context)))
+
+    # A new file is not in the tree of the commit, so Git does not confirm the content.
+    File.rm!(Path.join(context.root, "calls"))
+    write(context.work, "untracked.txt", "New input.\n")
+    run(context, "mise run verify")
+    assert "format" in calls(context)
+
+    # Another commit has another tree.
+    File.rm!(Path.join(context.root, "calls"))
+    commit(context.work, "untracked.txt", "Now in a commit.\n")
+    assert %{"status" => 0} = run(context, "mise run verify")
+    assert "format" in calls(context) and "compile" in calls(context)
+  end
+
+  test "K89-AC9 a measurement runs each check again" do
+    assert File.read!("scripts/measure.pl") =~ "$ENV{KOBA_VERIFY_FRESH} = 1;"
+    assert File.read!("scripts/verify_check.pl") =~ "!$ENV{KOBA_VERIFY_FRESH} ? clean_tree() : ''"
+  end
+
+  test "K89-AC12 a check that is not green writes no record, and it runs again", context do
+    program(context.bin, "mix", """
+    echo "$1" >> '#{context.root}/calls'
+    exit 1
+    """)
+
+    assert run(context, "mise run verify")["status"] != 0
+    File.rm!(Path.join(context.root, "calls"))
+    result = run(context, "mise run verify")
+    assert result["status"] != 0
+    assert "format" in calls(context)
+    refute result["shown"] =~ "verify:static passed for these files before"
+
+    records = Path.wildcard(Path.join(context.root, "cache/koba/verified/*-verify-static.json"))
+    assert records == []
+  end
+
   test "a security check is never retried", context do
     program(context.bin, "gitleaks", "echo secrets >> '#{context.root}/calls'\nexit 75\n")
     result = run(context, "mise run verify")

@@ -43,6 +43,19 @@ defmodule Koba.Delivery.Visit do
     _error in [Postgrex.Error, DBConnection.ConnectionError, Ecto.StaleEntryError] -> nil
   end
 
+  @doc """
+  Since when the changes count now, for a reader that is not Home (the API, MCP, `koba page home`). It
+  saves nothing, so a read by a program never ends the visit of the owner. Without a visit, it gives nil.
+  """
+  def mark(now \\ DateTime.utc_now(:second)) do
+    case Repo.get(__MODULE__, @row) do
+      nil -> nil
+      visit -> since(visit, now)
+    end
+  rescue
+    _error in [Postgrex.Error, DBConnection.ConnectionError] -> nil
+  end
+
   @doc "Saves that Home is still open, so the next visit starts after its real end."
   def still_open(now \\ DateTime.utc_now(:second)) do
     Repo.update_all(from(v in __MODULE__, where: v.id == @row), set: [seen_at: now])

@@ -76,7 +76,7 @@ defmodule KobaWeb.TicketsLiveTest do
     assert has_element?(
              view,
              "#ticket-example-repo-1 [data-state-badge].rounded-full",
-             "accepting"
+             "Ready for you to test"
            )
   end
 
@@ -185,7 +185,11 @@ defmodule KobaWeb.TicketsLiveTest do
     assert has_element?(list, row <> " [data-column=pulls]", "failed check")
     assert has_element?(list, row <> " [data-column=pulls] [data-signs]", "approved")
     # The comment of this one waits for the owner.
-    assert has_element?(list, "#ticket-example-repo-1 [data-state-badge]", "accepting")
+    assert has_element?(
+             list,
+             "#ticket-example-repo-1 [data-state-badge]",
+             "Ready for you to test"
+           )
 
     {:ok, view, html} = live(conn, ~p"/tickets/example/repo/2")
     assert html =~ "work_evidence"

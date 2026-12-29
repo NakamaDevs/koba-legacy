@@ -194,7 +194,8 @@ defmodule Koba.QueueTest do
     assert waits() == ["repo#4", "repo#1", "repo#2", "repo#3"]
     :ok = Queue.remove(a.id)
     assert waits() == ["repo#4", "repo#2", "repo#3"]
-    assert {:error, "This ticket does not wait" <> _} = Queue.remove(a.id)
+    # A line is a ticket or a release (#158), so the text says "work".
+    assert {:error, "This work does not wait" <> _} = Queue.remove(a.id)
 
     {:ok, ticket} = Board.ticket("example/repo", 2)
     assert {:error, "This ticket is already in the queue"} = Queue.add(ticket, %{})
@@ -309,7 +310,10 @@ defmodule Koba.QueueTest do
 
     held = wait_for(run.id, &(&1.held == "paused"))
     assert [%{step: 1, state: "done"}] = Attempts.list(run)
-    assert held.message == "Step 2 waits, because the queue is paused."
+    # The text says that the step is in the queue (#114).
+    assert held.message ==
+             "Step 2 is in the queue, and the queue is paused. It starts when you continue the queue."
+
     assert Work.wait(held) == :paused
     look_for(by_hand.id, fn run -> length(Attempts.list(run)) > 1 end)
     # A new start of Koba, or a look, does not end the pause.
@@ -564,12 +568,14 @@ defmodule Koba.QueueTest do
     a = add!("one", 1)
     b = add!("one", 2, %{"after" => "1"})
     c = add!("one", 3)
+    # One place, because the tickets of one repository work together when there are more (#154).
+    Work.save_setting(heavy_steps: 1)
     Queue.start()
     assert started() == ["one#1"]
     open = [%{"id" => "T2", "text" => "SECRET words", "reason" => "No test"}]
     run = done!(a, open)
 
-    # Ticket 3 gets the place and the repository, and ticket 2 does not start.
+    # Ticket 3 gets the place, and ticket 2 does not start.
     assert started() == ["one#3"]
     assert %{done_at: nil, failed_at: nil, ended_at: %DateTime{}} = ended = line(a)
     assert Queue.end_text(ended) == "All steps ended. The ticket was still open"
@@ -589,14 +595,17 @@ defmodule Koba.QueueTest do
     assert started() == ["one#2"]
   end
 
-  test "K55-AC22 an open end holds no file, and it ends a line of failures" do
-    first = run!(1, [1, 2, 3, 5, 6], ["lib/a.ex"])
+  test "K55-AC22 an open end holds no integration, and it ends a line of failures" do
+    first = run!(1, [1, 2, 3, 5, 6, 12], ["lib/a.ex"], step: 12)
     second = run!(2, [1, 2, 3, 5], ["lib/a.ex"])
     line!(second)
     Queue.start()
-    assert {:files, _, "lib/a.ex"} = Queue.hold(second, 6, Attempts.list(second))
+    # No file holds a ticket now. Only one ticket of a repository integrates at a time (#154).
+    assert Queue.hold(second, 6, Attempts.list(second), "program") == nil
+    assert {:integration, text} = Queue.hold(second, 12, Attempts.list(second), "program")
+    assert text =~ "integrates now"
     Work.update(first, state: "waits", step: 20, left_open: [%{"text" => "It works"}])
-    assert Queue.hold(second, 6, Attempts.list(second)) == nil
+    assert Queue.hold(second, 12, Attempts.list(second), "program") == nil
 
     [a, b, c, d] = for name <- ~w(one two three four), do: add!(name, 1)
     Work.update(second, state: "stopped", finished_at: now())

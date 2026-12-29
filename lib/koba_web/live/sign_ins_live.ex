@@ -10,9 +10,18 @@ defmodule KobaWeb.SignInsLive do
       {"The service did not answer", "lucide-hourglass", "text-amber-700 dark:text-amber-400"}
   }
 
+  @ways %{
+    "service" => "The service of the owner",
+    "passkey" => "A passkey",
+    "github" => "GitHub",
+    "invite" => "An invite",
+    "recovery" => "A recovery code",
+    "request" => "A request for access"
+  }
+
   @impl true
   def mount(_params, _session, socket) do
-    tries = for try <- Koba.SignIn.list(), do: {try.at, @results[try.result]}
+    tries = for try <- Koba.SignIn.list(), do: {try.at, @results[try.result], @ways[try.way]}
     {:ok, assign(socket, page_title: "Sign-ins", tries: tries)}
   end
 
@@ -34,12 +43,14 @@ defmodule KobaWeb.SignInsLive do
             <.table_header>
               <.table_row>
                 <.table_head>Time</.table_head>
+                <.table_head>Way</.table_head>
                 <.table_head>Result</.table_head>
               </.table_row>
             </.table_header>
             <.table_body>
-              <.table_row :for={{at, {text, icon, color}} <- @tries} data-try>
+              <.table_row :for={{at, {text, icon, color}, way} <- @tries} data-try>
                 <.table_cell class="whitespace-nowrap">{local_time(at)}</.table_cell>
+                <.table_cell>{way}</.table_cell>
                 <.table_cell>
                   <span class={["inline-flex items-center gap-1.5 font-medium", color]}>
                     <.lucide name={icon} class="size-4 shrink-0" /> {text}

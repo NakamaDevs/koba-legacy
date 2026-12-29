@@ -59,6 +59,9 @@ defmodule Koba.ReleasesTest do
         number: "7",
         title: "A ticket",
         place: "headless",
+        clone: "/tmp/clone",
+        folder: "/tmp/clone/.worktrees/GH-7",
+        branch: "feat/GH-7-a-ticket",
         mode: "steps",
         state: "working",
         started_at: now(),
@@ -140,7 +143,7 @@ defmodule Koba.ReleasesTest do
       assert Queue.held(reason) == "release"
 
       assert Queue.step_text(step, reason) ==
-               "Step #{step} waits, because a release of Example/Repo works now."
+               "Step #{step} is in the queue, because a release of Example/Repo works now."
     end
 
     # The other steps, and a correction by Claude, only change the branch of the ticket.

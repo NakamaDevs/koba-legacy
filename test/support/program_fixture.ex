@@ -109,7 +109,11 @@ defmodule Koba.ProgramFixture do
     env = [
       {"PATH", context.bin <> ":" <> System.get_env("PATH")},
       {"KOBA_WAIT", "0"},
-      {"KOBA_TRIES", "8"}
+      {"KOBA_TRIES", "8"},
+      # The lock and the records of scripts/verify_check.pl. Two tests have equal files, so each test has its own.
+      {"XDG_CACHE_HOME", Path.join(context.root, "cache")},
+      # A measurement around the tests asks for each check again. The tests here decide that themselves.
+      {"KOBA_VERIFY_FRESH", ""}
     ]
 
     command = ["perl", Path.join(context.run, "program.pl"), "run", attempt | words]

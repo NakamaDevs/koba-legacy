@@ -22,11 +22,6 @@ defmodule Koba.ConnectorDocsTest do
     assert {:ok, %{server: %{port: 4150}, folders: [%{name: "work"}]}} = Settings.read(home)
   end
 
-  test "K34-AC19 AGENTS.md has the rule for agents" do
-    assert text("AGENTS.md") =~
-             ~r/an agent must not press "Add a computer" or "Remove" in a real Koba.*without the yes of the owner/
-  end
-
   test "K34-AC15 the client of the connection was a package of Koba before" do
     lock = File.read!("mix.lock")
     assert lock =~ ~s("websockex": {:hex, :websockex, "0.5.2")

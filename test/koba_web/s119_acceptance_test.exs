@@ -80,7 +80,8 @@ defmodule KobaWeb.S119AcceptanceTest do
         "worktrees_outside" => 0
       }
 
-      state = %{version: "0.31.0", rex: "works", clones: [clone]}
+      # #127: a computer with another version than this Koba is `:incompatible`.
+      state = %{version: to_string(Application.spec(:koba, :vsn)), rex: "works", clones: [clone]}
       :ok = Computers.save_state(id, state, DateTime.utc_now())
       start_supervised!(Connections)
       :ok = Connections.enter(id)

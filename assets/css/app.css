@@ -54,3 +54,10 @@
   pre code { padding: 0; }
   th, td { border: 1px solid var(--border); padding: 0.25rem 0.5rem; text-align: left; }
 }
+
+/* A page without a connection to Koba shows old data (#135). Its buttons and forms do nothing until the
+   connection is there again, and they show it. The links stay, because they make a new request. */
+html[data-stale] main :is(button, input[type="submit"], select, textarea) {
+  opacity: 0.5;
+  pointer-events: none;
+}

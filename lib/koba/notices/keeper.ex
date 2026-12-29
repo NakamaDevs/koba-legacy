@@ -34,7 +34,9 @@ defmodule Koba.Notices.Keeper do
     {:noreply,
      state
      |> start(:settle, &Notices.settle/0)
-     |> start(:discord, fn -> Discord.work(DateTime.utc_now(:second)) end)}
+     |> start(:discord, fn -> Discord.work(DateTime.utc_now(:second)) end)
+     # The answers of the owner in a thread (#104, part 2).
+     |> start(:replies, fn -> Koba.Notices.Replies.work(DateTime.utc_now(:second)) end)}
   end
 
   def handle_info({ref, _result}, state) when is_reference(ref), do: {:noreply, state}

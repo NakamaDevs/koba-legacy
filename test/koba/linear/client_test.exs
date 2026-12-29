@@ -86,7 +86,7 @@ defmodule Koba.Linear.ClientTest do
     assert [%{body: "Note", created_at: ~U[2026-12-15 08:00:00Z]}] = two.issue.comments
   end
 
-  test "K39-AC8 says whose ticket it is, and its priority, without a name" do
+  test "K39-AC8 says whose ticket it is, and its priority" do
     nodes = [
       issue_node(1, %{assignee: %{isMe: true}, priority: 1}),
       issue_node(2, %{assignee: %{isMe: false}, priority: 4.0}),
@@ -100,7 +100,8 @@ defmodule Koba.Linear.ClientTest do
              [{:me, 1}, {:other, 4}, {:nobody, nil}]
 
     assert_received {:request, %{"query" => query}, _}
-    assert query =~ "assignee { isMe }"
+    # The page People needs the name of the person (#48).
+    assert query =~ "assignee { isMe name displayName }"
   end
 
   test "K47-AC1 says which cycle is the current one, and if the ticket is in it" do

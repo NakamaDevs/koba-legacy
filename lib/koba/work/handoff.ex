@@ -140,7 +140,8 @@ defmodule Koba.Work.Handoff do
   end
 
   def for_step(step, handoffs) do
-    for {source, parts} <- @needs[step],
+    # A step that a repository added gets its parts from `context` in `.koba/steps.json`.
+    for {source, parts} <- @needs[step] || [],
         # A plain `handoff = nil` would be a filter, and the source would silently not be there.
         handoff <- [handoffs[source]],
         handoff != nil or {step, source} not in @sometimes do

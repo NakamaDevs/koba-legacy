@@ -5,7 +5,7 @@ defmodule Koba.StartupGuideTest do
     guide = File.read!("AGENTS.md")
     assert byte_size(guide) <= 12 * 1024
 
-    for rule <- ["only the issues", "without the yes of", "K23", "mise run verify", "to `main`"] do
+    for rule <- ["only the issues", "the yes of the owner", "K23", "mise run verify", "to `main`"] do
       assert guide =~ rule
     end
   end

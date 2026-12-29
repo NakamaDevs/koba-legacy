@@ -166,8 +166,9 @@ defmodule Koba.WorkTest do
 
     assert {run.place, run.server, run.block} == {"rex", "mini", "block:1"}
 
+    # The name of a session starts with its project (#70). Each step gets its own environment (#118).
     assert read(root, "rex.log") =~
-             "-S mini new GH-7-search-all-links-now --interactive --json --"
+             "-S mini new repo-GH-7-search-all-links-now --interactive --json -- env KOBA_ENVIRONMENT=repo_7_1 "
 
     assert read(root, "claude.prompt") =~ "Start at step 3"
 
@@ -629,7 +630,8 @@ defmodule Koba.WorkTest do
     on_exit(fn -> Application.delete_env(:koba, :session_prefix) end)
     {:ok, run} = Work.start(ticket(), %{"place" => "rex"})
     look_for(run.id, &(&1.session != nil))
-    assert read(root, "rex.log") =~ "new test-GH-7-"
+    # The project comes after the name of the server of Koba (#70).
+    assert read(root, "rex.log") =~ "new test-repo-GH-7-"
   end
 
   test "only a decision of the owner waits for an answer in the terminal", %{root: root} do

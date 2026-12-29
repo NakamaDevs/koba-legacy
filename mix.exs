@@ -90,7 +90,9 @@ defmodule Koba.MixProject do
       # See docs/specs/k34-many-computers.md.
       {:websockex, "== 0.5.2"},
       # The sign-in to a server. See docs/specs/k36-sign-in-to-the-server.md.
-      {:assent, "== 0.4.0"}
+      {:assent, "== 0.4.0"},
+      # The checks of a passkey (WebAuthn), so that Koba writes no cryptography. See #57.
+      {:wax_, "== 0.7.2"}
     ]
   end
 

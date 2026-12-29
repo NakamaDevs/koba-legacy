@@ -45,10 +45,16 @@ defmodule KobaWeb.NoticesLive do
   end
 
   # A second click opens the first draft. Only the owner adds the draft to a tracker.
-  def handle_event("draft", %{"id" => id}, socket) do
+  # A notification without a repository gets the repository that the owner selects (#88).
+  def handle_event("draft", %{"notice" => id} = params, socket),
+    do: handle_event("draft", params |> Map.delete("notice") |> Map.put("id", id), socket)
+
+  def handle_event("draft", %{"id" => id} = params, socket) do
+    repository = if params["repository"] in [nil, ""], do: nil, else: params["repository"]
+
     with {:ok, id} <- Ecto.Type.cast(:id, id),
          %{} = notice <- Notices.get(id),
-         {:ok, plan, _new} <- Source.draft(Source.of_notice(notice)) do
+         {:ok, plan, _new} <- Source.draft(Source.of_notice(notice), repository) do
       {:noreply, push_navigate(socket, to: Source.path(plan))}
     else
       {:error, text} -> {:noreply, put_flash(socket, :error, text)}
@@ -62,10 +68,16 @@ defmodule KobaWeb.NoticesLive do
     assign(socket,
       notices: if(done?, do: Notices.done(@shown), else: Notices.open(@shown)),
       projects: if(work.server?, do: [], else: Discord.projects()),
+      # The repositories that can get a ticket for a notification without a repository.
+      choices: if(work.server?, do: [], else: Source.repositories(%{})),
       problem: Publisher.problem(config),
       phone?: get_in(config, ["discord", "page"]) != nil
     )
   end
+
+  # Only a notification without a repository needs the select, and only when more than one can get it.
+  defp select?(%{repository: "" <> _}, _choices), do: false
+  defp select?(_notice, choices), do: length(choices) > 1
 
   defp first?(project), do: project.on? or match?({:thread, _}, project.place)
 
@@ -212,8 +224,31 @@ defmodule KobaWeb.NoticesLive do
               place="page"
             >
               <.delivery :if={notice.message} message={notice.message} act?={@work.allowed?} />
+              <form
+                :if={!@work.server? and !@done? and select?(notice, @choices)}
+                id={"draft-form-#{notice.id}"}
+                phx-submit="draft"
+                class="mt-1 flex flex-wrap items-center gap-2"
+              >
+                <input type="hidden" name="notice" value={notice.id} />
+                <label class="sr-only" for={"draft-repository-#{notice.id}"}>
+                  The repository of the ticket
+                </label>
+                <select
+                  id={"draft-repository-#{notice.id}"}
+                  name="repository"
+                  required
+                  class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                >
+                  <option value="">Select the repository</option>
+                  <option :for={name <- @choices} value={name}>{name}</option>
+                </select>
+                <.button type="submit" id={"draft-notice-#{notice.id}"} variant="outline" size="sm">
+                  <.lucide name="lucide-file-plus" class="mr-1.5 size-3.5" /> Make a draft of a ticket
+                </.button>
+              </form>
               <.button
-                :if={!@work.server? and !@done?}
+                :if={!@work.server? and !@done? and !select?(notice, @choices)}
                 id={"draft-notice-#{notice.id}"}
                 variant="outline"
                 size="sm"

@@ -130,7 +130,7 @@ defmodule KobaWeb.CycleLiveTest do
     assert has_element?(view, one, "column Status")
     assert has_element?(view, one, "4 of 6 open tickets")
     assert has_element?(view, one <> " [data-state=new]", "2 new")
-    assert has_element?(view, one <> " [data-state=waiting_answer]", "1 waiting answer")
+    assert has_element?(view, one <> " [data-state=waiting_answer]", "1 Needs your answer")
     assert has_element?(view, one, "1 for you")
     assert has_element?(view, one, "1 more for you outside the cycle")
     assert has_element?(view, "#home-example-two", "Cycle 12 (2026-12-22 to 2027-01-05)")

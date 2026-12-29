@@ -14,6 +14,8 @@ defmodule KobaWeb.ComputerChannel do
   def join("computer", _fields, %{assigns: %{computer: id}} = socket) do
     if Computers.get(id) do
       :ok = Connections.enter(id)
+      # The steps that waited for this computer.
+      send(self(), :pending_steps)
       {:ok, socket}
     else
       disconnect(socket)
@@ -45,8 +47,23 @@ defmodule KobaWeb.ComputerChannel do
   defp save({:folder, _id, clone}, %{assigns: %{computer: computer}} = socket),
     do: saved(Computers.save_folder(computer, clone, DateTime.utc_now()), socket)
 
-  defp save({:refused, _id, reason}, %{assigns: %{computer: computer}} = socket) do
+  defp save({:refused, id, reason}, %{assigns: %{computer: computer}} = socket) do
+    # A refusal can be about a step of part 2. Then the step ends with the reason of the computer.
+    Computers.Steps.refused(computer, id, reason)
     Computers.broadcast({:computer_refused, computer, reason})
+    {:reply, :ok, socket}
+  end
+
+  defp save({:step, id, progress}, %{assigns: %{computer: computer}} = socket) do
+    Computers.Steps.progress(computer, id, progress)
+    {:reply, :ok, socket}
+  end
+
+  # The server confirms each result that it has, also a second time. The computer then sends it no more.
+  defp save({:result, id, result}, %{assigns: %{computer: computer}} = socket) do
+    if Computers.Steps.result(computer, id, result) == :ok,
+      do: push(socket, "result_saved", %{result: result.result})
+
     {:reply, :ok, socket}
   end
 
@@ -66,6 +83,11 @@ defmodule KobaWeb.ComputerChannel do
   @impl true
   def handle_info({:ask, name, fields}, socket) do
     push(socket, name, fields)
+    {:noreply, socket}
+  end
+
+  def handle_info(:pending_steps, %{assigns: %{computer: computer}} = socket) do
+    for {name, fields} <- Computers.Steps.pending(computer), do: push(socket, name, fields)
     {:noreply, socket}
   end
 

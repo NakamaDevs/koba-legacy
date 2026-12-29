@@ -21,6 +21,89 @@ die "usage: test_run.pl PARTS\n" unless $parts =~ /^[1-9]\d*$/;
 my ($LIST, $TAIL) = (3_000, 500);
 
 my %database = map { $_ => "koba_test_verify_${_}_$$" } 1 .. $parts;
+
+# Each part writes the result of each test to this folder (test/support/test_results.ex), and this script
+# writes `run.json` at the end. scripts/specs.pl and scripts/measure.pl read them. The folder is in this
+# copy, and a value of the environment does not change it. So a run inside a test never writes to the
+# folder of the real run.
+require Cwd;
+require Digest::SHA;
+require JSON::PP;
+my $results = Cwd::getcwd() . '/tmp/test-results';
+my ($started, %seconds) = (time);
+
+# The commit and the changes that are not in a commit. An equal text means equal files.
+sub content {
+    my $head = qx(git rev-parse --verify HEAD 2>/dev/null);
+    return '' if $? || $head !~ /\A([0-9a-f]{40,64})\s*\z/;
+    my $commit = $1;
+    my $changes = qx(git --no-optional-locks status --porcelain -z --untracked-files=all 2>/dev/null);
+    return '' if $?;
+    return $commit if $changes eq '';
+    my $difference = qx(git --no-optional-locks diff HEAD 2>/dev/null);
+    return '' if $?;
+    return "$commit+" . Digest::SHA::sha256_hex($changes . $difference);
+}
+
+# A file of an older run is never the proof of this run.
+sub new_results {
+    require File::Path;
+    File::Path::make_path($results);
+    unlink glob("'$results'/part-*.jsonl"), "$results/run.json", "$results/specs.json";
+    return content();
+}
+
+sub record_run {
+    my ($before, $status, $stop) = @_;
+    my $after = content();
+    my %run = (
+        parts => 0 + $parts,
+        # scripts/related.pl gives only some files. Then the run is not the complete one.
+        complete => $ENV{KOBA_TEST_FILES} ? JSON::PP::false() : JSON::PP::true(),
+        content => $before ne '' && $before eq $after ? $before : '',
+        started => 0 + $started,
+        seconds => time - $started,
+        stopped => $stop ? JSON::PP::true() : JSON::PP::false(),
+        status => { map { $_ => 0 + $status->{$_} } keys %$status },
+        part_seconds => { map { $_ => 0 + $seconds{$_} } keys %seconds },
+        databases => { %database },
+    );
+    open(my $file, '>', "$results/run.json") or return;
+    print {$file} JSON::PP->new->canonical->encode(\%run), "\n";
+    close $file;
+    remember(\%run) if $run{content} ne '' && !$stop;
+    return;
+}
+
+# One line for each run in tmp/test-history.jsonl: the files, the seconds, and the tests that failed. A test
+# that fails and then passes for the same files is not reliable. `Koba.Delivery.Slow` reads this (#54).
+sub remember {
+    my ($run) = @_;
+    my ($tests, @failed) = (0);
+    for my $path (glob("'$results'/part-*.jsonl")) {
+        open(my $lines, '<', $path) or next;
+        while (my $line = <$lines>) {
+            my $test = eval { JSON::PP::decode_json($line) } or next;
+            $tests++;
+            push @failed, "$test->{file}: $test->{name}" if ($test->{state} // '') =~ /\A(?:failed|invalid)\z/;
+        }
+        close $lines;
+    }
+    my $history = "$results/../test-history.jsonl";
+    my @old;
+    if (open(my $file, '<', $history)) { @old = <$file>; close $file }
+    # The newest 300 runs.
+    splice(@old, 0, @old - 299) if @old > 299;
+    my $line = JSON::PP->new->canonical->encode({ content => $run->{content}, started => $run->{started},
+        seconds => $run->{seconds}, complete => $run->{complete}, tests => $tests,
+        failed => [ sort @failed ] });
+    open(my $file, '>', "$history.$$") or return;
+    print {$file} @old, "$line\n";
+    close $file;
+    rename("$history.$$", $history);
+    return;
+}
+my $content = new_results();
 my $parent = getppid();
 my $stopped = 0;
 
@@ -143,6 +226,7 @@ for my $number (1 .. $parts) {
         $SIG{$_} = 'DEFAULT' for qw(HUP INT TERM PIPE CHLD);
         syswrite($control, "$$\n");
         $ENV{KOBA_TEST_DATABASE} = $database{$number};
+        $ENV{KOBA_TEST_RESULTS} = $results;
         open(STDIN, '<', '/dev/null');
         open(STDOUT, '>&', $in);
         open(STDERR, '>&', $in);
@@ -208,10 +292,13 @@ while (keys %status < $parts) {
         close delete $part->{out} if $part->{out};
         line($number, $part->{rest}) if length $part->{rest};
         $status{$number} = $status & 127 ? 128 + ($status & 127) : $status >> 8;
+        $seconds{$number} = time - $started;
     }
 }
 
 # --- The end ---
+
+record_run($content, \%status, $stopped);
 
 # The guard starts now. Take the parts that it ends, and wait for its answer.
 close $control;

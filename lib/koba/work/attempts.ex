@@ -92,7 +92,7 @@ defmodule Koba.Work.Attempts do
 
   @doc "The name of the tab: the number and the name of the step, and which try it is."
   def label(attempts, attempt) do
-    name = Koba.Tickets.Progress.steps() |> List.keyfind(attempt.step, 0) |> elem(1)
+    name = Koba.Work.StepsList.title_of(attempt)
     name = "#{attempt.step |> to_string() |> String.pad_leading(2, "0")} #{name}"
     fix? = attempt.kind == "fix"
 

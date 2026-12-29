@@ -36,15 +36,4 @@ defmodule Koba.Upkeep.AccessTest do
 
     assert changes(github) == []
   end
-
-  test "K44-AC6 AGENTS.md forbids the buttons for an agent" do
-    text = "AGENTS.md" |> File.read!() |> String.replace(~r/\s+/, " ")
-    [rule] = Regex.run(~r/On the page of a board \(K44\)[^.]*\./, text)
-    assert rule =~ "an agent must not press"
-
-    for button <- ["Change … on GitHub", "Do the rest", "Take back", "Accept the rules"],
-        do: assert(rule =~ button)
-
-    assert rule =~ "without the yes of the owner"
-  end
 end

@@ -85,21 +85,22 @@ defmodule Koba.ServerFilesTest do
              Enum.find_index(lines, &(&1 == "!assets"))
   end
 
-  test "K37-AC3 each permitted advisory is for the version of today, and the notes have its reason" do
-    [_, list] =
-      Regex.run(~r/^permitted='([^']+)'/m, File.read!("scripts/server/versions.sh"))
+  test "K37-AC3 the proof permits no advisory of a package, and the locked versions are the corrected ones" do
+    script = File.read!("scripts/server/versions.sh")
+    refute script =~ "permitted="
+    refute script =~ ~r/grep -v/
+    assert script =~ ~s(mix hex.audit > "$WORK/audit" 2>&1 && return 0)
+    assert script =~ ~s(check "K37-AC3 the packages of Koba have no open advisory" packages)
 
-    notes = File.read!("evidence/k37/NOTES.md")
     lock = File.read!("mix.lock")
-    assert length(String.split(list, "\n")) == 8
 
-    for line <- String.split(list, "\n") do
-      [package, version, "EEF-" <> advisory] = String.split(line)
-      assert lock =~ ~s("#{package}": {:hex, :#{package}, "#{version}"), line
-      # Koba uses mint for each request, so "No." is not true for it.
-      answer = if package == "mint", do: "Only from a server that Koba asks", else: "No"
-      assert notes =~ ~r/^\| `#{package}` #{advisory} \| \S.+ \| #{answer}\. \S.+ \|$/m, line
+    for {package, least} <- [{"ash", "3.43.0"}, {"ash_json_api", "1.9.0"}, {"mint", "1.12.2"}] do
+      [_, version] = Regex.run(~r/"#{package}": \{:hex, :#{package}, "([^"]+)"/, lock)
+      assert Version.compare(version, least) in [:gt, :eq], "#{package} #{version}"
     end
+
+    assert File.read!("evidence/k37/NOTES.md") =~
+             "`scripts/server/versions.sh` permits no advisory since #80"
   end
 
   test "K37-AC6 no service has a port, a folder of the server, or more rights, and each has limits" do

@@ -16,21 +16,29 @@ defmodule Koba.ApplicationTest do
     assert position.(Koba.Repo) < position.(Koba.Computers.Connections)
     assert position.(Koba.Computers.Connections) < position.(KobaWeb.Endpoint)
 
-    assert Enum.take(ids, -17) == [
+    assert Enum.drop(ids, position.(Koba.Work.Programs)) == [
              Koba.Work.Programs,
              Koba.Work.Sampler,
              Koba.Analytics.Collector,
+             Koba.Workflow.CheckPool,
              Koba.Workflow.Continuation,
              Koba.Tasks.Supervisor,
              Koba.Tasks.Watcher,
+             # The record of this start is there before the server of the work reconciles.
+             Koba.Service,
              Koba.Work.Server,
              Koba.Work.QueueServer,
+             Koba.Releases.Server,
              Koba.Notices.Keeper,
+             Koba.Outbox.Sender,
              Koba.Observer.One,
              Koba.Observer.Poller,
              Koba.Cleanup.Poller,
              Koba.Pulls.Poller,
+             Koba.ReleaseHistory.Poller,
+             Koba.Delivery.Recheck,
              Koba.Tasks.CatalogPoller,
+             Koba.Projects.Poller,
              Koba.Sessions.Readers,
              Koba.Sessions.Poller,
              Koba.Workspace.Poller
@@ -53,10 +61,12 @@ defmodule Koba.ApplicationTest do
     others = ids -- Enum.map(Koba.Application.children(true), &Supervisor.child_spec(&1, []).id)
     assert others == []
 
-    assert Enum.drop(ids, 6) == [
+    assert Enum.drop(ids, 7) == [
              Koba.Computers.Connections,
              Koba.Work.Programs,
              KobaWeb.Endpoint,
+             # The time without service (#127). It starts no work.
+             Koba.Service,
              Koba.Observer.One,
              Koba.Observer.Poller,
              Koba.Pulls.Poller,

@@ -5,6 +5,7 @@ defmodule KobaWeb.ReleasesLive do
   """
   use KobaWeb, :live_view
 
+  import KobaWeb.DemoComponents, only: [demo_videos: 1]
   import KobaWeb.ReleaseComponents
 
   alias Koba.Delivery.Quality
@@ -17,10 +18,12 @@ defmodule KobaWeb.ReleasesLive do
   def mount(_params, _session, socket) do
     if connected?(socket) do
       ReleaseHistory.subscribe()
+      Koba.Demo.subscribe()
       Process.send_after(self(), :tick, @tick)
     end
 
-    {:ok, socket |> assign(page_title: "Releases") |> load_tasks() |> load_quality()}
+    {:ok,
+     socket |> assign(page_title: "Releases") |> load_tasks() |> load_quality() |> load_demos()}
   end
 
   @impl true
@@ -61,6 +64,22 @@ defmodule KobaWeb.ReleasesLive do
   def handle_event("read", _params, socket) do
     ReleaseHistory.Poller.read()
     {:noreply, put_flash(socket, :info, "Koba reads the releases now")}
+  end
+
+  # The demo video of a release (#41). The session of the scenes costs money.
+  def handle_event("demo-make", %{"release" => release} = params, socket) do
+    with [repository, version] <- String.split(release, " ", parts: 2),
+         {:ok, _video} <- Koba.Demo.make(repository, version, params["size"] || "1:1") do
+      {:noreply, socket |> load_demos() |> put_flash(:info, "Koba makes the video now")}
+    else
+      {:error, text} -> {:noreply, put_flash(socket, :error, text)}
+      _ -> {:noreply, put_flash(socket, :error, "Select a release first")}
+    end
+  end
+
+  def handle_event("demo-remove", %{"id" => id}, socket) do
+    with {id, ""} <- Integer.parse(id), do: Koba.Demo.remove(id)
+    {:noreply, load_demos(socket)}
   end
 
   def handle_event("release-add", %{"repository" => repository} = params, socket) do
@@ -119,7 +138,9 @@ defmodule KobaWeb.ReleasesLive do
   end
 
   def handle_info(:releases_read, socket),
-    do: {:noreply, socket |> load_timeline() |> load_quality()}
+    do: {:noreply, socket |> load_timeline() |> load_quality() |> load_demos()}
+
+  def handle_info(:demo_videos_changed, socket), do: {:noreply, load_demos(socket)}
 
   def handle_info(_other, socket), do: {:noreply, socket}
 
@@ -133,6 +154,12 @@ defmodule KobaWeb.ReleasesLive do
       clones: Workspace.clones() |> Map.keys() |> Enum.sort()
     )
   end
+
+  defp load_demos(%{assigns: %{work: %{server?: true}}} = socket),
+    do: assign(socket, demos: [], demo_releases: [])
+
+  defp load_demos(socket),
+    do: assign(socket, demos: Koba.Demo.list(), demo_releases: Koba.Demo.releases())
 
   defp load_timeline(%{assigns: %{filters: filters}} = socket) do
     assign(socket,
@@ -172,6 +199,13 @@ defmodule KobaWeb.ReleasesLive do
         tasks={@tasks}
         repositories={@clones}
         settings={@settings}
+        allowed?={@work.allowed?}
+      />
+
+      <.demo_videos
+        :if={!@work.server?}
+        videos={@demos}
+        releases={@demo_releases}
         allowed?={@work.allowed?}
       />
 

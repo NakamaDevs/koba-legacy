@@ -217,6 +217,19 @@ defmodule Koba.Board do
 
           {"agent_step", Progress.state(step), :agent, text}
 
+        # A pause is a decision of the owner or of a program. It is not a stop. See #159.
+        :pausing ->
+          {"agent_step", Progress.state(step), :agent,
+           "The agent of step #{step} pauses. Koba ends its programs."}
+
+        :paused ->
+          {"agent_step", Progress.state(step), :person,
+           "The agent is paused at step #{step}. \"Continue\" starts it again."}
+
+        :set_aside ->
+          {"agent_step", Progress.state(step), :person,
+           "The ticket is set aside at step #{step}. \"Bring back\" puts it in the queue again."}
+
         _ ->
           {"agent_step", Progress.state(step), :person,
            "The agent stopped at step #{step}, without a question."}

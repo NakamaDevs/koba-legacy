@@ -33,6 +33,14 @@ defmodule Koba.Connector.State do
     end
   end
 
+  @doc "The real path of the clone with this name, or nil. Only the search in the folders finds a name."
+  def path(settings, name) do
+    settings
+    |> roots()
+    |> Enum.flat_map(&clones/1)
+    |> Enum.find_value(fn {found, path} -> found == name && path end)
+  end
+
   defp version, do: to_string(Application.spec(:koba, :vsn))
 
   # A clone that needs too long is in the state, and nothing is known about it. The others are complete.

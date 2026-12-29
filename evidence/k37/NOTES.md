@@ -12,7 +12,7 @@ projects are invented. No test used the port 4150, `koba_dev`, `~/.koba`, or a r
 | Part | Criteria | Result |
 |---|---|---|
 | `images` | K37-AC1, K37-AC2 | Pass, on `linux/arm64` and `linux/amd64` |
-| `versions` | K37-AC3 | Pass, with the 8 advisories that the owner permitted. See "Open advisories" |
+| `versions` | K37-AC3 | Pass, with the 8 advisories that the owner permitted. See "Open advisories". #80 removed the 8 exceptions later, and this part did not run again after that |
 | `safe` | K37-AC4 to K37-AC8 | Pass, without one line of K37-AC8. See below |
 | `data` | K37-AC9 to K37-AC13 | Pass |
 | `proxy` | K37-AC14 to K37-AC16 | Pass |
@@ -99,8 +99,13 @@ These tests keep it so: "K31-AC18 K33-AC2 the domain has the actions of the API 
 authorizer, and only the 4 routes. "K29-AC2 a filter, a sort, or a selection changes nothing" is in
 `test/koba_web/api_test.exs`. So the code did not need a correction.
 
-`scripts/server/versions.sh` permits exactly these 8, for these three versions. With invented answers of `mix hex.audit`,
+`scripts/server/versions.sh` permitted exactly these 8, for these three versions. With invented answers of `mix hex.audit`,
 these gave a failure: another version, one more advisory, another form of a line, a retired package, and no network.
+
+**After #80:** `mix.lock` has `ash` 3.43.0, `ash_json_api` 1.9.0, and `mint` 1.12.2, which correct the 8 advisories.
+`scripts/server/versions.sh` permits no advisory since #80: each result of `mix hex.audit` other than success is a
+failure. The part `versions` of `mise run verify:server` did not run again after this change, so its result with the
+new packages is not in this file yet.
 
 ## The workflow that publishes the images (K37-AC20 to K37-AC22)
 

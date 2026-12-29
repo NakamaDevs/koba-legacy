@@ -124,7 +124,7 @@ defmodule Koba.NextTest do
 
     round = back ++ done(7..10)
     assert next(round ++ back) == {:start, 7}
-    assert {:ask, :evidence, 12, "No evidence for K1-AC2"} = next(round ++ round ++ back)
+    assert {:ask, :evidence, 12, "No evidence for K1-AC2."} = next(round ++ round ++ back)
     # Another reason has its own count.
     assert next(round ++ round ++ [{12, "returned", commit}]) == {:start, 9}
   end
@@ -146,7 +146,7 @@ defmodule Koba.NextTest do
     assert next(round) == {:start, 12}
     assert next(back.(scope, %{"a" => "1"})) == {:start, 11}
 
-    assert {:ask, :evidence, 12, "Not in the plan: a"} =
+    assert {:ask, :evidence, 12, "Not in the plan: a."} =
              next(round ++ back.(scope, %{"a" => "1"}))
 
     # Another digest, another text, or a proof of an older Koba is not the same.
@@ -161,7 +161,7 @@ defmodule Koba.NextTest do
 
   test "K23-AC19 only the owner can say yes to a change that destroys data" do
     data = %{"name" => "data", "reason" => "destroys_data", "text" => "Removes data"}
-    assert next([{12, "returned", data}]) == {:ask, :evidence, 12, "Removes data"}
+    assert next([{12, "returned", data}]) == {:ask, :evidence, 12, "Removes data."}
   end
 
   test "a new base needs new checks, and a new review only for another change" do

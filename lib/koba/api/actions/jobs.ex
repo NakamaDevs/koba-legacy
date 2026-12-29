@@ -129,6 +129,20 @@ defmodule Koba.Api.Actions.Jobs do
     end
   end
 
+  # The page Slow delivery does the same with its button (#54).
+  def slow_draft(%{"slow_finding" => key}) do
+    with %{} = finding <-
+           Enum.find(Koba.Delivery.Slow.report().findings, &(&1.key == key)) ||
+             {:error, "not_found", "Koba does not know this finding. Read the page slow again."},
+         :ok <- Koba.Delivery.Slow.safe?(finding.correction),
+         {:ok, plan, new} <- Source.draft(Koba.Delivery.Slow.source(finding)) do
+      {:ok, drafted(plan, new)}
+    else
+      {:error, text} -> {:error, "not_done", text}
+      error -> error
+    end
+  end
+
   defp drafted(plan, new) do
     item = Source.item(plan)
 

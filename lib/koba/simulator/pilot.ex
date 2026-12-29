@@ -96,7 +96,7 @@ defmodule Koba.Simulator.Pilot do
         discord &&
           Map.merge(
             %{"url" => "https://simulator.invalid"},
-            Map.take(discord, ~w(guild feed threads))
+            Map.take(discord, ~w(guild feed threads owner))
           ),
       "repositories" => repositories
     }
@@ -190,7 +190,7 @@ defmodule Koba.Simulator.Pilot do
       for({"GIT_" <> _ = name, _} <- System.get_env(), do: {name, nil}) ++
         [{"GIT_CEILING_DIRECTORIES", ceiling}]
 
-    case System.cmd("git", ["-C", directory | @identity] ++ arguments,
+    case Koba.Program.cmd("git", ["-C", directory | @identity] ++ arguments,
            env: env,
            stderr_to_stdout: true
          ) do

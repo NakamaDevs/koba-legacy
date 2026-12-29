@@ -93,7 +93,7 @@ defmodule KobaWeb.TicketStateLiveTest do
     {:ok, ticket, _} = live(conn, @page)
     {:ok, list, _} = live(conn, ~p"/tickets")
     {:ok, home, _} = live(conn, ~p"/")
-    assert has_element?(ticket, "[data-state-badge]", "waiting answer")
+    assert has_element?(ticket, "[data-state-badge]", "Needs your answer")
     assert has_element?(list, "#waiting-for-you", "Synthetic 1")
     assert has_element?(home, "#home-example-repo", "2 for you")
 
@@ -109,8 +109,8 @@ defmodule KobaWeb.TicketStateLiveTest do
 
     ask(run)
     Work.update(run, state: "waits")
-    assert has_element?(ticket, "[data-state-badge]", "waiting answer")
-    assert has_element?(list, "#ticket-example-repo-1 [data-state-badge]", "waiting answer")
+    assert has_element?(ticket, "[data-state-badge]", "Needs your answer")
+    assert has_element?(list, "#ticket-example-repo-1 [data-state-badge]", "Needs your answer")
     assert has_element?(list, "#waiting-for-you", "Which format does the export use?")
     assert has_element?(home, "#home-example-repo", "2 for you")
   end
@@ -222,7 +222,7 @@ defmodule KobaWeb.TicketStateLiveTest do
   test "K1-AC11 an issue that is open again is not done", %{conn: conn} do
     close([1])
     {:ok, view, _} = live(conn, @page)
-    assert has_element?(view, "[data-state-badge]", "waiting answer")
+    assert has_element?(view, "[data-state-badge]", "Needs your answer")
   end
 
   test "K55-AC9 a sentence about a feature is not a question", %{conn: conn} do

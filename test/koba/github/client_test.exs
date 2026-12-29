@@ -71,7 +71,7 @@ defmodule Koba.GitHub.ClientTest do
     assert second.number == 2
   end
 
-  test "K39-AC8 says whose ticket it is, and its priority, without a name" do
+  test "K39-AC8 says whose ticket it is, and its priority" do
     node = fn number, viewers, priority ->
       board = %{
         fieldValueByName: %{name: "In Progress", updatedAt: "2026-12-16T08:00:00Z"},
@@ -118,7 +118,8 @@ defmodule Koba.GitHub.ClientTest do
            ]
 
     assert_received {:query, query}
-    assert query =~ ~r/assignees\(first: \d+\) \{ nodes \{ isViewer \} \}/
+    # The page People needs the name of the account (#48).
+    assert query =~ ~r/assignees\(first: \d+\) \{ nodes \{ isViewer login \} \}/
   end
 
   describe "K47-AC2" do
@@ -238,12 +239,16 @@ defmodule Koba.GitHub.ClientTest do
              closed: 2,
              issue: 2,
              issue: 3,
+             labels: 2,
+             labels: 3,
              one: 2,
              one: 3,
              pulls: 2,
              pulls: 3,
              read: 1,
              read: 2,
+             releases: 1,
+             releases: 2,
              repositories: 1,
              repositories: 2,
              statuses: 1,

@@ -45,7 +45,15 @@ defmodule Koba.AgentFixture do
       [ -e "$run/claude.pl" ] && kill -9 $PPID
       exit 0
     fi
-    [ $place = headless ] && cat > "#{root}/claude.prompt" || printf '%s' "$last" > "#{root}/claude.prompt"
+    # The input of a step stays open (#157). Its first line is the prompt, as one message of JSON.
+    case " $(tr '\\n' ' ' < "#{root}/claude.args") " in
+      *" --input-format stream-json "*)
+        perl -MJSON::PP -e 'my $line = ""; my $byte;
+          while (sysread(STDIN, $byte, 1)) { last if $byte eq "\\n"; $line .= $byte }
+          my $text = decode_json($line)->{message}{content}[0]{text}; utf8::encode($text); print $text' \\
+          > "#{root}/claude.prompt" ;;
+      *) [ $place = headless ] && cat > "#{root}/claude.prompt" || printf '%s' "$last" > "#{root}/claude.prompt" ;;
+    esac
     echo '{"hook_event_name":"UserPromptSubmit","prompt":"Work"}' | perl "$run/event.pl"
     if [ -e "$run/claude.pl" ]; then
       # A session of one step. The test says what it does, and which result it gives.
@@ -128,6 +136,15 @@ defmodule Koba.AgentFixture do
         rm -f "#{root}/stopped"
         KOBA_FALSE_REX=1 HOME="#{home}" PATH="#{bin}:$PATH" "$@" > "#{root}/tab.$n" 2>&1
         echo "{\\"window_id\\":\\"w$n\\",\\"block_ids\\":[\\"block:t$n\\"]}" ;;
+      "run "*)
+        # A new program below the old one, in the tab of an older try of the step (#72).
+        [ -e "#{root}/norun" ] && { echo "Error: block target not found"; exit 1; }
+        echo x >> "#{root}/tabs"
+        n=$(wc -l < "#{root}/tabs" | tr -d ' ')
+        while [ "$1" != -- ]; do shift; done; shift
+        rm -f "#{root}/stopped"
+        KOBA_FALSE_REX=1 HOME="#{home}" PATH="#{bin}:$PATH" "$@" > "#{root}/tab.$n" 2>&1
+        echo "{\\"block_id\\":\\"block:t$n\\"}" ;;
       "window ls")
         while [ -e "#{root}/slow" ]; do sleep 0.05; done
         cat "#{root}/windows.json" ;;
@@ -156,9 +173,11 @@ defmodule Koba.AgentFixture do
         echo '{"session_id":"session:1","initial_windows":[{"window_id":"w","block_ids":["block:1"]}]}' ;;
       "block call")
         [ -e "#{root}/lost" ] && { echo "Error: the server does not answer"; exit 1; }
-        [ -e "#{root}/closed" ] && { echo 'Error: block target "block:1" not found'; exit 1; }
+        # Rex names the pane of the question.
+        block=$(printf '%s' "$*" | sed -n 's/.* -b \\([^ ]*\\).*/\\1/p')
+        [ -e "#{root}/closed" ] && { echo "Error: block target \\"$block\\" not found"; exit 1; }
         if [ -s "#{root}/terminal.pid" ] && ! kill -0 "$(cat "#{root}/terminal.pid")" 2> /dev/null; then
-          echo 'Error: block target "block:1" not found'; exit 1
+          echo "Error: block target \\"$block\\" not found"; exit 1
         fi
         [ -e "#{root}/ended" ] || [ -e "#{root}/stopped" ] && { echo '{"last_exit":{"exit_code":1}}'; exit 0; }
         echo '{"last_exit":null}' ;;

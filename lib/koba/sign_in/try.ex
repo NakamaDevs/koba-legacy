@@ -8,5 +8,7 @@ defmodule Koba.SignIn.Try do
     # signed_in, no_access, refused, or no_answer
     field :result, :string
     field :at, :utc_datetime_usec
+    # service, passkey, github, invite, recovery, or request
+    field :way, :string, default: "service"
   end
 end

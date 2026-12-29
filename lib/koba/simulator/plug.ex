@@ -33,6 +33,26 @@ defmodule Koba.Simulator.Plug do
 
   defp route(conn, "POST", ["github", "graphql"], body), do: give(conn, Github.graphql(body))
 
+  # The accounts of #57: the numeric ID of a name, and the sign-in with GitHub.
+  defp route(conn, "GET", ["github", "users", login], _body),
+    do: give(conn, Koba.Simulator.Accounts.user(login))
+
+  defp route(conn, "GET", ["github", "user"], _body),
+    do: give(conn, Koba.Simulator.Accounts.viewer(get_req_header(conn, "authorization")))
+
+  defp route(conn, "GET", ["github-login", "login", "oauth", "authorize"], _body) do
+    case Koba.Simulator.Accounts.authorize(conn.query_params) do
+      {:ok, address} ->
+        conn |> put_resp_header("location", address) |> send_resp(302, "") |> halt()
+
+      {status, body} ->
+        json(conn, status, body)
+    end
+  end
+
+  defp route(conn, "POST", ["github-login", "login", "oauth", "access_token"], body),
+    do: give(conn, Koba.Simulator.Accounts.token(body))
+
   defp route(conn, method, ["github" | path], body),
     do: give(conn, Github.rest(method, path, body, conn.query_params))
 
@@ -40,6 +60,11 @@ defmodule Koba.Simulator.Plug do
 
   defp route(conn, method, ["oshaberi" | path], body),
     do: give(conn, Services.oshaberi(method, path, body))
+
+  # The sources of the inbox (#143), and the thread of Discord with the answers of the owner (#104).
+  defp route(conn, method, [service | path], body)
+       when service in ["slack", "mail", "monitoring", "discord"],
+       do: give(conn, Koba.Simulator.Inbox.answer(service, method, path, body, conn.query_params))
 
   defp route(conn, method, ["osv" | path], body), do: give(conn, Services.osv(method, path, body))
 

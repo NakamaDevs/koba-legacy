@@ -135,6 +135,7 @@ run = [
   "mise run checks:static",
   "mise run checks:assets",
   "mise run checks:test",
+  "mise run checks:specs",
 ]
 
 [tasks."checks:setup"]
@@ -158,3 +159,8 @@ run = "mise run verify:assets"
 [tasks."checks:test"]
 description = "Run the tests with the local PostgreSQL, in new databases"
 depends = ["verify:test"]
+
+# After checks:test, with the result files of that run in tmp/test-results. See scripts/specs.pl and #40.
+[tasks."checks:specs"]
+description = "Prove each criterion of the specs with a test that ran and passed"
+run = "perl scripts/specs.pl"

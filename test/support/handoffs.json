@@ -6,8 +6,9 @@
   {"name": "all parts", "step": 7, "change": {
     "decisions": [{"text": "Use CSV", "reason": "The users have it", "options": ["JSON"], "evidence": ["lib/import.ex"]}],
     "files": ["lib/a.ex"], "evidence": [{"criterion": "K1-AC1", "test": "test/a_test.exs"}, {"criterion": "K1-AC2", "command": "mise run check"}, {"text": "I read it"}],
-    "criteria": [{"id": "K1-AC1", "text": "It works", "owner": true}], "findings": [{"text": "A defect", "file": "lib/a.ex", "open": false}],
+    "criteria": [{"id": "K1-AC1", "text": "It works", "owner": true, "reason": "Only a person can hear the sound"}], "findings": [{"text": "A defect", "file": "lib/a.ex", "open": false}],
     "data": {"destroys": true, "way_back": "Restore the copy"}}, "errors": []},
+  {"name": "a criterion for the owner without a reason", "step": 3, "change": {"criteria": [{"id": "K1-AC1", "text": "It works", "owner": true}]}, "errors": ["criteria[0].reason is missing. A criterion with owner needs the reason why no program and no agent can prove it"]},
   {"name": "a result by hand", "step": 7, "change": {"evidence": [{"criterion": "K1-AC1", "checked": "I saw it"}]}, "errors": []},
   {"name": "a result by hand for nothing", "step": 7, "change": {"evidence": [{"checked": "I saw it"}]}, "errors": ["evidence[0].criterion is missing"]},
   {"name": "no result", "step": 7, "change": {"result": null}, "errors": ["result is missing"]},

@@ -90,14 +90,16 @@ defmodule Koba.StepSessionTest do
       refute prompt =~ "mise run code"
       refute prompt =~ "ONLY FOR STEP 2"
       refute prompt =~ "SECRET REASON"
-      refute prompt =~ "Read the ticket and its comments first"
+      refute prompt =~ "Read the ticket first"
     end
 
     test "K23-AC16 tells the agent to decide, and has the four reasons" do
       {:ok, prompt} = Work.step_prompt(run!(), 3, [])
       assert prompt =~ "Decide by yourself."
       for reason <- Handoff.reasons(), do: assert(prompt =~ "`#{reason}`")
-      assert prompt =~ "Read the ticket and its comments first"
+      # The comments come only from the file of Koba, with the trusted accounts.
+      assert prompt =~
+               "Read the ticket first, only from the file of the ticket that Koba gives you."
     end
 
     test "K23-AC49 the result is the structured output, and the schema describes it" do
@@ -116,7 +118,7 @@ defmodule Koba.StepSessionTest do
 
       run = run!()
       {:ok, prompt} = Work.step_prompt(run, 7, attempts)
-      assert prompt =~ "this is missing: No evidence for K1-AC2"
+      assert prompt =~ "this is missing:\n- No evidence for K1-AC2"
 
       {:ok, prompt} = Work.step_prompt(run, 10, attempts)
       refute prompt =~ "this is missing"
@@ -583,7 +585,11 @@ defmodule Koba.StepSessionTest do
         settings = started.folder |> Path.join("settings.json") |> File.read!() |> Jason.decode!()
         permissions = settings["permissions"]
         assert Map.keys(permissions) == ~w(allow deny)
-        assert permissions["allow"] == []
+        # Only the program `tab` of this run is permitted (#34).
+        assert [_, _] = permissions["allow"]
+
+        for rule <- permissions["allow"],
+            do: assert(rule =~ ~r{\ABash\((~|/.*)/\.koba/runs/[-0-9a-f]+/tab:\*\)\z})
 
         for rule <- [
               "Bash(git push:*)",

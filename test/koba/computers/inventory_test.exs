@@ -12,7 +12,8 @@ defmodule Koba.Computers.InventoryTest do
       name: "Computer #{id}",
       state: %{
         read_at: read,
-        version: "0.31.0",
+        # The version of this Koba. A computer with another version is `:incompatible` (#127).
+        version: to_string(Application.spec(:koba, :vsn)),
         rex: rex,
         clones: for({folder, name} <- clones, do: %{"repository" => name, "folder" => folder})
       }

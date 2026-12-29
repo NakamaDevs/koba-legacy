@@ -25,12 +25,14 @@ defmodule Koba.Api.Pages do
       address: "/",
       read: {Boards, :home},
       about:
-        "Work by priority, date, repository and status, with recent results, draft reviews and active questions.",
+        "What changed since the last visit of the owner on Home, and the work by priority, date, repository " <>
+          "and status, with recent results, draft reviews and active questions.",
       parts:
-        ~w(work recent priorities old_drafts questions waiting projects quiet in_work closed_with_pulls cycles failed_reads stalls),
+        ~w(changes work recent priorities old_drafts questions waiting projects quiet in_work closed_with_pulls cycles failed_reads stalls),
       fields: ~w(cycle order repository q view),
       shows: %{
         "work-ticket" => "work",
+        ".owner_test" => "work",
         "recent-results" => "recent",
         ".decision" => "questions",
         "draft-overview" => "old_drafts",
@@ -38,7 +40,6 @@ defmodule Koba.Api.Pages do
         ".config_notice" => "summary",
         ".no_linear_key" => "summary",
         ".no_answer" => "failed_reads",
-        ".people_home" => "summary",
         "agent-questions" => "questions",
         ".question_line" => "questions",
         ".cycle_filter" => "cycles",
@@ -74,6 +75,10 @@ defmodule Koba.Api.Pages do
         "unplaced" => "unplaced",
         "done" => "done",
         "shared" => "shared"
+      },
+      without: %{
+        "cleanup-confirm" => "It is the form of a clean-up that the owner started on the page",
+        "cleanup-report" => "The result of a clean-up stays in the browser session of the owner"
       }
     },
     %{
@@ -90,6 +95,7 @@ defmodule Koba.Api.Pages do
         ".task_alerts" => "warnings",
         ".task_queue" => "queue",
         "project-reviews" => "reviews",
+        "programs" => "programs",
         "project-boards" => "boards",
         "regular-reads" => "reads"
       }
@@ -110,6 +116,8 @@ defmodule Koba.Api.Pages do
         ".task_alerts" => "warnings",
         ".task_queue" => "queue",
         "workflow" => "summary",
+        "owner-task" => "summary",
+        "choice" => "projects",
         "trace" => "pieces",
         "metrics" => "checks",
         "code" => "code",
@@ -175,8 +183,26 @@ defmodule Koba.Api.Pages do
       shows: %{
         "payment" => "limits",
         "review-settings" => "summary",
-        "groups" => "groups",
-        ".no_work_here" => "summary"
+        "groups" => "groups"
+      }
+    },
+    %{
+      name: "slow",
+      address: "/slow",
+      read: {Koba.Api.Pages.Slow, :read},
+      about:
+        "What makes the delivery slow in the last weeks: at most 5 findings with their numbers, cause, " <>
+          "correction and the time that it saves each week, the numbers of each repository, and the tests " <>
+          "that failed and then passed for the same files. A proposal never removes a check or a test",
+      parts: ~w(findings projects unreliable),
+      fields: ["repository"],
+      shows: %{
+        "slow-findings" => "findings",
+        "slow-projects" => "projects",
+        "slow-tests" => "unreliable"
+      },
+      without: %{
+        "slow-proof" => "The comparison needs a day that the owner gives in the form of the page"
       }
     },
     %{
@@ -189,7 +215,7 @@ defmodule Koba.Api.Pages do
       parts: ~w(findings runs),
       fields: ~w(repository state check),
       states: ~w(open closed all),
-      shows: %{}
+      shows: %{"findings" => "findings"}
     },
     %{
       name: "triage",
@@ -202,7 +228,7 @@ defmodule Koba.Api.Pages do
       parts: ~w(events),
       fields: ~w(repository state),
       states: ~w(open ignored all),
-      shows: %{}
+      shows: %{"dry-result" => "summary", "events" => "events", "rules" => "summary"}
     },
     %{
       name: "dependabot",
@@ -213,7 +239,7 @@ defmodule Koba.Api.Pages do
           "report, and the delivery. Without id, the Dependabot tasks",
       parts: ~w(tasks updates),
       fields: ["id"],
-      shows: %{}
+      shows: %{"delivery" => "summary", "updates" => "updates", "report" => "summary"}
     },
     %{
       name: "ticket",
@@ -224,15 +250,14 @@ defmodule Koba.Api.Pages do
           "steps of its newest run and its saved Rex location, results of earlier attempts, pull requests and " <>
           "work on this computer",
       parts:
-        ~w(questions steps pulls earlier_runs local_work history artifacts checks destinations),
+        ~w(questions steps pulls earlier_runs local_work history artifacts checks destinations walkthrough),
       fields: ~w(repository number),
       needs: ~w(repository number),
       shows: %{
         ".closed_with_pulls" => "pulls",
         ".decision" => "questions",
         "agent" => "summary",
-        "omitted-comments" => "summary",
-        "tracker-writes" => "summary",
+        ".owner_test" => "summary",
         ".run_location" => "summary",
         ".story_run" => "steps",
         ".work_run" => "summary",
@@ -302,12 +327,13 @@ defmodule Koba.Api.Pages do
       about:
         "The last agents with their state and their message, the queue of tickets in its order and why each " <>
           "one waits, the heavy steps that work or wait, and the settings of the places",
-      parts: ~w(agents queue heavy_steps),
+      parts: ~w(agents queue heavy_steps paused),
       fields: [],
       shows: %{
         "agents" => "agents",
         ".question_line" => "agents",
         ".queue" => "queue",
+        "pause-all" => "paused",
         ".queue_limit" => "summary",
         "heavy" => "heavy_steps",
         "places" => "summary"
@@ -321,14 +347,14 @@ defmodule Koba.Api.Pages do
         "The release tasks of the queue with their parts, the releases of each repository with their tickets, " <>
           "pull requests and changes without a ticket, the work that waits for a release, and for each week the " <>
           "time that tickets waited for a person, the faults after a release, and the reverts",
-      parts: ~w(tasks releases waits weeks faults),
+      parts: ~w(tasks releases demo_videos waits weeks faults),
       fields: ["repository"],
       shows: %{
         ".release_tasks" => "tasks",
+        ".demo_videos" => "demo_videos",
         ".timeline" => "releases",
         ".release" => "waits",
-        ".quality" => "weeks",
-        "release-waits" => "waits"
+        ".quality" => "weeks"
       }
     },
     %{
@@ -340,7 +366,11 @@ defmodule Koba.Api.Pages do
           "for a spec and a plan",
       parts: ~w(steps rules),
       fields: ["repository"],
-      shows: %{"planner-rules" => "rules", "step-instructions" => "steps"}
+      shows: %{
+        "planner-rules" => "rules",
+        "step-instructions" => "steps",
+        "repository-steps" => "steps"
+      }
     },
     %{
       name: "notifications",
@@ -365,9 +395,13 @@ defmodule Koba.Api.Pages do
       about:
         "The model of Claude for each step, and what each step and model cost: tries, failures, time, and " <>
           "dollars at API prices",
-      parts: ~w(models costs),
+      parts: ~w(subscriptions models costs),
       fields: [],
-      shows: %{"models" => "models", "models-report" => "costs"},
+      shows: %{
+        ".subscriptions" => "subscriptions",
+        "models" => "models",
+        "models-report" => "costs"
+      },
       without: %{
         ".profiles" => "Only the local settings page can read agent profiles and grants."
       }
@@ -408,6 +442,7 @@ defmodule Koba.Api.Pages do
       needs: ["id"],
       shows: %{
         "clones" => "clones",
+        "recovery" => "summary",
         ".computer_connection" => "summary",
         ".computer_rex" => "summary"
       }
@@ -476,7 +511,7 @@ defmodule Koba.Api.Pages do
           "its reason and its state",
       parts: ["changes"],
       fields: [],
-      shows: %{"fields-*" => "changes", "field-change-*" => "changes"}
+      shows: %{"fields-*" => "changes"}
     },
     %{
       name: "outbox",
@@ -489,9 +524,52 @@ defmodule Koba.Api.Pages do
       fields: [],
       shows: %{
         "outbox-summary" => "summary",
-        "outbox-oldest" => "summary",
         "outbox-open" => "open",
         "outbox-done" => "delivered"
+      }
+    },
+    %{
+      name: "inbox",
+      address: "/inbox",
+      read: {Koba.Api.Pages.Inbox, :read},
+      about:
+        "The inbox of one workspace: the items that wait for the owner, the sources that Koba reads, and " <>
+          "the rules of the owner. Without workspace, the one of koba.json. The title of an item is data",
+      parts: ~w(items sources rules),
+      fields: ["workspace"],
+      shows: %{
+        "inbox-items" => "items",
+        "inbox-sources" => "sources",
+        "inbox-rules" => "rules"
+      }
+    },
+    %{
+      name: "comparisons",
+      address: "/comparisons",
+      read: {Koba.Api.Pages.Trials, :comparisons},
+      about:
+        "The comparisons of solutions: for each one its state, its verdict, and for each candidate the " <>
+          "trials that passed and the measurements. Koba selects no winner",
+      parts: ["comparisons"],
+      fields: [],
+      shows: %{"comparison-*" => "comparisons"},
+      without: %{"sandbox-start" => "It has only the form that starts a comparison"}
+    },
+    %{
+      name: "simulator",
+      address: "/simulator",
+      read: {Koba.Api.Pages.Trials, :simulator},
+      about:
+        "The simulated outside world of a local pilot: what Koba wrote, the requests without an answer, and " <>
+          "the invented state of GitHub, Linear and Discord. on is false when Koba asks the real services",
+      parts: ~w(writes unknown github linear messages),
+      fields: [],
+      shows: %{
+        "simulator-writes" => "writes",
+        "simulator-unknown" => "unknown",
+        "simulator-github" => "github",
+        "simulator-linear" => "linear",
+        "simulator-discord" => "messages"
       }
     },
     %{
@@ -516,7 +594,6 @@ defmodule Koba.Api.Pages do
       shows: %{
         ".config_notice" => "summary",
         "project-setup-list" => "projects",
-        ".answer" => "projects",
         "project-telemetry" => "telemetry"
       },
       without: %{"project-setup" => "Only the owner sets up a project, on the page"}
@@ -530,7 +607,7 @@ defmodule Koba.Api.Pages do
           "lines that are broken or old. With repository, only this one",
       parts: ~w(lines problems packages),
       fields: ["repository"],
-      shows: %{"dependencies-*" => "lines", ".line" => "lines", ".picker" => "summary"}
+      shows: %{"dependencies-*" => "lines"}
     },
     %{
       name: "security",
@@ -541,7 +618,7 @@ defmodule Koba.Api.Pages do
           "lock files that no source checked. With repository, only this one",
       parts: ~w(findings reads not_checked),
       fields: ["repository"],
-      shows: %{"security-*" => "findings", "no-security-read" => "summary"}
+      shows: %{"security-*" => "findings"}
     },
     %{
       name: "day",
@@ -574,7 +651,6 @@ defmodule Koba.Api.Pages do
         ".computer_connection" => "computers",
         ".computer_rex" => "computers",
         "settings-groups" => "groups",
-        ".repository_boxes" => "groups",
         "settings-schedule" => "summary",
         "settings-history" => "history"
       },

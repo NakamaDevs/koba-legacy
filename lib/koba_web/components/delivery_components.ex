@@ -127,6 +127,19 @@ defmodule KobaWeb.DeliveryComponents do
         >
           {row["check"]}
         </p>
+        <button
+          :if={row["source"] != "synthetic" && row["repository"] && !verified?(row)}
+          type="button"
+          id={"target-again-" <> to_string(row["id"])}
+          phx-click="work-target-again"
+          phx-value-repository={row["repository"]}
+          phx-value-number={row["number"]}
+          phx-value-target={row["id"]}
+          phx-disable-with="Koba looks…"
+          class="inline-flex items-center gap-1 text-xs font-medium underline underline-offset-4 transition hover:text-foreground"
+        >
+          <.lucide name="lucide-refresh-cw" class="size-3" /> Look again
+        </button>
         <p
           :if={row["changelog"] || row["demo"] || row["visible_test"]}
           data-evidence

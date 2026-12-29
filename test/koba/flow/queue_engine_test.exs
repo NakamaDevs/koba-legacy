@@ -6,7 +6,7 @@ defmodule Koba.Flow.QueueEngineTest do
   import Koba.StepsFixture
 
   alias Koba.{Repo, Work}
-  alias Koba.Work.{Attempts, Questions, Queue, QueueLine, Server}
+  alias Koba.Work.{Attempts, Queue, QueueLine, Server}
 
   @moduletag timeout: 300_000
 
@@ -46,7 +46,7 @@ defmodule Koba.Flow.QueueEngineTest do
 
     # Koba ignores a request for a look while it looks. So the next change of the test comes after the last look.
     wait_until(fn ->
-      match?(%{placing?: false, runners: r} when r == %{}, :sys.get_state(Server))
+      match?(%{probe: nil, runners: r} when r == %{}, :sys.get_state(Server))
     end)
 
     assert steps(run) == before
@@ -117,7 +117,7 @@ defmodule Koba.Flow.QueueEngineTest do
         folder: ".worktrees/GH-8-first",
         branch: "feat/GH-8-first",
         state: "waits",
-        step: 15,
+        step: 11,
         turn: 1,
         started_at: now,
         changed_at: now
@@ -132,8 +132,9 @@ defmodule Koba.Flow.QueueEngineTest do
           attempts ++ [attempt]
       end
 
-    # The first run waits for the owner's test, and its change is not on the main branch.
-    {:ok, owner} = Attempts.start(first, attempts, 15, "owner", state: "waits", turn: first.turn)
+    # The first run waits for the owner before its push, and its change is not on the main branch. A ticket
+    # in the steps 12 to 16 holds the integration of the repository (#154), so this one is before them.
+    {:ok, owner} = Attempts.start(first, attempts, 11, "owner", state: "waits", turn: first.turn)
 
     launch!(run)
     one_time!(root, run)

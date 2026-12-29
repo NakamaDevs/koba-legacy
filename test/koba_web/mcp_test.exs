@@ -486,7 +486,7 @@ defmodule KobaWeb.McpTest do
   test "K33-AC13 the packages have exact versions" do
     deps = Mix.Project.config()[:deps]
 
-    for {name, version} <- [ash_ai: "1.5.6", ash: "3.42.1", ash_json_api: "1.8.0"] do
+    for {name, version} <- [ash_ai: "1.5.6", ash: "3.43.0", ash_json_api: "1.9.0"] do
       assert List.keyfind(deps, name, 0) == {name, "== " <> version}
       assert to_string(Application.spec(name, :vsn)) == version
     end

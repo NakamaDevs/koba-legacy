@@ -19,8 +19,18 @@ defmodule KobaWeb.SignedIn do
   defp check(socket, nil), do: {:halt, redirect(socket, to: ~p"/sign-in")}
 
   defp check(socket, session) do
-    if connected?(socket), do: watch(session)
-    {:cont, attach_hook(socket, :signed_in, :handle_info, &info/2)}
+    role = Koba.Accounts.role(session)
+
+    if role == :guest and not KobaWeb.GuestAccess.view?(socket.view) do
+      {:halt, redirect(socket, to: ~p"/guest")}
+    else
+      if connected?(socket), do: watch(session)
+
+      {:cont,
+       socket
+       |> Phoenix.Component.assign(:sign_in, %{role: role, session: session})
+       |> attach_hook(:signed_in, :handle_info, &info/2)}
+    end
   end
 
   defp info(:signed_out, socket), do: {:halt, redirect(socket, to: ~p"/sign-in")}

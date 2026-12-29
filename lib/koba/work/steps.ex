@@ -28,7 +28,7 @@ defmodule Koba.Work.Steps do
     7 => "Write a test that fails, then the code that makes it pass. Keep the change small.",
     8 => "Commit in small steps, with the number of the ticket in the body of the message.",
     9 =>
-      "Run all the checks of this repository, for example `mise run verify`. Correct each failure. Do not turn a check off.",
+      "Run the checks of a ticket of this repository, for example `mise run verify:related`: the tests of the changed code. Correct each failure. Do not turn a check off. The complete check runs one time for each release.",
     10 =>
       "Read the full difference as a reviewer: defects, security, missing tests, and extra code.",
     11 => "Correct what the review found, and run the checks again.",
@@ -64,6 +64,8 @@ defmodule Koba.Work.Steps do
   def kind(number) when number in @program_first, do: :program_first
   def kind(number) when number in @owner, do: :owner
   def kind(number) when number in 1..20, do: :claude
+  # A step that a repository added. Its file says if a program does it.
+  def kind(_number), do: :claude
 
   @doc """
   The programs that the repository names for a step, in the order in which they run: the one of the
@@ -87,6 +89,32 @@ defmodule Koba.Work.Steps do
     saved = Repo.all(from(s in Step, where: s.repository in ^Enum.uniq(["", name])))
     saved = Map.new(saved, &{{&1.repository, &1.number}, &1})
 
+    koba(name, saved, parts) ++ added(parts)
+  end
+
+  # A step that `.koba/steps.json` added. `Koba.Work.StepsList.into/2` puts it into the parts, with a number
+  # from 21. Its text is in its file, and the owner has no text for it in Koba.
+  defp added(parts) do
+    numbers =
+      for(%{steps: steps} <- parts, {number, _file} <- steps, number > 20, uniq: true, do: number)
+
+    for number <- Enum.sort(numbers) do
+      files = files(parts, number)
+      title = Enum.find_value(parts, fn part -> part.steps[number][:title] end) || "Step"
+
+      %{
+        number: number,
+        name: title,
+        instructions: "Do what the files of this repository say for the step #{title}.",
+        skipped: false,
+        from: :file,
+        files: files,
+        skip?: false
+      }
+    end
+  end
+
+  defp koba(name, saved, parts) do
     for {number, title} <- Progress.steps() do
       own = name != "" && saved[{name, number}]
       all = saved[{"", number}]
@@ -158,6 +186,7 @@ defmodule Koba.Work.Steps do
   end
 
   @doc "The words for `from`."
+  def source(:file), do: "text of Koba for a step of the repository"
   def source(:koba), do: "text of Koba"
   def source(:all), do: "text of the owner, for all repositories"
   def source(:repository), do: "text of the owner, for this repository"

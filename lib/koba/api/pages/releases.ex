@@ -41,6 +41,12 @@ defmodule Koba.Api.Pages.Releases do
      [
        {"tasks", Size.part(tasks, &Actions.Releases.about/1)},
        {"releases", Size.part(rows, &release/1)},
+       # The demo videos of the releases, with the checks of each one (#41).
+       {"demo_videos",
+        Size.part(
+          if(server?, do: [], else: Koba.Demo.list(filters["repository"])),
+          &Koba.Demo.view/1
+        )},
        {"waits", Size.part(waits, &release/1)},
        {"weeks",
         Size.part(weeks, fn week ->

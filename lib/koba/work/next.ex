@@ -36,6 +36,10 @@ defmodule Koba.Work.Next do
     * `:for_owner` - the criteria that the owner must test after the acceptance of step 15
     * `:from` - how many attempts there were when the owner last said "go on". The limits count
       only the later ones
+    * `:order` - the numbers of the steps of this run in their order, when its repository has its own
+      list. A number from 21 is a step that the repository added. See `Koba.Work.StepsList`
+    * `:missing_evidence` - the step of the last attempt and the evidence of `.koba/steps.json` that it
+      did not give
   """
   @spec after_last([struct()], keyword()) :: decision()
   def after_last(attempts, options \\ []) do
@@ -91,6 +95,11 @@ defmodule Koba.Work.Next do
             elem(options[:gaps], 0) == last.step ->
           after_gaps(options[:gaps], counted)
 
+        # The result is good, but the evidence that the repository asks for is not there.
+        last.state in @good and match?({_, [_ | _]}, options[:missing_evidence]) and
+            elem(options[:missing_evidence], 0) == last.step ->
+          after_missing(options[:missing_evidence], counted)
+
         last.state in @good ->
           forward(last.step, attempts, options)
 
@@ -116,8 +125,37 @@ defmodule Koba.Work.Next do
           after_failure(last, counted)
       end
 
-    decision |> limit(length(counted)) |> questions(options[:needed_steps] || [])
+    decision
+    |> present(attempts, options)
+    |> limit(length(counted))
+    |> questions(options[:needed_steps] || [], options[:order])
   end
+
+  # The step starts one more time with the names of the missing pieces. Then only the owner can go on.
+  defp after_missing({step, texts}, counted) do
+    tries = Enum.count(counted, &(&1.step == step and &1.state in @good))
+
+    if tries < 2,
+      do: {:start, step},
+      else:
+        {:ask, :missing, step,
+         "Step #{step} ended #{tries} times without its evidence. #{Enum.join(texts, " ")}"}
+  end
+
+  # A repository can leave out a step that Koba goes back to. In a list without `corrections`, a review with
+  # a finding goes back to `code`. Each other step that is not in the list gives its turn to the next one.
+  defp present({kind, step} = decision, attempts, options)
+       when kind in [:start, :claude, :fix] and is_integer(step) do
+    order = options[:order]
+
+    cond do
+      order == nil or step in order -> decision
+      step == 11 and 7 in order -> {:start, 7}
+      true -> forward(step, attempts, options)
+    end
+  end
+
+  defp present(decision, _attempts, _options), do: decision
 
   # One more try can name what the last one left out. Then only the owner can change the ticket.
   defp after_gaps({step, again?, items}, counted) do
@@ -163,13 +201,48 @@ defmodule Koba.Work.Next do
         from == 9 and reviewed? -> 12
         # The review has no finding.
         from == 10 -> 12
-        true -> from + 1
+        true -> following(from, options[:order])
       end
 
+    # A step of Koba that this list does not have gives its turn to the next step of the list.
+    step = member(step, options[:order])
+    step = between(from, step, options[:order]) || step
+
     cond do
-      step > 20 -> :done
+      step == nil or (step > 20 and options[:order] == nil) -> :done
       step in (options[:not_needed] || []) -> forward(step, attempts, options)
       true -> {:start, step}
+    end
+  end
+
+  # The step after this one. Without a list of the repository, it is the next number.
+  defp following(from, nil), do: from + 1
+
+  defp following(from, order) do
+    case Enum.find_index(order, &(&1 == from)) do
+      nil when from >= 20 -> nil
+      # Before the first step, or a step of Koba that this list does not have.
+      nil -> if((from + 1) in order, do: from + 1, else: following(from + 1, order))
+      index -> Enum.at(order, index + 1)
+    end
+  end
+
+  defp member(step, nil), do: step
+  defp member(nil, _order), do: nil
+  defp member(step, order), do: if(step in order, do: step, else: following(step, order))
+
+  # Koba can go forward over some steps, for example from the checks to the push when the review is still
+  # valid. A step that the repository added between them still runs.
+  defp between(_from, _to, nil), do: nil
+
+  defp between(from, to, order) do
+    start = Enum.find_index(order, &(&1 == from)) || -1
+    stop = to && Enum.find_index(order, &(&1 == to))
+
+    if stop == nil or stop > start + 1 do
+      order
+      |> Enum.slice((start + 1)..((stop || length(order)) - 1)//1)
+      |> Enum.find(&(&1 > 20))
     end
   end
 
@@ -339,9 +412,22 @@ defmodule Koba.Work.Next do
   defp limit(decision, _count), do: decision
 
   # A question stops only the first step that needs its answer.
-  defp questions({kind, step} = decision, needed)
+  defp questions({kind, step} = decision, needed, order)
        when kind in [:start, :claude, :fix, :break, :verify],
-       do: if(Enum.any?(needed, &(&1 <= step)), do: {:wait, :questions}, else: decision)
+       do:
+         if(Enum.any?(needed, &not_after?(&1, step, order)),
+           do: {:wait, :questions},
+           else: decision
+         )
 
-  defp questions(decision, _needed), do: decision
+  defp questions(decision, _needed, _order), do: decision
+
+  # If the first step is this one or before it, by the place in the list of the run.
+  defp not_after?(first, step, nil), do: first <= step
+
+  defp not_after?(first, step, order) do
+    a = Enum.find_index(order, &(&1 == first))
+    b = Enum.find_index(order, &(&1 == step))
+    if a && b, do: a <= b, else: first <= step
+  end
 end

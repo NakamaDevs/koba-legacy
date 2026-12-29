@@ -68,7 +68,7 @@ defmodule Koba.Sandbox do
     Enum.sort(Map.keys(spec)) == Enum.sort(@fields) and
       Enum.all?(@limits, &(is_integer(spec[&1]) and spec[&1] > 0)) and
       Enum.all?(@identity, &(is_binary(spec[&1]) and byte_size(spec[&1]) in 1..128)) and
-      spec.rounds in 2..10 and spec.seed <= 100_000 and spec.timeout_ms <= 60_000 and
+      spec.rounds in 2..10 and spec.seed <= 100_000 and spec.timeout_ms <= 3_600_000 and
       spec.image =~ ~r/\Asha256:[0-9a-f]{64}\z/ and spec.revision =~ ~r/\A[0-9a-f]{40,64}\z/
   end
 

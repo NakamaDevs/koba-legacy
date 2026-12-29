@@ -17,8 +17,16 @@ defmodule Koba.ApiActionsTest do
     {"start", ~w(work/work-start)},
     {"stop", ~w(work/work-stop)},
     {"say", ~w(work/work-say)},
+    {"pause", ~w(work/work-pause)},
+    {"continue", ~w(work/work-continue)},
+    {"pause_all", ~w(work/work-pause-all)},
+    {"continue_all", ~w(work/work-continue-all)},
+    {"set_aside", ~w(work/work-aside)},
+    {"bring_back", ~w(work/work-back)},
+    {"update", ~w(work/work-update)},
     {"answer", ~w(work/work-answer)},
     {"show_in_rex", ~w(work/work-show)},
+    {"rex_check", ~w(ticket/check-location)},
     {"read_tickets", ~w(tickets/read_now)},
     {"queue_add", ~w(work/work-start)},
     {"queue_start", ~w(agents/queue-start)},
@@ -28,12 +36,26 @@ defmodule Koba.ApiActionsTest do
     {"queue_again", ~w(agents/queue-again)},
     {"queue_remove", ~w(agents/queue-remove)},
     {"queue_cost", ~w(agents/queue-cost)},
+    {"release_add", ~w(releases/release-add)},
+    # A release that waits is a line of the queue, with the same buttons.
+    {"release_move", ~w(agents/queue-move)},
+    {"release_due", ~w(agents/queue-due)},
+    {"release_again", ~w(releases/release-again)},
+    {"release_remove", ~w(agents/release-remove releases/release-remove)},
+    # The same button also turns the automatic releases on. Only the page does that.
+    {"release_automatic_off", ~w(releases/release-automatic)},
+    {"releases_read", ~w(releases/read)},
+    {"target_again", ~w(work/work-target-again)},
+    {"demo_make", ~w(releases/demo-make)},
+    {"fault_add", ~w(releases/fault-add)},
     {"agents_place", ~w(agents/save)},
     {"agents_folder", ~w(agents/save)},
     {"agents_limits", ~w(agents/save-heavy)},
     {"rex_start", ~w(agents/start-server)},
     {"model", ~w(models/save)},
     {"short_reviews", ~w(models/save)},
+    {"profile_choice", ~w(models/save-choice)},
+    {"profile_preview", ~w(models/preview)},
     {"step_save", ~w(steps/save)},
     {"step_reset", ~w(steps/reset)},
     {"plan_start", ~w(plan/plan-start)},
@@ -44,28 +66,53 @@ defmodule Koba.ApiActionsTest do
     {"plan_todo", ~w(plan/plan-todo)},
     {"plan_drop", ~w(plan/plan-drop)},
     {"plan_close", ~w(plan/plan-close)},
-    {"task_run", ~w(tasks/run task/run)},
+    # The page triage can also start a dry run. The action has no field for it.
+    {"task_run", ~w(tasks/run task/run runs_review/run triage/run)},
+    {"review_now", ~w(repositories/review-now)},
     {"task_stop", ~w(task/stop)},
     {"task_pause", ~w(task/pause)},
     {"task_step", ~w(task/dry-run task/publish task/step)},
     {"task_unqueue", ~w(tasks/unqueue task/unqueue)},
-    {"warning_dismiss", ~w(tasks/dismiss task/dismiss)},
+    {"warning_dismiss", ~w(tasks/dismiss task/dismiss board/dismiss)},
+    {"triage_ticket", ~w(triage/ticket)},
+    {"triage_ignore", ~w(triage/ignore)},
+    {"fix", ~w(tasks/fix tasks/finding)},
+    {"finding_draft", ~w(tasks/draft tasks/finding)},
+    {"notification_draft", ~w(notices/draft)},
+    {"slow_draft", ~w(slow/draft)},
     {"notification_done", ~w(notice/notice-done)},
     {"notifications_done", ~w(notice/notices-done)},
     {"discord", ~w(notices/discord)},
     {"discord_again", ~w(notices/discord-again)},
     {"computer_add", ~w(computers/add)},
     {"computer_read", ~w(computer/read computer/read-folder)},
-    {"computer_remove", ~w(computer/remove)}
+    {"computer_remove", ~w(computer/remove)},
+    {"computer_step_start", ~w(computer/step-start)},
+    # The event "step-" has three ends: follow, text, and stop. No action follows a step.
+    {"computer_step_text", ~w(computer/step-)},
+    {"computer_step_stop", ~w(computer/step-)},
+    # Without confirm, the action names what can go, as the preview of the page does.
+    {"cleanup_remove", ~w(tickets/cleanup-preview tickets/cleanup-remove)},
+    {"computer_recovery_end", ~w(computer/end-recovery)},
+    {"draft_keep", ~w(stalls_component/keep)},
+    {"draft_discard", ~w(stalls_component/discard)},
+    {"memory_correct", ~w(memory/correct)},
+    {"memory_delete", ~w(memory/delete)},
+    {"fields_run", ~w(fields/run)},
+    {"outbox_send", ~w(outbox/send)},
+    {"outbox_end", ~w(outbox/end)},
+    {"outbox_again", ~w(outbox/again)}
   ]
-  @views ~w(computers/close computers/more computers/open computers/search home/more home/more-work
-            home/search-work home/toggle-work-panel models/edit-profile models/new-profile models/preview
-            notice/notices-close notice/notices-open plan/plan-text repositories/clear-preview
-            repositories/edit-preview repositories/preview repositories/select repositories/workspace-repository
-            repository_tasks/search session/again session/close session/earlier session/expand session/filter
-            session/inside session/jump session/later session/open session/save sessions/more sessions/select
-            steps/select task/cancel task/log task/more task/open-all task/open-item task/open-span
-            work/work-change work/work-close work/work-hide work/work-open work/work-screen)
+  @views ~w(board/all board/choose board/none computers/close computers/more computers/open computers/search
+            home/more home/more-changes home/more-work home/search-work home/toggle-work-panel memory/select
+            models/edit-profile models/new-profile notice/notices-close notice/notices-open notice/notify-try
+            plan/plan-text projects/preview releases/filter repositories/clear-preview repositories/edit-preview
+            repositories/preview repositories/select repositories/workspace-repository repository_tasks/search
+            session/again session/close session/earlier session/expand session/filter session/inside session/jump
+            session/later session/open session/save sessions/more sessions/select settings/cancel settings/edit slow/proof
+            steps/select task/cancel task/choice-change task/log task/more task/open-all task/open-item
+            task/open-span tickets/cleanup-cancel work/work-again work/work-change work/work-close work/work-hide
+            work/work-open work/work-screen)
 
   setup do
     start_supervised!(Koba.Jido)
@@ -73,7 +120,7 @@ defmodule Koba.ApiActionsTest do
     root = agents!()
     File.write!(Path.join(root, "hold"), "")
     tracker!([issue(1), issue(2), issue(3)])
-    start_supervised!(Koba.Observer.Once)
+    start_supervised!(Koba.Observer.One)
     observe!([issue(1), issue(2), issue(3)])
     on_exit(fn -> File.rm_rf(Path.join(root, "hold")) end)
     :ok = Key.create()

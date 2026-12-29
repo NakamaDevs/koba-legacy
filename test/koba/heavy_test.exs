@@ -122,7 +122,7 @@ defmodule Koba.HeavyTest do
     run = start!(root, 1)
 
     assert waits!(run).message ==
-             "Step 9 waits until this computer is less busy. Its load is above 50."
+             "Step 9 is in the queue until this computer is less busy. Its load is above 50. It starts by itself."
 
     for _ <- 1..15, do: look()
     _ = :sys.get_state(Server)

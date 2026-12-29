@@ -192,6 +192,10 @@ defmodule Koba.Work do
          :ok <- trusted_author(ticket),
          {:ok, clone} <- clone(ticket.repository, server, setting),
          {:ok, instructions} <- Instructions.read(ticket.repository),
+         # One ticket runs on one computer. See `Koba.Computers.Steps`.
+         :ok <- Koba.Computers.Steps.free(ticket.repository, to_string(ticket.number)),
+         # A file with an error starts nothing. The run keeps this list. See `Koba.Work.StepsList`.
+         {:ok, steps} <- steps_of(ticket),
          :ok <- same_workspace(ticket, server, clone, options) do
       {folder, branch} = worktree(ticket, kind)
       parts = Instructions.parts(instructions.children, ticket.parts)
@@ -215,6 +219,7 @@ defmodule Koba.Work do
               prompt(ticket, step(options["step"]), blank(options["text"]), instructions, parts)
           ),
         parts: Enum.map(parts, & &1.name),
+        steps: steps,
         may_push: options["may_push"] == "true" and not steps?,
         state: if(place == "rex" and not steps?, do: "pending", else: "starting"),
         started_at: now,
@@ -226,6 +231,18 @@ defmodule Koba.Work do
         run = if steps?, do: run, else: %{run | prompt: join([run.prompt, previous_context(run)])}
         insert(run, if(steps?, do: step(options["step"])), options["text"], step(options["step"]))
       end
+    end
+  end
+
+  defp steps_of(ticket) do
+    case Koba.Work.StepsList.for_start(ticket.repository, ticket.parts || []) do
+      {:ok, steps} ->
+        {:ok, steps}
+
+      {:error, errors} ->
+        {:error,
+         "The steps of this repository have an error, so no agent starts. " <>
+           Enum.join(errors, " ")}
     end
   end
 
@@ -1045,14 +1062,17 @@ defmodule Koba.Work do
   run, in their order. For a run with steps, `run.prompt` has the words of the owner.
   """
   def step_prompt(run, number, attempts, options \\ []) do
-    with {:ok, instructions} <- instructions(run, options) do
+    with {:ok, instructions} <- instructions(run, options),
+         # What `.koba/steps.json` gives to this step. Too much context starts no agent.
+         {:ok, context} <- Koba.Work.StepsList.context_words(run, number, attempts) do
       {step, work} = step_work(run, number, instructions)
+      {place, count} = Koba.Work.StepsList.place(run, number)
       # "break" and "verify" are the second sessions of the review. See `Koba.Work.SecondReview`.
       role = options[:role]
 
       {:ok,
        join([
-         "Do only step #{number} of 20, #{step.name}, for #{subject(run)}",
+         "Do only step #{place} of #{count}, #{step.name}, for #{subject(run)}",
          place_text(run),
          previous_context(run),
          if(attempts != [], do: Continuation.prompt(run, attempts, Continuation.facts(run))),
@@ -1063,7 +1083,9 @@ defmodule Koba.Work do
          Scope.words(run, number, attempts),
          Koba.Memory.words(run, number),
          earlier(number, Evidence.handoffs(run, attempts)),
+         context,
          again(number, attempts),
+         Koba.Work.StepsList.missing_words(run, number, attempts),
          number == 10 && role == nil && later_review(attempts),
          number == 10 && role == nil && removals(attempts),
          number == 10 && role == nil && growth(attempts),
@@ -1072,6 +1094,8 @@ defmodule Koba.Work do
          number == 15 && Acceptance.words(attempts),
          number in [7, 11] && @by_hand,
          number in [7, 11] && @tests,
+         # The walkthrough of the ticket (#45).
+         role == nil && Koba.Walkthrough.Step.words(run, number),
          number == 11 && remove_first(attempts),
          number == 11 && refused_files(run, attempts),
          number == 11 && @control,
@@ -1099,7 +1123,7 @@ defmodule Koba.Work do
 
       {:ok,
        join([
-         "Correct a failure in step #{failed.step} of 20, #{step.name}, for #{subject(run)}",
+         "Correct a failure in step #{place_words(run, failed.step)}, #{step.name}, for #{subject(run)}",
          place_text(run),
          "A program of this step failed. Find the cause, and correct it. Koba runs the program again " <>
            "after you, so do not do its action yourself. Do not turn a check off.",
@@ -1124,10 +1148,20 @@ defmodule Koba.Work do
   defp instructions(run, options) do
     if options[:instructions],
       do: {:ok, options[:instructions]},
-      else: Instructions.read(run.repository)
+      else:
+        with(
+          {:ok, read} <- Instructions.read(run.repository),
+          do: {:ok, Koba.Work.StepsList.into(read, run)}
+        )
   end
 
   defp join(texts), do: texts |> Enum.filter(& &1) |> Enum.join("\n\n")
+
+  # The place of a step in the list of its run, for example "4 of 7".
+  defp place_words(run, number) do
+    {place, count} = Koba.Work.StepsList.place(run, number)
+    "#{place} of #{count}"
+  end
 
   defp subject(run) do
     number = if run.number =~ ~r/\A\d+\z/, do: "##{run.number}", else: run.number
@@ -1342,6 +1376,7 @@ defmodule Koba.Work do
 
   defp message(run, number, text) do
     with {:ok, instructions} <- Instructions.read(run.repository) do
+      instructions = Koba.Work.StepsList.into(instructions, run)
       parts = Instructions.parts(instructions.children, run.parts)
       step = Steps.get(run.repository, number, List.wrap(instructions.parent) ++ parts)
       # The owner asks for this step, so a file cannot skip all of it.

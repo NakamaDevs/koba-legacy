@@ -35,8 +35,9 @@ nothing. The settings page, the move of the history, and the schedule are part 2
    **The second exception:** `mint` 1.12.1 has CVE-2026-155482 from 2026-12-28, and the corrected 1.12.2 is 7 days old only
    on 2027-01-04. Koba reaches this code with each request that it sends. But only a server that Koba asks can use the
    defect, and it can only use CPU. The owner answered on 2026-12-28: "Release before the update".
-   [#80](https://github.com/NakamaDevs/koba/issues/80) updates the three packages. The proof permits exactly these 8
-   advisories, only for these three versions. Each other one is a failure.
+   [#80](https://github.com/NakamaDevs/koba/issues/80) updated the three packages to `ash` 3.43.0, `ash_json_api` 1.9.0,
+   and `mint` 1.12.2. The two exceptions ended with it. The proof permits no advisory of a package now. Each one is a
+   failure.
 5. **The program is not root, and it can write only to `/tmp`,** which is in memory. It has no Linux capability and
    cannot get more rights. It opens only the port of the pages. The distribution of Erlang is off, so the cookie in a
    release gives no access. Koba writes no crash dump, because a dump has the secrets.
@@ -183,8 +184,8 @@ Scenario: K37-AC2 Only the necessary things are in the image
 Scenario: K37-AC3 The versions
   Then the evidence has the date and the advisories of each image and each new package
   And each one is at least 7 days old, and both images have no open advisory
-  And the packages of Koba have no open advisory, except the 8 of decision 4 that the owner permitted
-  And the evidence says for each of these 8 which function has the defect, and if Koba can reach it
+  And the packages of Koba have no open advisory, and the proof permits none
+  And the evidence says for each of the 8 of decision 4 which function had the defect, and if Koba reached it
   And Koba cannot reach the 7 of ash and ash_json_api, and only a server that Koba asks can use the one of mint
   And all tests pass with the Erlang and the Elixir of the image
 

@@ -385,7 +385,7 @@ defmodule KobaWeb.AgentsLive do
               <div class="space-y-1 text-sm">
                 <.work_state run={run} asking={asking(@work, run)} />
                 <p :if={run.step} class="text-muted-foreground">
-                  Step {run.step} of 20: {step_name(run.step)}
+                  {Koba.Work.StepsList.place_text(run)}
                 </p>
                 <p class="text-xs text-muted-foreground">
                   {if run.place == "rex",

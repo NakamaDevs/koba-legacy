@@ -67,7 +67,17 @@ defmodule KobaWeb.RunLocationLiveTest do
     assert has_element?(view, "#run-location-session", run.session)
     assert has_element?(view, "#run-location-block", run.block)
     assert has_element?(view, "#run-location [data-action=deploy]", "No workspace")
-    refute has_element?(view, "#run-location :is(button, a, form, input, [phx-click])")
+    # #146: "Check now" is the one control. It only reads Rex. Each other control stays refused.
+    assert has_element?(
+             view,
+             "#run-location button#run-location-check[phx-click=check-location]",
+             "Check now"
+           )
+
+    refute has_element?(
+             view,
+             "#run-location :is(button, a, form, input, [phx-click]):not(#run-location-check)"
+           )
   end
 
   test "K76-AC7 a foreign saved ID shows as unknown", %{conn: conn} do

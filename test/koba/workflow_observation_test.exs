@@ -97,6 +97,54 @@ defmodule Koba.WorkflowObservationTest do
     end
   end
 
+  test "#155 the check of a ticket, `mise run verify:related`, has its own graph", %{
+    run: run,
+    root: root
+  } do
+    instructions!(root, %{
+      ".koba/steps/09.md" => "Program: mise run verify:related",
+      ".koba/related.md" => "Skip: **/*.md\n",
+      "scripts/related.pl" => File.read!("scripts/related.pl")
+    })
+
+    GitFixture.git!(Path.join(root, "workspace/repo"), ~w(merge --ff-only origin/main))
+    mise = Path.join(root, "bin/mise")
+
+    File.write!(mise, """
+    #!/bin/sh
+    echo "$2" >> '#{root}/verify.log'
+    [ "$2" = verify:related ] || exit 9
+    exec perl scripts/related.pl
+    """)
+
+    assert :ok = Server.launch(run, 9)
+    wait_for(run.id, &(&1.state == "waits" or &1.finished_at != nil))
+    assert [%{step: 9, state: "done"} = check | _] = Attempts.list(run)
+    assert [%{"program" => "mise run verify:related"}] = check.proof["programs"]
+    assert {:ok, result} = Workflow.observed(run.repository, run.number)
+    assert result["status"] == "passed"
+
+    # No file changed after the base, so the rule asks for no test. The assets and all tests did not run,
+    # and the graph does not say that they are blocked.
+    assert Enum.map(result["steps"], &{&1["id"], &1["attempt"], &1["status"]}) == [
+             {"check:stories", 1, "passed"},
+             {"security:secrets", 1, "passed"},
+             {"verify:static", 2, "passed"},
+             {"verify:related", 1, "passed"},
+             {"join", 1, "passed"}
+           ]
+
+    assert List.last(result["steps"])["needs"] ==
+             ~w(check:stories security:secrets verify:static verify:related)
+
+    assert read(root, "verify.log") == "verify:related\n"
+
+    # A row of a check that the complete graph does not have is not valid there.
+    wrong = put_in(check.proof, ["programs", Access.at(0), "program"], "mise run verify")
+    Attempts.update(Repo.get!(Koba.Work.Attempt, check.id), proof: wrong)
+    assert {:error, :invalid_receipt} = Workflow.observed(run.repository, run.number)
+  end
+
   test "K65-AC13 the runner records one local graph for the exact attempt without repeating verify",
        %{run: run, root: root} do
     assert {:error, :not_found} = Workflow.observed(run.repository, run.number)

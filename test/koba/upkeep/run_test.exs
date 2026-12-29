@@ -347,7 +347,22 @@ defmodule Koba.Upkeep.RunTest do
 
     assert length(files) > 10
     writers = for file <- files, File.read!(file) =~ ~r/mutation\s*[({]/, do: Path.basename(file)
-    assert writers == ["writer.ex"]
+
+    # `fill.ex` adds a type or an assignee that is missing, and it takes back exactly what it added (#49).
+    assert writers == ["fill.ex", "writer.ex"]
+
+    fill = File.read!("lib/koba/upkeep/fill.ex")
+
+    assert ~r/\{ (\w+)\(input/
+           |> Regex.scan(fill)
+           |> Enum.map(&List.last/1)
+           |> Enum.uniq()
+           |> Enum.sort() ==
+             ~w(addAssigneesToAssignable removeAssigneesFromAssignable updateIssue)
+
+    # `updateIssue` can also close, so a mutation of this file sets only the type.
+    for [mutation] <- Regex.scan(~r/"mutation\(.*"/, fill),
+        do: refute(mutation =~ ~r/state(Reason)?:|title:|body:/, mutation)
 
     names =
       ~r/\{ (\w+)\(input/

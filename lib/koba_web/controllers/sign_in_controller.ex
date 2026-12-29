@@ -32,7 +32,11 @@ defmodule KobaWeb.SignInController do
   def new(conn, params) do
     conn
     |> put_resp_header("cache-control", "no-store")
-    |> render(:new, page_title: "Sign in", to: ReturnPath.check(params["to"]))
+    |> render(:new,
+      page_title: "Sign in",
+      to: ReturnPath.check(params["to"]),
+      github?: Koba.Accounts.Github.on?()
+    )
   end
 
   @doc "Sends the browser to the provider."
@@ -97,7 +101,8 @@ defmodule KobaWeb.SignInController do
     if old = SignIn.find(settings, conn.cookies[SignIn.cookie()], now),
       do: SignIn.close(old.id_hash)
 
-    id = SignIn.open(settings, now)
+    # The service of the server names the first owner. The owner then adds a passkey (#57).
+    id = SignIn.open(settings, now, Koba.Accounts.owner().id)
 
     conn
     |> configure_session(renew: true)

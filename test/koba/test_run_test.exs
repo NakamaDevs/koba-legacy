@@ -41,6 +41,13 @@ defmodule Koba.TestRunTest do
       assert divided |> Enum.concat() |> Enum.sort() == Enum.sort(files)
     end
 
+    # The two files have the same tests, and they are the longest ones. One part with both takes too long.
+    test "the tests of the runner with and without durable steps are in different parts", %{
+      root: root
+    } do
+      both_modes!(root, Path.wildcard("test/**/*_test.exs"))
+    end
+
     test "K32-AC4 the times divide the files, and a file that is gone changes nothing", %{
       root: root
     } do
@@ -384,9 +391,79 @@ defmodule Koba.TestRunTest do
         {"PATH", path(root)},
         {"MISE_TRUSTED_CONFIG_PATHS", "/"},
         {"MISE_GLOBAL_CONFIG_FILE", Path.join(root, "no-settings.toml")},
-        {"MISE_YES", "1"}
+        {"MISE_YES", "1"},
+        # The line of the complete checks of this computer (#152) is not for a test: a real check of the
+        # owner would hold this test until its time limit. The test has its own lock and its own records.
+        {"XDG_CACHE_HOME", Path.join(root, "cache")}
       ]
     )
+  end
+
+  test "#152 a second complete check waits in the line, and then it runs", context do
+    %{tmp_dir: root} = Koba.FolderFixture.folder(context)
+    File.mkdir_p!(Path.join(root, "scripts"))
+    File.mkdir_p!(Path.join(root, "cache/koba"))
+    File.cp!("scripts/verify_check.pl", Path.join(root, "scripts/verify_check.pl"))
+    write!(root, "scripts/test_run.pl", "print qq(The parts ran.\\n);\n")
+    lock = Path.join(root, "cache/koba/verify.lock")
+
+    # Another check holds the lock until the file `free` is there.
+    holder =
+      Port.open({:spawn_executable, System.find_executable("perl")}, [
+        :binary,
+        :exit_status,
+        args: [
+          "-e",
+          ~S"""
+          use Fcntl qw(LOCK_EX);
+          open(my $lock, '+>>', $ARGV[0]) or die;
+          flock($lock, LOCK_EX) or die;
+          { my $old = select($lock); $| = 1; select($old); }
+          print {$lock} "process 1 in /another/folder\n";
+          $| = 1;
+          print "held\n";
+          select(undef, undef, undef, 0.05) until -e $ARGV[1];
+          """,
+          lock,
+          Path.join(root, "free")
+        ]
+      ])
+
+    assert_receive {^holder, {:data, "held\n"}}, 30_000
+    {:os_pid, held} = Port.info(holder, :os_pid)
+
+    check =
+      Port.open({:spawn_executable, System.find_executable("perl")}, [
+        :binary,
+        :exit_status,
+        {:line, 1_000},
+        cd: root,
+        # A run of the tests without the line, for example for a measurement, does not turn this test off.
+        env: [
+          {~c"XDG_CACHE_HOME", String.to_charlist(Path.join(root, "cache"))},
+          {~c"KOBA_VERIFY_NO_LOCK", false}
+        ],
+        args: ["scripts/verify_check.pl", "verify:test"]
+      ])
+
+    # A process that still waits after a failure of this test would hold the output of the run.
+    {:os_pid, waiting} = Port.info(check, :os_pid)
+
+    on_exit(fn ->
+      System.cmd("kill", [to_string(held), to_string(waiting)], stderr_to_stdout: true)
+    end)
+
+    assert_receive {^check, {:data, {:eol, waits}}}, 30_000
+
+    assert waits ==
+             "Another complete check works on this computer: process 1 in /another/folder. This one waits in the line."
+
+    # The parts did not start.
+    refute_received {^check, {:data, {:eol, "The parts ran."}}}
+    File.write!(Path.join(root, "free"), "")
+    assert_receive {^check, {:data, {:eol, "The other check ended after " <> _}}}, 30_000
+    assert_receive {^check, {:data, {:eol, "The parts ran."}}}, 30_000
+    assert_receive {^check, {:exit_status, 0}}, 30_000
   end
 
   # The tasks are the real ones. Only their programs are false, and they need no tool.

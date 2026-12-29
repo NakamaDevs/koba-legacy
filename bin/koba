@@ -484,6 +484,19 @@ sub status {
     list('Agents that work', [map { $line->($_, step($_->{step})) }
         grep { ($_->{agent} // '') =~ /\A(?:starting|working)\z/ } @$tickets], 'No agent works.');
 
+    # A paused agent and the update of Koba, from docs/specs/k87-pause-and-update.md. An older Koba has no such field.
+    my @paused = ref $status->{paused} eq 'ARRAY' ? @{$status->{paused}} : ();
+    list('Agents that are paused', [map { $line->($_, words($_->{pause}) . ', step ' . safe($_->{step} // '?')
+        . ($_->{since} ? ', since ' . at($_->{since}) : '')) } @paused], 'No agent is paused.');
+    print "\nThe queue is off. No ticket of the queue starts.\n" if ($status->{queue} // '') eq 'off';
+    my $update = ref $status->{update} eq 'HASH' ? $status->{update} : {};
+    my $state = $update->{state} // 'none';
+    if ($state ne 'none') {
+        my $to = $update->{wanted} // $update->{version} // $update->{to};
+        print "\nUpdate: " . words($state) . ($to ? ' to ' . safe($to) : '')
+            . ($update->{reason} ? '. ' . safe($update->{reason}) : '') . "\n";
+    }
+
     my @busy = grep { $_->{started} || $_->{in_work} || $_->{waiting} } @$repositories;
     list('Repositories with started work', [map {
         my $repository = $_;

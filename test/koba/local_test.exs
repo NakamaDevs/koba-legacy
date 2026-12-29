@@ -431,7 +431,13 @@ defmodule Koba.LocalTest do
     assert {"1.2.0\n", 0} = task(context, ["running"])
     assert {text, 0} = task(context, ["switch", commit(context)])
     assert text =~ "works already"
-    refute File.exists?(file(context, "source"))
+
+    # The first update made the folder with the code. The switch gets no commit into it, so it cannot build.
+    wanted = commit(context)
+
+    assert_raise MatchError, fn ->
+      GitFixture.git!(file(context, "source"), ["cat-file", "-e", wanted])
+    end
   end
 
   test "K86-AC18 the switch gives 10 while a restart would end work", context do

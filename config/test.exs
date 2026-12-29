@@ -68,5 +68,8 @@ config :koba, durable_steps: System.get_env("KOBA_TEST_DURABLE") == "1"
 # A test writes nothing to a tracker, and the outbox sends nothing by itself.
 config :koba, tracker_writes: false, outbox_sender: false, people_notice: false
 
+# The agents of the tests write no walkthrough, so a step without one does not fail. See `Koba.Walkthrough.Step`.
+config :koba, walkthrough_needed: false
+
 # A busy computer must not change what the tests see.
 config :koba, :work_measure, %{load: 0.0, processor: 0}

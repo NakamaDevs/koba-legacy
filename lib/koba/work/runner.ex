@@ -99,6 +99,8 @@ defmodule Koba.Work.Runner do
 
     case Instructions.read(run.repository) do
       {:ok, %{note: nil} = instructions} ->
+        # The steps that the run saved at its start, from `.koba/steps.json`. See `Koba.Work.StepsList`.
+        instructions = Koba.Work.StepsList.into(instructions, run)
         # The owner can correct this during the run.
         unchecked? = unchecked?(run.repository, run.parts, instructions)
 
@@ -144,7 +146,9 @@ defmodule Koba.Work.Runner do
   defp next_options(run, attempts, questions, instructions, gaps) do
     [
       gaps: gaps,
-      not_needed: not_needed(run, attempts, instructions),
+      not_needed: not_needed(run, attempts, instructions) ++ Koba.Work.StepsList.removed(run),
+      order: Koba.Work.StepsList.order(run),
+      missing_evidence: Koba.Work.StepsList.missing(run, attempts),
       needed_steps:
         for(q <- questions, q.state == "open", not Evidence.koba?(q), do: q.needed_step),
       review_valid?: Evidence.review_valid?(attempts),
@@ -517,7 +521,16 @@ defmodule Koba.Work.Runner do
              if(reason, do: Repo.rollback({:wait, reason})),
              {:ok, attempt} <-
                Profiles.start(run, attempts, step, kind, [turn: run.turn] ++ fields) do
-          if now.queued_at, do: Work.save(now, queued_at: nil, queued_step: nil, held: nil)
+          # The step has its place now, so the page must not keep the reason of the wait (#115).
+          if now.queued_at,
+            do:
+              Work.save(now,
+                queued_at: nil,
+                queued_step: nil,
+                held: nil,
+                message: "Step #{step} starts"
+              )
+
           {attempt, now.queued_at}
         else
           {:error, {:profile, _} = reason} -> Repo.rollback(reason)
@@ -676,7 +689,7 @@ defmodule Koba.Work.Runner do
   # The agent checked something that no test can prove. Koba asks this last, so one answer is enough.
   defp results_parts(run, last, step) do
     results = last.proof["results"]["criteria"]
-    {_, name} = List.keyfind(Koba.Tickets.Progress.steps(), step, 0)
+    name = Koba.Work.StepsList.title(run, step)
     count = if length(results) == 1, do: "1 point", else: "#{length(results)} points"
 
     %{
@@ -1015,6 +1028,7 @@ defmodule Koba.Work.Runner do
     with {:ok, folder} <- Work.folder(run.repository),
          {:ok, instructions} <-
            if(instructions, do: {:ok, instructions}, else: Instructions.read(run.repository)) do
+      instructions = Koba.Work.StepsList.into(instructions, run)
       branch = Workspace.default_branch(run.repository, folder)
       {run, problem} = if attempt.step == 20, do: Scope.finish(run, before), else: {run, nil}
       input = Evidence.input(run, attempt.step, before, branch, Work.acting(instructions))
@@ -1218,6 +1232,7 @@ defmodule Koba.Work.Runner do
          :ok <- Profiles.check(run, attempt, "start"),
          {:ok, folder} <- Work.folder(run.repository),
          {:ok, instructions} <- Instructions.read(run.repository),
+         instructions = Koba.Work.StepsList.into(instructions, run),
          branch = Workspace.default_branch(run.repository, folder),
          programs = programs(run, attempt.step, instructions),
          before = Enum.reject(attempts, &(&1.id == attempt.id)),
@@ -1813,6 +1828,13 @@ defmodule Koba.Work.Runner do
 
       if attempt.step == 9 and attempt.kind == "program" and attempt.finished_at != nil,
         do: Koba.Workflow.record_checks(run, attempt)
+
+      # A walkthrough that names something that is not in the code stops the step (#45).
+      attempt =
+        case attempt.finished_at && Koba.Walkthrough.Step.after_step(run, attempt) do
+          {:failed, failed} -> failed
+          _ -> attempt
+        end
 
       Work.broadcast()
       for text <- slow, do: Notice.show(run, "Step #{attempt.step}: #{text}", "slow")

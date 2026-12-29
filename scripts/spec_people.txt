@@ -1,0 +1,2 @@
+# The criteria that only a person can prove (#40). One line for each look:
+#   IDENTIFIER | DATE | NAME | what the person saw

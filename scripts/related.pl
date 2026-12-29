@@ -67,6 +67,7 @@ print "Base: $base\n";
 print 'Changed files: ' . scalar(@changed) . "\n";
 print "  $_\n" for @reasons;
 
+step('The stories', qw(perl scripts/verify_check.pl check:stories));
 step('The secret scan', qw(perl scripts/verify_check.pl security:secrets));
 step('The format and the compiler', qw(perl scripts/verify_check.pl verify:static));
 

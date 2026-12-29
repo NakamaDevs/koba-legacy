@@ -91,8 +91,9 @@ defmodule Koba.InstructionsTest do
     kinds = Enum.group_by(1..20, &Steps.kind/1)
     assert kinds.program == [6, 9, 12, 13, 14, 17]
     assert kinds.program_first == [1, 8, 16, 19, 20]
-    assert kinds.claude == [2, 3, 5, 7, 10, 11]
-    assert kinds.owner == [4, 15, 18]
+    # A session accepts the work in step 15, and the owner tests only what stays (#81).
+    assert kinds.claude == [2, 3, 5, 7, 10, 11, 15]
+    assert kinds.owner == [4, 18]
   end
 
   test "other names, folders of packages, links, and empty files are not instructions", %{
@@ -153,7 +154,11 @@ defmodule Koba.InstructionsTest do
   end
 
   test "K19-AC11 Koba can use its own files, and AGENTS.md names them", %{root: root} do
-    paths = Path.wildcard(".koba/**/*.md", match_dot: true)
+    # Two files are not instructions of a step: the rule of the related tests (#155), and the commands of
+    # a release (#158). Other programs read them.
+    others = ~w(.koba/related.md .koba/release.md)
+    for path <- others, do: assert(File.regular?(path))
+    paths = Path.wildcard(".koba/**/*.md", match_dot: true) -- others
     instructions!(root, Map.new(paths, &{&1, File.read!(&1)}))
     assert {:ok, %{parent: parent, children: []}} = read()
 

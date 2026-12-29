@@ -23,8 +23,9 @@ defmodule Koba.StepsFixture do
     pool!(Keyword.put(config, :pool, DBConnection.ConnectionPool))
 
     on_exit(fn ->
-      {:ok, _} = Supervisor.restart_child(Koba.Supervisor, Repo)
-      Sandbox.mode(Repo, :auto)
+      # The pool is the real one here, so the sandbox has no mode to set. A test can end while the pool is
+      # down, and then it starts again. The usual answer is that it works already.
+      _ = Supervisor.restart_child(Koba.Supervisor, Repo)
       empty!()
       pool!(config)
       Sandbox.mode(Repo, :manual)

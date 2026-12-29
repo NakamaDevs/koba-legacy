@@ -309,6 +309,28 @@ defmodule KobaWeb.WorkHook do
     done(socket, result, "The agent starts")
   end
 
+  # Koba looks again at one destination of the release of a ticket, and at no other one (#142).
+  defp event(
+         "work-target-again",
+         %{"repository" => repository, "number" => number, "target" => target},
+         socket
+       ) do
+    socket =
+      case Koba.Delivery.Targets.again(repository, number, target) do
+        {:ok, look} ->
+          put_flash(
+            socket,
+            :info,
+            "Koba looked at #{target} again: #{look.state}. #{look.text}"
+          )
+
+        {:error, text} ->
+          put_flash(socket, :error, text)
+      end
+
+    {:halt, changed(socket)}
+  end
+
   defp event("work-screen", %{"id" => id}, socket) do
     screen(Work.get(id), 0)
     {:halt, socket}

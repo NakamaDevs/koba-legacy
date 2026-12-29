@@ -144,6 +144,9 @@ defmodule Koba.ApiTest do
              "title" => "Synthetic 1",
              "url" => "https://example.test/issues/1",
              "state" => "building",
+             # The words that the pages show for this state (#75), and the pause of the ticket (#159).
+             "text" => "building",
+             "pause" => nil,
              "waiting_for" => "agent",
              "step" => %{"number" => 7, "name" => "Tests and code"},
              "agent" => "working"

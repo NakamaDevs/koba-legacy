@@ -50,11 +50,13 @@ Resume from the last committed decision after a stop.
 
 ## Limits
 
-No production worker uses this contract yet. The worker must apply an operation ID at most once, also when a reply
-arrives late. A corrected step gets a new operation. Koba keeps the old claim only in the history.
+One production worker uses this contract: `Koba.Workflow.CheckWorker` runs the independent checks of step 9 of a
+ticket (#140, `Koba.Workflow.Checks`). No other step of K23 uses it. A worker must apply an operation ID at most once,
+also when a reply arrives late. A corrected step gets a new operation. Koba keeps the old claim only in the history.
 
-This is a local pilot. It uses one database and one workspace. Only the local profile starts Git for read-only checks.
-The pilot does not contact trackers, send messages or change K23.
+The workflows that a person starts are a local pilot. It uses one database and one workspace. Only the local profile
+starts Git for read-only checks. The pilot does not contact trackers or send messages. The checks of step 9 are the only
+part of K23 that it changes.
 A server can preview a plan. Only a local installation can run one.
 The owner starts or resumes a workflow explicitly. A stopped batch can repeat its pure checks.
 

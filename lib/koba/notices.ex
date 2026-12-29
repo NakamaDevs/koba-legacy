@@ -151,6 +151,19 @@ defmodule Koba.Notices do
     })
   end
 
+  @doc "Keeps the number of the open requests for access, as one notification. Koba sends no email (#57)."
+  def access(count) do
+    add(%{
+      key: "access:#{Date.utc_today()}",
+      kind: "warning",
+      source: "Accounts",
+      title: "Requests for access",
+      text: "#{count} #{if count == 1, do: "account asks", else: "accounts ask"} for access.",
+      path: "/accounts",
+      subject: "access"
+    })
+  end
+
   @doc "Keeps that a computer disconnected. A computer that the owner removed gives nothing."
   def computer_gone(id) do
     if computer = Computers.get(id) do

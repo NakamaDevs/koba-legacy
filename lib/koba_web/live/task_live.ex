@@ -553,7 +553,7 @@ defmodule KobaWeb.TaskLive do
         </.card_header>
         <.card_content class="space-y-4 text-sm">
           <.alert id="owner-warning">
-            <.lucide name="lucide-triangle-alert" />
+            <.lucide name="lucide-triangle-exclamation-point" />
             <.alert_title>This task gets your HOME.</.alert_title>
             <.alert_description>
               A program with your <code>HOME</code>

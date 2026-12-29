@@ -46,6 +46,12 @@ defmodule KobaWeb.Guard do
       get_req_header(conn, "origin") == [] and needs_origin?(conn) ->
         refuse(conn, 403)
 
+      # A guest can only read, also with a request that no page offers (#57).
+      not KobaWeb.GuestAccess.permits?(conn, session) ->
+        if conn.method == "GET" and page?(conn),
+          do: conn |> put_resp_header("location", "/guest") |> refuse(302),
+          else: refuse(conn, 403)
+
       true ->
         conn
         |> put_private(:koba_session, session)
@@ -57,6 +63,8 @@ defmodule KobaWeb.Guard do
   # These are open also without a session. With one, `KobaWeb.Access` must keep it for the other open pages.
   defp sign_in?(%{path_info: ["sign-in"]} = conn), do: conn.method in ~w(GET POST)
   defp sign_in?(%{path_info: ["sign-in", "callback"]} = conn), do: conn.method == "GET"
+  # The passkey, GitHub, an invite, a recovery code, and the request for access (#57).
+  defp sign_in?(%{path_info: ["sign-in" | _]} = conn), do: conn.method in ~w(GET POST)
   defp sign_in?(_conn), do: false
 
   defp static?(%{path_info: [first | _]} = conn),
