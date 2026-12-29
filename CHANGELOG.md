@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.32.2] - 2026-12-29
+
 ### Changed
 
 - The attempts of a ticket are in the order of their time, the oldest first. The row with the tries of a step is gone (#139).
