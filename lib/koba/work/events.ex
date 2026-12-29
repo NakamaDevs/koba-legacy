@@ -126,6 +126,11 @@ defmodule Koba.Work.Events do
     Enum.any?(open, fn {_, {ids, _}} -> ids != [] end)
   end
 
+  @doc "What `claude.pl` said about slow commands after this number of lines."
+  def slow(text, seen) do
+    for %{"event" => "slow", "text" => said} <- text |> all() |> Enum.drop(seen), do: said
+  end
+
   @doc "Since when the program waits for another person or a check, in seconds, or nil."
   def waits_since(events) do
     events

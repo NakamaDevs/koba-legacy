@@ -5,7 +5,7 @@ defmodule Koba.Application do
 
   use Application
 
-  alias Koba.ServerMode
+  alias Koba.{Keeper, ServerMode}
 
   @build Application.compile_env!(:koba, :build)
 
@@ -44,15 +44,17 @@ defmodule Koba.Application do
       # The end of a session waits here, so it is there before the first request.
       {Task.Supervisor, name: Koba.Work.Programs},
       KobaWeb.Endpoint,
-      Koba.Observer.Poller,
-      Koba.Pulls.Poller,
-      Koba.Workspace.Poller
+      {Keeper, Koba.Observer.Poller},
+      {Keeper, Koba.Pulls.Poller},
+      {Keeper, Koba.Workspace.Poller}
     ]
   end
 
   @doc """
   The processes in start order. Jido reads its agents through the repo, and the key of the API is there
   before the first request, and so is the process that knows the connected computers. A test has no Jido here, and makes no key in the home folder of the owner.
+
+  A `Koba.Keeper` holds each part that the pages do not need, so an error of this part never ends Koba.
   """
   def children(start_jido?) do
     [KobaWeb.Telemetry, TwMerge.Cache, Koba.Repo] ++
@@ -67,17 +69,17 @@ defmodule Koba.Application do
         do: [
           # A review can be due at once, and its model needs this process.
           {Task.Supervisor, name: Koba.Work.Programs},
-          Koba.Tasks.Supervisor,
-          Koba.Tasks.Watcher,
-          Koba.Work.Server,
-          Koba.Observer.Once,
-          Koba.Observer.Poller,
-          Koba.Cleanup.Poller,
-          Koba.Pulls.Poller,
-          Koba.Tasks.CatalogPoller,
-          Koba.Sessions.Readers,
-          Koba.Sessions.Poller,
-          Koba.Workspace.Poller
+          {Keeper, Koba.Tasks.Supervisor},
+          {Keeper, Koba.Tasks.Watcher},
+          {Keeper, Koba.Work.Server},
+          {Keeper, Koba.Observer.Once},
+          {Keeper, Koba.Observer.Poller},
+          {Keeper, Koba.Cleanup.Poller},
+          {Keeper, Koba.Pulls.Poller},
+          {Keeper, Koba.Tasks.CatalogPoller},
+          {Keeper, Koba.Sessions.Readers},
+          {Keeper, Koba.Sessions.Poller},
+          {Keeper, Koba.Workspace.Poller}
         ],
         else: []
       )
