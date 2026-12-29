@@ -113,6 +113,12 @@ defmodule Koba.Workspace do
     Enum.filter(read.github["repositories"], &(!&1["archived"] and key(&1) in names))
   end
 
+  @doc "If GitHub said that this repository is public. Without its word, it is private."
+  def public?(repository) do
+    name = String.downcase(repository)
+    Enum.any?(last_read().github["repositories"], &(key(&1) == name and &1["private"] == false))
+  end
+
   @doc "The local work of each repository, by ticket number. The names are in lower case."
   def local_work,
     do: Map.new(local_tickets(), fn {name, tickets} -> {name, tickets["work"] || %{}} end)

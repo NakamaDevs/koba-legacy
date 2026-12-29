@@ -3,7 +3,8 @@ defmodule Koba.Tasks.Publisher do
   Sends one report to the Discord thread of its project through Oshaberi, and waits until it
   is delivered. See `docs/specs/k15-step-by-hand.md`.
 
-  Only a person starts this, in the page of a task. No schedule calls it.
+  Only a person starts `publish/5`, in the page of a task. No schedule calls it. `Koba.Notices.Discord`
+  calls `deliver/5` for a repository that the owner turned on (K49).
   """
 
   @longest 2_000
@@ -44,22 +45,35 @@ defmodule Koba.Tasks.Publisher do
   two looks, and options of `Req` in `:req`.
   """
   def publish(config, run_id, title, item, options \\ []) do
-    thread = thread(config, item.name)
     text = text(title, item.name, item.report)
+    key = key(run_id, item.name, text)
+
+    with {:error, _reason, message} <-
+           deliver(config, thread(config, item.name), text, key, options),
+         do: {:error, message}
+  end
+
+  @doc """
+  Sends a text to a thread, with the options and the results of `publish/5`. An error also says what is
+  known: `:before` when nothing went out, `:refused` when Discord refused the message, and `:unsure` when
+  the message can be in the thread. After `:unsure`, only the same key is safe.
+  """
+  def deliver(config, thread, text, key, options \\ []) do
     request = request(config, options)
 
     with nil <- if(!options[:token], do: problem(config)),
          {:thread, true} <- {:thread, is_binary(thread)},
          {:ok, name} <- destination(request, thread),
          false <- options[:dry?] == true,
-         {:ok, id} <- send_message(request, name, text, key(run_id, item.name, text)),
+         {:ok, id} <- send_message(request, name, text, key),
          :ok <- delivered(request, id, options[:wait] || 1_000, @looks) do
       {:ok, link(config, thread)}
     else
       true -> {:dry, text}
-      {:thread, false} -> {:error, "This project has no thread in koba.json"}
-      {:error, message} -> {:error, message}
-      message when is_binary(message) -> {:error, message}
+      {:thread, false} -> {:error, :before, "This project has no thread in koba.json"}
+      {:error, message} -> {:error, :before, message}
+      {:error, reason, message} -> {:error, reason, message}
+      message when is_binary(message) -> {:error, :before, message}
     end
   end
 
@@ -95,13 +109,23 @@ defmodule Koba.Tasks.Publisher do
     body = %{destination: destination, content: text, idempotency_key: key}
 
     case Req.post(request, url: "/v1/messages", json: body) do
-      {:ok, %{status: status, body: %{"id" => id}}} when status in [200, 202] -> {:ok, id}
-      {:error, _} -> {:error, unsure()}
-      other -> failed(other)
+      {:ok, %{status: status, body: %{"id" => id}}} when status in [200, 202] ->
+        {:ok, id}
+
+      {:error, _} ->
+        {:error, :unsure, unsure()}
+
+      # After such an error, Oshaberi can still have the message.
+      {:ok, %{status: status}} = other when status >= 500 or status in [200, 202, 409] ->
+        {:error, message} = failed(other)
+        {:error, :unsure, message}
+
+      other ->
+        failed(other)
     end
   end
 
-  defp delivered(_request, _id, _wait, 0), do: {:error, unsure()}
+  defp delivered(_request, _id, _wait, 0), do: {:error, :unsure, unsure()}
 
   defp delivered(request, id, wait, looks) do
     case Req.get(request, url: "/v1/messages/#{id}") do
@@ -109,7 +133,8 @@ defmodule Koba.Tasks.Publisher do
         :ok
 
       {:ok, %{status: 200, body: %{"status" => "failed"} = body}} ->
-        {:error, "Discord did not accept the message: #{body["error_code"] || "no reason"}"}
+        {:error, :refused,
+         "Discord did not accept the message: #{body["error_code"] || "no reason"}"}
 
       # An uncertain message can still become a delivered one.
       _ ->

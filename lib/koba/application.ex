@@ -57,8 +57,9 @@ defmodule Koba.Application do
   A `Koba.Keeper` holds each part that the pages do not need, so an error of this part never ends Koba.
   """
   def children(start_jido?) do
+    # Jido asks the database at its start, and Koba must also start without an answer.
     [KobaWeb.Telemetry, TwMerge.Cache, Koba.Repo] ++
-      if(start_jido?, do: [Koba.Jido], else: []) ++
+      if(start_jido?, do: [{Keeper, {Koba.Jido, 1_000, 10_000}}], else: []) ++
       [
         {DNSCluster, query: Application.get_env(:koba, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: Koba.PubSub}
@@ -72,6 +73,7 @@ defmodule Koba.Application do
           {Keeper, Koba.Tasks.Supervisor},
           {Keeper, Koba.Tasks.Watcher},
           {Keeper, Koba.Work.Server},
+          {Keeper, Koba.Notices.Keeper},
           {Keeper, Koba.Observer.Once},
           {Keeper, Koba.Observer.Poller},
           {Keeper, Koba.Cleanup.Poller},

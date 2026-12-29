@@ -26,7 +26,7 @@ defmodule KobaWeb.Router do
   scope "/", KobaWeb do
     pipe_through :browser
 
-    live_session :default, on_mount: [KobaWeb.SignedIn, KobaWeb.WorkHook] do
+    live_session :default, on_mount: [KobaWeb.SignedIn, KobaWeb.WorkHook, KobaWeb.NoticeHook] do
       live "/", HomeLive
       live "/repositories", RepositoriesLive
       live "/map", MapLive
@@ -38,6 +38,9 @@ defmodule KobaWeb.Router do
       live "/plan", PlanLive
       live "/agents", AgentsLive
       live "/steps", StepsLive
+      live "/notifications", NoticesLive
+      live "/notifications/:id", NoticeLive, :ticket
+      live "/notifications/:id/rex", NoticeLive, :rex
       live "/models", ModelsLive
       live "/computers", ComputersLive
       live "/computers/:id", ComputerLive
@@ -49,7 +52,7 @@ defmodule KobaWeb.Router do
     pipe_through [:browser, :transcripts]
 
     live_session :transcripts,
-      on_mount: [KobaWeb.SignedIn, KobaWeb.TranscriptAccess, KobaWeb.WorkHook] do
+      on_mount: [KobaWeb.SignedIn, KobaWeb.TranscriptAccess, KobaWeb.WorkHook, KobaWeb.NoticeHook] do
       live "/sessions", SessionsLive
       live "/sessions/:id", SessionLive
     end
@@ -66,7 +69,7 @@ defmodule KobaWeb.Router do
     get "/sign-in/callback", SignInController, :return, log: false
     post "/sign-out", SignInController, :delete, log: false
 
-    live_session :server, on_mount: [KobaWeb.SignedIn, KobaWeb.WorkHook] do
+    live_session :server, on_mount: [KobaWeb.SignedIn, KobaWeb.WorkHook, KobaWeb.NoticeHook] do
       live "/sign-ins", SignInsLive
     end
   end

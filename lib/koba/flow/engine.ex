@@ -92,6 +92,10 @@ defmodule Koba.Flow.Engine do
   end
 
   defp start(run, flow, kind, data) do
+    # Jido starts after the database answers, see `Koba.Application`. The server tries again, as after an outage.
+    if Process.whereis(@jido) == nil,
+      do: raise(DBConnection.ConnectionError, "Jido does not work now")
+
     signal = signal!("koba.run.#{kind}", data, id(run, kind))
     Durable.start(@jido, flow, signal, id: signal.id)
   end

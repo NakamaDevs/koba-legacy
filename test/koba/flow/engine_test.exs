@@ -268,7 +268,9 @@ defmodule Koba.Flow.EngineTest do
     assert notices() == [{"question", 1}]
   end
 
-  test "K48-AC7 a slow command gives one notification, also after a start of Koba", %{root: root} do
+  test "K48-AC7 a slow command gives one notification, also after two starts of Koba", %{
+    root: root
+  } do
     run = middle!(root)
     slow!(root, 7)
     launch!(run)
@@ -278,20 +280,16 @@ defmodule Koba.Flow.EngineTest do
     line = %{event: "slow", text: "One command is slow.", at: System.os_time(:second)}
     File.write!(file, Jason.encode!(line) <> "\n", [:append])
 
-    wait_until(fn ->
-      look()
-      notices() == [{"person", 1}]
-    end)
+    # Koba reads this line at the end of a headless step.
+    for _ <- 1..2 do
+      off!()
+      on!()
+    end
 
-    off!()
-    on!()
-    look()
-    _ = :sys.get_state(Server)
-    assert notices() == [{"person", 1}]
     File.rm!(Path.join(root, "wait"))
     ended(run)
-    # Step 20 waits for the owner, and step 7 is not slow now.
-    refute Enum.any?(Koba.Notices.open(20), &(&1.count > 1))
+    key = "slow:#{attempt.id}"
+    assert [%{count: 1}] = Repo.all(Koba.Notices.Notice) |> Enum.filter(&(&1.key == key))
   end
 
   test "K48-AC5 an answer in the database before a stop is not lost", %{root: root} do
