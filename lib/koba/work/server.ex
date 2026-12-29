@@ -835,7 +835,11 @@ defmodule Koba.Work.Server do
     number =
       if run.number =~ ~r/\A\d+\z/, do: String.to_integer(run.number), else: run.number
 
-    Board.closed_at(run.repository, number)
+    # Linear gives the time with milliseconds, and the column keeps only seconds.
+    case Board.closed_at(run.repository, number) do
+      %DateTime{} = at -> DateTime.truncate(at, :second)
+      other -> other
+    end
   end
 
   defp close(state, %{state: "failed"} = run, closed_at) do

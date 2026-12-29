@@ -98,13 +98,13 @@
 
 ### Fixed
 
+- The work server no longer stops when a closed ticket of Linear has a time with milliseconds.
 - A ticket that closes ends its waiting run and closes its questions. A step that works goes on until it ends.
 - When the worktree of a run is gone, the page says so and offers a new start. Before, a message had no effect.
 - A message that cannot start an agent stays on the page with the reason. "Sent to the agent" comes only after it arrived.
 - Koba does not end a command whose server or other program stopped at the moment when Koba looked at it.
 - The script that runs all tests no longer fills the memory. After the end of its first part it used about 1 GB more each
   second, until the computer was slow, correct tests failed, and macOS ended the script (#98).
-
 ## [0.32.4] - 2026-12-29
 
 ### Changed
