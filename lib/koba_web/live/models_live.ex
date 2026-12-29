@@ -145,7 +145,7 @@ defmodule KobaWeb.ModelsLive do
             a bill. "Corrected" is a try that ended well, but its result was not good enough later.
           </.card_description>
         </.card_header>
-        <.card_content :if={@rows != []}>
+        <.card_content :if={@rows != []} class="overflow-x-auto">
           <.table>
             <.table_header>
               <.table_row>
