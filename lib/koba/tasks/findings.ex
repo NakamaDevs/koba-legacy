@@ -55,8 +55,8 @@ defmodule Koba.Tasks.Findings do
         project: parent,
         task: task,
         count: count,
-        first_at: first_at,
-        last_at: last_at,
+        first_at: utc(first_at),
+        last_at: utc(last_at),
         run: run,
         run_error: error,
         item: last,
@@ -66,7 +66,10 @@ defmodule Koba.Tasks.Findings do
   end
 
   defp closed_by([nil | _]), do: nil
-  defp closed_by([run, at, task]), do: %{run: run, at: at, task: task}
+  defp closed_by([run, at, task]), do: %{run: run, at: utc(at), task: task}
+
+  # A query without a schema gives a time without its zone.
+  defp utc(time), do: time |> DateTime.from_naive!("Etc/UTC") |> DateTime.truncate(:second)
 
   @doc "Adds the end of the last log, from the start of a line."
   def with_log(finding) do
