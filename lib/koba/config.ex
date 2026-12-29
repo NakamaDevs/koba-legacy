@@ -17,6 +17,7 @@ defmodule Koba.Config do
     "github_owners" => [],
     "linear" => %{"workspace" => nil, "teams" => [], "tickets" => "all", "statuses" => %{}},
     "flow" => nil,
+    "first_view" => "cycle",
     "skip_folders" => [],
     "tasks" => [],
     "discord" => nil,
@@ -58,8 +59,8 @@ defmodule Koba.Config do
   @worktrees ".worktrees"
 
   # The order in the file.
-  @order ~w(schema_version github_owners linear flow skip_folders tasks discord url guild threads feed page repositories
-    repository path github_issues linear_projects flow default_branch
+  @order ~w(schema_version github_owners linear flow first_view skip_folders tasks discord url guild threads feed page
+    repositories repository path github_issues linear_projects flow default_branch
     branch_names worktrees sources submodules related branches production_tag workspace teams tickets statuses id name why)
 
   def empty, do: @empty
@@ -99,6 +100,7 @@ defmodule Koba.Config do
          :ok <- list("skip_folders", map["skip_folders"] || [], &is_binary/1, "text"),
          :ok <- flow("flow", map["flow"]),
          :ok <- tickets(linear["tickets"]),
+         :ok <- first_view(map["first_view"] || "cycle"),
          :ok <- meanings("linear.statuses", linear["statuses"]),
          :ok <- tasks(map["tasks"] || []),
          :ok <- discord(map["discord"]),
@@ -165,10 +167,12 @@ defmodule Koba.Config do
     Jason.encode!(ordered(%{config | "repositories" => entries}), pretty: true) <> "\n"
   end
 
-  # No flow, no task, and no Discord is the normal case, so the file does not name them.
+  # The normal case is not in the file.
   defp ordered(%{} = map) do
     map
-    |> Map.reject(&(&1 in [{"flow", nil}, {"tasks", []}, {"discord", nil}]))
+    |> Map.reject(
+      &(&1 in [{"flow", nil}, {"first_view", "cycle"}, {"tasks", []}, {"discord", nil}])
+    )
     |> Enum.map(fn {key, value} -> {key, ordered(value)} end)
     |> Enum.sort_by(fn {key, _} -> {Enum.find_index(@order, &(&1 == key)), key} end)
     |> Jason.OrderedObject.new()
@@ -383,6 +387,9 @@ defmodule Koba.Config do
 
   defp tickets(value) when value in ["all", "active"], do: :ok
   defp tickets(_), do: {:error, ~s(linear.tickets must be "all" or "active")}
+
+  defp first_view(value) when value in ["cycle", "all"], do: :ok
+  defp first_view(_), do: {:error, ~s(first_view must be "cycle" or "all")}
 
   defp meanings(name, %{} = statuses) do
     each(Map.values(statuses), fn status ->

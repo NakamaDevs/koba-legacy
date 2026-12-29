@@ -36,9 +36,9 @@ defmodule Koba.Work.Notice do
     :ok
   end
 
-  @doc "Keeps that a step waits for another person, and shows it."
-  def show(run, text) do
-    tell(run, text, Notices.person(run, text))
+  @doc "Keeps that a step waits, and shows it. `what` is `person`, or `slow` for a slow command."
+  def show(run, text, what \\ "person") do
+    tell(run, text, Notices.waits(run, text, what))
   end
 
   # Shows a notification with the repository and the number. The caller does not wait for it.

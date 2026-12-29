@@ -16,6 +16,8 @@ defmodule Koba.Work.Evidence do
   @version_files ~r{(?:\A|/)(?:CHANGELOG(?:\.\w+)?|VERSION|version\.\w+|mix\.exs|package(?:-lock)?\.json|Cargo\.(?:toml|lock)|pubspec\.yaml|pyproject\.toml)\z}
   # The text of a ticket goes through the arguments of a program, which have a limit.
   @text 30_000
+  # With more changed files than this, a later review is a full one.
+  @short_review 100
 
   def acts?(step), do: step in @acts
 
@@ -175,6 +177,32 @@ defmodule Koba.Work.Evidence do
     checked != nil and reviewed != nil and
       Map.drop(checked, version) ==
         reviewed |> Map.drop(version) |> Map.reject(&on_main?(&1, checked, pushed(attempts)))
+  end
+
+  @doc """
+  What a later review must read: the files with another digest than in the last review, and its open
+  findings. Nil when only a full review is right. See `docs/specs/k50-model-of-a-step.md`.
+  """
+  def last_review(attempts) do
+    counted = Enum.reject(attempts, & &1.old)
+    checks = Attempts.valid(attempts)[9]
+
+    review =
+      counted
+      |> Enum.filter(&(&1.step == 10 and &1.kind == "claude" and &1.state in @good))
+      |> List.last()
+
+    with %{handoff: %{} = handoff, proof: %{"review" => %{"commit" => commit}}} <- review,
+         %{} = reviewed <- digests(review),
+         %{} = now <- digests(checks),
+         true <- checks.position > review.position,
+         files = for({file, _} <- Map.merge(reviewed, now), now[file] != reviewed[file], do: file),
+         true <- length(files) <= @short_review do
+      open = for %{"open" => true} = finding <- handoff["findings"] || [], do: finding
+      %{commit: commit, files: Enum.sort(files), open: open, data: handoff["data"]}
+    else
+      _ -> nil
+    end
   end
 
   defp on_main?({file, digest}, checked, pushed),

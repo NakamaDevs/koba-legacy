@@ -1,7 +1,7 @@
 defmodule Koba.Tickets.ProgressTest do
   use ExUnit.Case, async: true
 
-  alias Koba.Tickets.Progress
+  alias Koba.Tickets.{Finding, Progress}
 
   defp work(commits, changes), do: %{"commits" => commits, "changes" => changes}
 
@@ -87,6 +87,93 @@ defmodule Koba.Tickets.ProgressTest do
     # The board names a step, and local work is stronger.
     assert Progress.at("Awaiting deploy", [], place(:production, "prod-*")).number == 17
     assert Progress.at("In Progress", [work(1, 0)], place(:production, "prod-*")).number == 8
+  end
+
+  defp pull(state, fields \\ %{}) do
+    Map.merge(
+      %{
+        repository: "example-org/shop",
+        number: 5,
+        state: state,
+        reasons: [],
+        signs: [],
+        url: "https://example.test/pull/5",
+        at: ~U[2026-12-20 08:00:00Z]
+      },
+      fields
+    )
+  end
+
+  test "K39-AC3 an open pull request gives the step" do
+    for status <- ["In Progress", "Todo", "Blocked", nil] do
+      at = &Progress.at(status, [work(2, 1)], place(:main, "main"), &1).number
+      assert {status, at.([pull(:open)])} == {status, 10}
+      assert at.([pull(:stuck, %{reasons: ["failed check"]})]) == 10
+      assert at.([pull(:draft)]) == 8
+      # The slowest open part decides.
+      assert at.([pull(:open), pull(:draft)]) == 8
+      # These do not say that work is open.
+      assert at.([pull(:merged), pull(:not_found)]) == 8
+    end
+
+    assert Progress.at("In Progress", [], nil, [pull(:draft)]).number == 8
+    assert Progress.at("Manual testing", [], nil, [pull(:open)]).number == 15
+    assert Progress.at("New status", [], nil, [pull(:open)]) == nil
+  end
+
+  test "K39-AC3 the reason names the pull request and its signs" do
+    reason = &Progress.at("In Progress", [], nil, &1).reason
+
+    assert reason.([pull(:open)]) ==
+             "The pull request example-org/shop #5 is ready for review."
+
+    assert reason.([pull(:open, %{signs: ["approved", "checks passed"]})]) ==
+             "The pull request example-org/shop #5 (approved, checks passed) is ready for review."
+
+    assert reason.([pull(:draft, %{reasons: ["failed check"]}), pull(:open, %{number: 6})]) ==
+             "The pull request example-org/shop #5 (failed check) is a draft."
+
+    assert reason.([pull(:stuck, %{reasons: ["conflict"]}), pull(:open, %{number: 6})]) ==
+             "The pull requests example-org/shop #5 (conflict), example-org/shop #6 are ready for review."
+  end
+
+  @unknown %Finding{state: :unknown, rule: "no_rule_matched"}
+
+  defp finding(work, place, pulls, finding \\ @unknown, status \\ "In Progress"),
+    do: Progress.finding(finding, status, work, place, pulls)
+
+  test "K39-AC1 the evidence gives the state" do
+    for {work, place, pulls, state} <- [
+          {[work(0, 1)], nil, [], :building},
+          {[work(1, 0)], nil, [], :building},
+          {[], nil, [pull(:draft)], :building},
+          {[], nil, [pull(:open)], :verifying},
+          {[], place(:branch, "dev"), [], :verifying},
+          {[], place(:main, "main"), [], :verifying},
+          {[], place(:production, "prod-*"), [], :accepting}
+        ] do
+      found = finding(work, place, pulls)
+      assert {found.state, found.rule, found.waiting_for} == {state, "work_evidence", nil}
+      assert found.quote == Progress.at("In Progress", work, place, pulls).reason
+    end
+
+    # A pull request has a date and an address, and local work has none.
+    assert %{since: ~U[2026-12-20 08:00:00Z], source_url: "https://example.test/pull/5"} =
+             finding([work(1, 0)], nil, [pull(:open)])
+
+    assert %{since: nil, source_url: nil} = finding([work(1, 0)], nil, [])
+    assert finding([], nil, []) == @unknown
+    assert finding([work(0, 0)], nil, [pull(:not_found)]) == @unknown
+    assert finding([work(1, 0)], nil, [], @unknown, nil).state == :building
+  end
+
+  test "K39-AC2 the text and the board are stronger than the evidence" do
+    waits = %Finding{state: :waiting_answer, rule: "owner_action", waiting_for: :person}
+    assert finding([work(1, 0)], nil, [pull(:open)], waits) == waits
+    blocked = %Finding{state: :blocked, rule: "board_status"}
+    assert finding([work(1, 0)], nil, [pull(:open)], blocked, "Blocked") == blocked
+    strange = %Finding{state: :unknown, rule: "unknown_board_status"}
+    assert finding([work(1, 0)], nil, [pull(:open)], strange, "New status") == strange
   end
 
   test "K6 a ticket with no board status gets its step from Git" do

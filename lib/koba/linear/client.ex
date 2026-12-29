@@ -8,9 +8,13 @@ defmodule Koba.Linear.Client do
   alias Koba.Tickets.{Issue, Progress}
 
   @fields """
-  identifier previousIdentifiers title url createdAt startedAt completedAt canceledAt description
+  identifier previousIdentifiers title url createdAt updatedAt startedAt completedAt canceledAt description dueDate
+  cycle { name number isActive }
+  team { cyclesEnabled activeCycle { name number startsAt endsAt } }
   state { name type }
   project { id }
+  assignee { isMe }
+  priority
   labels(first: 20) { nodes { name } }
   attachments(first: 20) { nodes { url } }
   comments(last: 10) { nodes { body url createdAt } }
@@ -19,6 +23,15 @@ defmodule Koba.Linear.Client do
   @open_query """
   query($filter: IssueFilter!, $after: String) {
     issues(first: 50, after: $after, filter: $filter) { pageInfo { hasNextPage endCursor } nodes { #{@fields} } }
+  }
+  """
+
+  @elsewhere_query """
+  query($filter: IssueFilter!, $after: String) {
+    issues(first: 100, after: $after, filter: $filter) {
+      pageInfo { hasNextPage endCursor }
+      nodes { identifier previousIdentifiers title url project { id name } cycle { isActive } }
+    }
   }
   """
 
@@ -105,6 +118,27 @@ defmodule Koba.Linear.Client do
       Map.merge(@open, %{team: %{key: %{eq: team}}, number: %{in: numbers}})
     end)
     |> read_open(linear, options)
+  end
+
+  @doc "The open issues that have none of these projects, as maps with text keys."
+  def elsewhere(projects, linear, options) do
+    other = %{or: [%{project: %{null: true}}, %{project: %{id: %{nin: projects}}}]}
+    active = if linear["tickets"] == "active", do: [@active], else: []
+    filter = Map.put(@open, :and, [other | active])
+
+    with {:ok, nodes} <- pages(@elsewhere_query, %{filter: filter}, "issues", options) do
+      {:ok,
+       for node <- nodes do
+         %{
+           "number" => node["identifier"],
+           "aliases" => node["previousIdentifiers"],
+           "title" => node["title"],
+           "url" => node["url"],
+           "project" => node["project"] && Map.take(node["project"], ~w(id name)),
+           "in_cycle" => node["cycle"]["isActive"] == true
+         }
+       end}
+    end
   end
 
   defp read_open(filters, linear, options) do
@@ -275,12 +309,42 @@ defmodule Koba.Linear.Client do
       labels: Enum.map(node["labels"]["nodes"], & &1["name"]),
       board_status: meaning(node["state"], statuses),
       board_status_at: time(node["startedAt"]) || created_at,
+      assigned: assigned(node["assignee"]),
+      priority: priority(node["priority"]),
+      cycle: cycle(node["team"], node["cycle"]),
+      due: node["dueDate"],
+      updated_at: time(node["updatedAt"]),
       comments:
         for comment <- node["comments"]["nodes"] do
           %{body: comment["body"], url: comment["url"], created_at: time(comment["createdAt"])}
         end
     }
   end
+
+  defp assigned(nil), do: :nobody
+  defp assigned(%{"isMe" => me?}), do: if(me?, do: :me, else: :other)
+
+  # Linear has 0 for no priority, and the type is a float.
+  defp priority(number) when number in 1..4 or number in [1.0, 2.0, 3.0, 4.0], do: trunc(number)
+  defp priority(_), do: nil
+
+  # See `Koba.Cycle`.
+  defp cycle(%{"activeCycle" => %{} = active}, own) do
+    %{
+      "source" => "cycle",
+      "name" => cycle_name(active),
+      "start" => String.slice(active["startsAt"], 0, 10),
+      "end" => String.slice(active["endsAt"], 0, 10),
+      "current" => own["isActive"] == true,
+      "own" => own && cycle_name(own)
+    }
+  end
+
+  defp cycle(%{"cyclesEnabled" => false}, _own), do: %{"source" => nil, "why" => "no_cycles"}
+  defp cycle(_team, _own), do: %{"source" => nil, "why" => "no_current_cycle"}
+
+  # A cycle without a name has only its number, and the type of this number is a float.
+  defp cycle_name(cycle), do: cycle["name"] || "Cycle #{trunc(cycle["number"])}"
 
   @doc "The status of Koba for a state of Linear: from the file, the same name, or the type."
   def meaning(%{"name" => name, "type" => type}, statuses) do

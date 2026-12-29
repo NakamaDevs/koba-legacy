@@ -1,6 +1,6 @@
 # K49: Keep each notification, and ask the owner in Discord
 
-Issues: #86, and part 1 of #104. Release: `v0.29.0`.
+Issues: #86, and part 1 of #104. Release: `v0.31.0`.
 
 ## Goal
 

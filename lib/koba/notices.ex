@@ -90,11 +90,11 @@ defmodule Koba.Notices do
     })
   end
 
-  @doc "Keeps that a step waits for another person."
-  def person(run, text) do
+  @doc "Keeps that a step waits for another person, or that it has a slow command (`slow`)."
+  def waits(run, text, what \\ "person") do
     attempt = run |> Attempts.list() |> Attempts.open()
     id = attempt && attempt.id
-    add(%{key: "person:#{id || run.id}", kind: "person", text: text, subject: id, run: run})
+    add(%{key: "#{what}:#{id || run.id}", kind: "person", text: text, subject: id, run: run})
   end
 
   @doc "Keeps the good end of a review. A bad end gives a warning."

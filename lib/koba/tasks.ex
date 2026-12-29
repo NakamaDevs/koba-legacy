@@ -21,7 +21,10 @@ defmodule Koba.Tasks do
       "name" => "Read the tickets",
       "about" => "Reads the open tickets of GitHub and Linear.",
       "minutes" => @read_minutes,
-      "steps" => [{"tickets", "Read each repository"}],
+      "steps" => [
+        {"tickets", "Read each repository"},
+        {"unplaced", "Read the tickets with no repository"}
+      ],
       "process" => Koba.Observer.Poller
     },
     %{
@@ -150,6 +153,7 @@ defmodule Koba.Tasks do
 
   @sources %{
     "tickets" => "observer/poller.ex",
+    "unplaced" => "unplaced.ex",
     "pulls" => "pulls.ex",
     "file" => "config.ex",
     "repositories" => "workspace.ex",

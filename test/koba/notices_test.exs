@@ -225,4 +225,12 @@ defmodule Koba.NoticesTest do
     assert ["-title", "Title", "-message", "Text", "-open", address] = Enum.take(words, -6)
     assert address =~ ~r{\Ahttp://localhost:\d+/notifications/#{id}\z}
   end
+
+  test "K49-AC2 a slow command and another person are two notifications of one step" do
+    run = run!(7, [mode: "steps", state: "working"], [{7, "claude", "working", []}])
+    Koba.Work.Notice.show(run, "Step 7: A command is slow.", "slow")
+    Koba.Work.Notice.show(run, "Step 7 waits for another person.")
+    assert Enum.sort(for n <- all(), do: {n.text, n.count}) ==
+             [{"Step 7 waits for another person.", 1}, {"Step 7: A command is slow.", 1}]
+  end
 end

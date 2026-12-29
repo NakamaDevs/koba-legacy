@@ -41,6 +41,7 @@ defmodule KobaWeb.Router do
       live "/notifications", NoticesLive
       live "/notifications/:id", NoticeLive, :ticket
       live "/notifications/:id/rex", NoticeLive, :rex
+      live "/models", ModelsLive
       live "/computers", ComputersLive
       live "/computers/:id", ComputerLive
     end

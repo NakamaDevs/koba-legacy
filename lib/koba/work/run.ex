@@ -34,6 +34,11 @@ defmodule Koba.Work.Run do
     field :events, {:array, :map}, default: []
     field :seen, :integer, default: 0
     field :cost, :float, default: 0.0
+    # Since when the next step waits for a place, and the step that the owner selected for it.
+    field :queued_at, :utc_datetime_usec
+    field :queued_step, :integer
+    # The step that a call of the runner names. Only this process has it.
+    field :chosen_step, :integer, virtual: true
     field :started_at, :utc_datetime
     field :changed_at, :utc_datetime
     field :finished_at, :utc_datetime

@@ -44,6 +44,9 @@ defmodule KobaWeb.Endpoint do
     only: KobaWeb.static_paths(),
     raise_on_missing_only: code_reloading?
 
+  # Before the check of the migrations, because it also asks the database.
+  plug KobaWeb.DatabaseDown
+
   # Code reloading can be explicitly enabled under the
   # :code_reloader configuration of your endpoint.
   if code_reloading? do

@@ -86,6 +86,68 @@ defmodule Koba.Linear.ClientTest do
     assert [%{body: "Note", created_at: ~U[2026-12-15 08:00:00Z]}] = two.issue.comments
   end
 
+  test "K39-AC8 says whose ticket it is, and its priority, without a name" do
+    nodes = [
+      issue_node(1, %{assignee: %{isMe: true}, priority: 1}),
+      issue_node(2, %{assignee: %{isMe: false}, priority: 4.0}),
+      issue_node(3, %{assignee: nil, priority: 0})
+    ]
+
+    stub(fn _ -> page(nodes) end)
+    {:ok, found} = Client.open(["p1"], %{}, @options)
+
+    assert Enum.map(found, &{&1.issue.assigned, &1.issue.priority}) ==
+             [{:me, 1}, {:other, 4}, {:nobody, nil}]
+
+    assert_received {:request, %{"query" => query}, _}
+    assert query =~ "assignee { isMe }"
+  end
+
+  test "K47-AC1 says which cycle is the current one, and if the ticket is in it" do
+    cycle = %{
+      number: 12,
+      name: nil,
+      startsAt: "2026-12-22T08:00:00.000Z",
+      endsAt: "2027-01-05T08:00:00.000Z",
+      isActive: true
+    }
+
+    next = %{cycle | number: 13, name: "Next one", isActive: false}
+    team = %{cyclesEnabled: true, activeCycle: cycle}
+
+    nodes = [
+      issue_node(1, %{
+        team: team,
+        cycle: cycle,
+        dueDate: "2026-12-30",
+        updatedAt: "2026-12-28T08:00:00.000Z"
+      }),
+      issue_node(2, %{team: team, cycle: next}),
+      issue_node(3, %{team: team, cycle: nil}),
+      issue_node(4, %{team: %{cyclesEnabled: true, activeCycle: nil}, cycle: nil}),
+      issue_node(5, %{team: %{cyclesEnabled: false, activeCycle: nil}, cycle: nil})
+    ]
+
+    stub(fn _ -> page(nodes) end)
+    {:ok, found} = Client.open(["p1"], %{}, @options)
+    [one, two, three, four, five] = Enum.map(found, & &1.issue)
+
+    assert one.cycle == %{
+             "source" => "cycle",
+             "name" => "Cycle 12",
+             "start" => "2026-12-22",
+             "end" => "2027-01-05",
+             "current" => true,
+             "own" => "Cycle 12"
+           }
+
+    assert {one.due, one.updated_at} == {"2026-12-30", ~U[2026-12-28 08:00:00Z]}
+    assert %{"name" => "Cycle 12", "current" => false, "own" => "Next one"} = two.cycle
+    assert %{"current" => false, "own" => nil} = three.cycle
+    assert four.cycle == %{"source" => nil, "why" => "no_current_cycle"}
+    assert five.cycle == %{"source" => nil, "why" => "no_cycles"}
+  end
+
   test "a status gets its meaning from the file, a known name, or its type" do
     states = [
       {"Ready for QA", "started"},
@@ -115,6 +177,58 @@ defmodule Koba.Linear.ClientTest do
     assert_received {:request, %{"variables" => %{"filter" => %{"or" => [cycle, state]}}}, _}
     assert cycle == %{"cycle" => %{"isActive" => %{"eq" => true}}}
     assert state == %{"state" => %{"type" => %{"eq" => "started"}}}
+  end
+
+  test "K39-AC5 reads the open issues that have no project of the file" do
+    node = fn number, project ->
+      number |> issue_node() |> Map.put(:project, project)
+    end
+
+    stub(fn
+      %{"after" => nil} ->
+        page([node.(1, nil)], "next")
+
+      %{"after" => "next"} ->
+        page([Map.put(node.(2, %{id: "p9", name: "Shop"}), :cycle, %{isActive: true})])
+    end)
+
+    assert Client.elsewhere(["p1"], %{}, @options) ==
+             {:ok,
+              [
+                %{
+                  "number" => "APP-1",
+                  "aliases" => [],
+                  "title" => "Synthetic 1",
+                  "url" => "https://example.test/APP-1",
+                  "project" => nil,
+                  "in_cycle" => false
+                },
+                %{
+                  "number" => "APP-2",
+                  "aliases" => [],
+                  "title" => "Synthetic 2",
+                  "url" => "https://example.test/APP-2",
+                  "project" => %{"id" => "p9", "name" => "Shop"},
+                  "in_cycle" => true
+                }
+              ]}
+
+    assert_received {:request, %{"query" => query, "variables" => %{"filter" => filter}}, _}
+    refute query =~ "mutation"
+    assert filter["state"] == %{"type" => %{"nin" => ~w(completed canceled duplicate)}}
+
+    other = %{
+      "or" => [%{"project" => %{"null" => true}}, %{"project" => %{"id" => %{"nin" => ["p1"]}}}]
+    }
+
+    assert filter["and"] == [other]
+  end
+
+  test "K39-AC5 reads only the active ones when the file says so" do
+    stub(fn _ -> page([]) end)
+    assert {:ok, []} = Client.elsewhere([], %{"tickets" => "active"}, @options)
+    assert_received {:request, %{"variables" => %{"filter" => %{"and" => [_, active]}}}, _}
+    assert %{"or" => [%{"cycle" => _}, %{"state" => _}]} = active
   end
 
   test "K8-AC2 reads issues by number, a hundred at a time" do

@@ -1,10 +1,17 @@
 defmodule Koba.Work.Setting do
-  @moduledoc "The default place of an agent, and the folder of the repositories on each server."
+  @moduledoc "The default place of an agent, the folder of the repositories on each server, and the models."
   use Ecto.Schema
 
   schema "work_settings" do
     field :place, :string, default: "headless"
     field :server, :string
     field :folders, :map, default: %{}
+    # The places for the heavy steps, and the load above which they wait. See `Koba.Work.Heavy`.
+    field :heavy_steps, :integer, default: 2
+    field :load_limit, :integer
+
+    # The model of each step, and if a later review reads only what changed. See `Koba.Work.Models`.
+    field :models, :map, default: %{}
+    field :short_reviews, :boolean, default: false
   end
 end

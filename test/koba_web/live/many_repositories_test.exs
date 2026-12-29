@@ -214,7 +214,8 @@ defmodule KobaWeb.ManyRepositoriesTest do
           title: "Linear #{n}",
           url: "https://example.test/APP-#{n}",
           created_at: ~U[2026-12-14 08:00:00Z],
-          board_status: if(n == 160, do: "In review", else: "Todo")
+          board_status: "Todo",
+          priority: if(n == 160, do: 1)
         }
       end
 
