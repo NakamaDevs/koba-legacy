@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.31.1] - 2026-12-29
+
 ### Fixed
 
 - A step that waits for its turn now says "in the queue", which tickets are first, and that you accepted the results. Its

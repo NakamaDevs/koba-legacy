@@ -1,6 +1,6 @@
 # K43: End a command that waits for an input, and go on with the step
 
-Issue: #96. Release: not decided. State: in work. This spec adds to the watch of
+Issue: #96. Release: `v0.29.0`. State: done. This spec adds to the watch of
 [K23](k23-steps-to-the-end.md).
 
 ## Goal
@@ -74,4 +74,5 @@ Scenario: K43-AC6 The owner gets the notification
 
 ## Proof
 
-The tests are in `test/koba/command_watch_test.exs`, with the identifiers in their names.
+The tests are in `test/koba/command_watch_test.exs`, with the identifiers in their names. A trial with a real agent is in
+[a comment of #96](https://github.com/NakamaDevs/koba/issues/96#issuecomment-8176643374), with its limits.
