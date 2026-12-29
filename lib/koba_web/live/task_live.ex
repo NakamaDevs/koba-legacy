@@ -671,32 +671,34 @@ defmodule KobaWeb.TaskLive do
               </span>
             </.link>
           </div>
-          <.table :if={@metrics != []} id="check-metrics">
-            <.table_header>
-              <.table_row>
-                <.table_head>Check</.table_head>
-                <.table_head>Last result</.table_head>
-                <.table_head class="text-right">Last time</.table_head>
-                <.table_head class="text-right">Usual time</.table_head>
-                <.table_head class="text-right">Failures</.table_head>
-              </.table_row>
-            </.table_header>
-            <.table_body>
-              <.table_row :for={check <- @metrics} data-metric={check.subject}>
-                <.table_cell class="min-w-48">{check.subject}</.table_cell>
-                <.table_cell><.task_state state={check.state} /></.table_cell>
-                <.table_cell class="text-right whitespace-nowrap tabular-nums">
-                  {Tasks.time_text(check.last)}
-                </.table_cell>
-                <.table_cell class="text-right whitespace-nowrap tabular-nums">
-                  {Tasks.time_text(check.usual)}
-                </.table_cell>
-                <.table_cell class="text-right whitespace-nowrap tabular-nums">
-                  {check.failed} of {check.count}
-                </.table_cell>
-              </.table_row>
-            </.table_body>
-          </.table>
+          <div :if={@metrics != []} class="overflow-x-auto">
+            <.table id="check-metrics">
+              <.table_header>
+                <.table_row>
+                  <.table_head>Check</.table_head>
+                  <.table_head>Last result</.table_head>
+                  <.table_head class="text-right">Last time</.table_head>
+                  <.table_head class="text-right">Usual time</.table_head>
+                  <.table_head class="text-right">Failures</.table_head>
+                </.table_row>
+              </.table_header>
+              <.table_body>
+                <.table_row :for={check <- @metrics} data-metric={check.subject}>
+                  <.table_cell class="min-w-48">{check.subject}</.table_cell>
+                  <.table_cell><.task_state state={check.state} /></.table_cell>
+                  <.table_cell class="text-right whitespace-nowrap tabular-nums">
+                    {Tasks.time_text(check.last)}
+                  </.table_cell>
+                  <.table_cell class="text-right whitespace-nowrap tabular-nums">
+                    {Tasks.time_text(check.usual)}
+                  </.table_cell>
+                  <.table_cell class="text-right whitespace-nowrap tabular-nums">
+                    {check.failed} of {check.count}
+                  </.table_cell>
+                </.table_row>
+              </.table_body>
+            </.table>
+          </div>
         </.card_content>
       </.card>
 
