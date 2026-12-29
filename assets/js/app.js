@@ -25,7 +25,7 @@ import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/koba"
 import topbar from "../vendor/topbar"
 import SaladUI from "salad_ui"
-import "salad_ui/components/dialog"
+import {keepDialog} from "./dialog"
 import "salad_ui/components/dropdown_menu"
 import {RepositoryMenu} from "./repository_menu"
 
@@ -36,6 +36,7 @@ const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: server ? undefined : 2500,
   params: {_csrf_token: csrfToken},
   hooks: {...colocatedHooks, SaladUI: SaladUI.SaladUIHook, RepositoryMenu},
+  dom: {onBeforeElUpdated: keepDialog},
 })
 
 // Show progress bar on live navigation and form submits
