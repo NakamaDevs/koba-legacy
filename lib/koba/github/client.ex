@@ -67,7 +67,7 @@ defmodule Koba.GitHub.Client do
       repositories(first: 25, after: $after, ownerAffiliations: OWNER, orderBy: {field: PUSHED_AT, direction: DESC}) {
         pageInfo { hasNextPage endCursor }
         nodes {
-          nameWithOwner url isArchived pushedAt
+          nameWithOwner url isPrivate isArchived pushedAt
           issues(states: OPEN) { totalCount }
           pullRequests(states: OPEN) { totalCount }
           defaultBranchRef { target { ... on Commit { history(since: $since) { totalCount } } } }
@@ -274,6 +274,7 @@ defmodule Koba.GitHub.Client do
       "repository" => node["nameWithOwner"],
       "url" => node["url"],
       "archived" => node["isArchived"],
+      "private" => node["isPrivate"],
       "pushed_at" => node["pushedAt"],
       "issues" => node["issues"]["totalCount"],
       "pulls" => node["pullRequests"]["totalCount"],
