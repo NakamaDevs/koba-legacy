@@ -42,7 +42,7 @@ defmodule KobaWeb.NoticeLive do
     socket =
       case result do
         {:ok, :ok} ->
-          put_flash(socket, :info, "The Rex app shows the tab of this run")
+          put_flash(socket, :info, "The Rex app shows this run")
 
         {:ok, :closed} ->
           text = "The tab of this run is closed. The Rex app shows the session of the ticket."

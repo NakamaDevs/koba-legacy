@@ -117,7 +117,7 @@ defmodule KobaWeb.NoticesLive do
         <p class="font-medium break-words">{@project.repository}</p>
         <p class="text-xs text-muted-foreground">
           {place(@project.place)}. {if @project.private?,
-            do: "Private: only the number and the kind.",
+            do: "Private: the number, the kind, and the links.",
             else: "Public: the ticket, the question, and the link."}
         </p>
       </div>

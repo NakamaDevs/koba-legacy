@@ -127,7 +127,7 @@ defmodule KobaWeb.NoticesLiveTest do
   test "K49-AC7 the owner turns a repository on and off", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/notifications")
     row = "#discord-example-repo"
-    assert has_element?(view, "#{row}[data-on=false]", "Private: only the number and the kind")
+    assert has_element?(view, "#{row}[data-on=false]", "Private: the number, the kind, and the links")
     assert has_element?(view, "#{row}", "Thread: repo")
     assert has_element?(view, "#no-page") or has_element?(view, "#discord-problem")
     # Without a thread and a feed, there is no place for the messages.
