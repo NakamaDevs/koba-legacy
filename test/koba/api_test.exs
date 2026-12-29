@@ -44,8 +44,19 @@ defmodule Koba.ApiTest do
     assert Enum.sort(Ash.Domain.Info.resources(Koba.Api)) == [State, Tools]
 
     names = fn resource -> Enum.sort(Enum.map(Ash.Resource.Info.actions(resource), & &1.name)) end
-    assert names.(State) == [:answer, :questions, :start, :status, :stop, :ticket, :tickets]
-    assert names.(Tools) == [:questions, :start, :status, :ticket, :tickets]
+
+    assert names.(State) == [
+             :answer,
+             :page,
+             :questions,
+             :start,
+             :status,
+             :stop,
+             :ticket,
+             :tickets
+           ]
+
+    assert names.(Tools) == [:page, :questions, :start, :status, :ticket, :tickets]
 
     for resource <- [State, Tools] do
       actions = Ash.Resource.Info.actions(resource)

@@ -8,7 +8,8 @@ defmodule KobaWeb.ApiTest do
 
   alias Koba.{Repo, Trackers}
 
-  @addresses ~w(/api/status /api/tickets /api/tickets/example/repo/1 /api/questions)
+  @addresses ~w(/api/status /api/tickets /api/tickets/example/repo/1 /api/questions) ++
+               ~w(/api/pages /api/pages/home /api/pages/errors?state=all)
   @acts ~w(/api/tickets/example/repo/1/start /api/tickets/example/repo/1/stop /api/questions/1/answer) ++
           ~w(/api/mcp)
   @no_key %{
@@ -56,7 +57,7 @@ defmodule KobaWeb.ApiTest do
     assert actions() == [:status]
 
     for address <- @addresses, do: good |> get(address) |> body(200)
-    assert actions() == [:status, :tickets, :ticket, :questions]
+    assert actions() == [:status, :tickets, :ticket, :questions, :page, :page, :page]
   end
 
   test "K29-AC1 a real request with the type application/json", %{key: key} do
@@ -71,7 +72,8 @@ defmodule KobaWeb.ApiTest do
   end
 
   test "K29-AC2 a filter, a sort, or a selection changes nothing", %{good: good} do
-    for address <- @addresses do
+    # An address of K52 refuses a field that it does not know. See K52-AC9.
+    for address <- @addresses, not String.starts_with?(address, "/api/pages") do
       plain = good |> get(address) |> body(200)
 
       for query <- [
@@ -588,5 +590,36 @@ defmodule KobaWeb.ApiTest do
 
     good |> get("/api/status") |> body(200)
     assert actions() == [:status]
+  end
+
+  test "K52-AC9 a wrong address of a page is an error without its value", %{good: good} do
+    for query <- [
+          "/none",
+          "/home?SECRET=1",
+          "/home?name=tickets",
+          "/home?cycle=SECRET",
+          "/home?cycle[]=all",
+          "/home?offset=1",
+          "/tickets?part=tickets&offset=-1",
+          "/tickets?repository=%20",
+          "/tickets?repository=%00",
+          "/log?item=SECRET",
+          "/task",
+          "?cycle=all"
+        ] do
+      answer = good |> get("/api/pages" <> query) |> body(400)
+      assert answer["error"]["code"] == "wrong_address"
+      refute inspect(answer) =~ "SECRET"
+    end
+
+    assert actions() == []
+
+    assert %{"error" => %{"code" => "not_found"}} =
+             good |> get("/api/pages/log?item=99") |> body(404)
+
+    assert %{"error" => %{"code" => "no_address"}} = good |> get("/api/pages/home/x") |> body(404)
+
+    assert %{"error" => %{"code" => "only_get"}} =
+             good |> post("/api/pages/home", %{}) |> body(405)
   end
 end

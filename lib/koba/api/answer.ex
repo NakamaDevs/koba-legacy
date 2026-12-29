@@ -100,14 +100,16 @@ defmodule Koba.Api.Answer do
   def clean(text) when is_binary(text), do: String.replace(text, @path, "[path]")
   def clean(nil), do: nil
 
-  defp work, do: %{active: Work.active(), asking: Work.asking()}
+  @doc "The agents, as `KobaWeb.WorkHook` gives them to a page."
+  def work, do: %{active: Work.active(), asking: Work.asking()}
   defp board(only, work), do: only |> Board.report() |> Board.with_agents(work)
 
   @doc "GitHub has 7, and Linear has APP-7."
   def number(number),
     do: if(number =~ ~r/\A\d+\z/, do: String.to_integer(number), else: number)
 
-  defp about(ticket, step) do
+  @doc "The fields that each list of tickets has."
+  def about(ticket, step) do
     %{
       repository: ticket.repository,
       number: ticket.number,

@@ -1,0 +1,79 @@
+defmodule KobaWeb.PagesRuleTest do
+  @moduledoc """
+  What a page of Koba shows, MCP can read. See `docs/specs/k52-read-everything-through-mcp.md`.
+
+  A new page needs an entry in `Koba.Api.Pages`. A new card, or a new component with data, needs a line in
+  `shows` of this entry, with the part that has the same data.
+  """
+  use ExUnit.Case, async: true
+
+  alias Koba.Api.Pages
+
+  # Later parts of K52 empty this list.
+  @later ~w(/repositories /map /repository-tasks /tickets/:owner/:name/:number /plan /agents /steps /computers
+            /computers/:id /sessions /sessions/:id /sign-ins)
+
+  # These components have no data of their own, or they are a part of the row of a card.
+  @small ~w(button card_content card_description card_header card_title progress lucide link table table_body
+            table_cell table_head table_header table_row badge alert alert_title alert_description
+            task_state state_badge step wait_label pulls local_work plan_line repository_name work_button)
+
+  defp views do
+    for %{
+          plug: Phoenix.LiveView.Plug,
+          path: path,
+          metadata: %{phoenix_live_view: {view, _, _, _}}
+        } <-
+          KobaWeb.Router.__routes__(),
+        not String.starts_with?(path, "/dev"),
+        do: {path, view}
+  end
+
+  defp code(view), do: File.read!(view.module_info(:compile)[:source])
+
+  # The IDs of the cards, and the components that are not in this file and that are not small.
+  defp shown(code) do
+    cards =
+      for [tag] <- Regex.scan(~r/<\.card(?=[\s>])(?:[^>{]|\{[^}]*\})*>/, code) do
+        case Regex.run(~r/\sid="([^"]+)"/, tag) do
+          [_, id] -> id
+          nil -> "a card without an ID: " <> tag
+        end
+      end
+
+    own = for [_, name] <- Regex.scan(~r/defp (\w+)\(assigns\)/, code), do: name
+
+    other =
+      for [_, name] <- Regex.scan(~r/<\.(\w+)/, code),
+          name not in ["card" | own ++ @small],
+          do: "." <> name
+
+    Enum.uniq(cards ++ other)
+  end
+
+  test "K52-AC1 each page has an entry" do
+    known = Pages.all() |> Enum.map(& &1.address) |> Enum.uniq()
+    paths = views() |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+    assert Enum.sort(paths -- known) == Enum.sort(@later)
+    assert known -- paths == []
+  end
+
+  test "K52-AC1 each card of a page has a part with the same data" do
+    for {path, view} <- views(), path not in @later do
+      entries = Enum.filter(Pages.all(), &(&1.address == path))
+      shows = for entry <- entries, {name, part} <- entry.shows, do: {name, part, entry}
+      names = Enum.map(shows, &elem(&1, 0))
+
+      assert Enum.sort(shown(code(view))) == Enum.sort(names),
+             "#{inspect(view)} and the entries of #{path} in Koba.Api.Pages are not the same"
+
+      for {name, part, entry} <- shows,
+          do: assert(part in ["summary" | entry.parts], "#{path} #{name}: no part #{part}")
+    end
+  end
+
+  test "K52-AC1 the test sees a new card and a new component" do
+    code = ~s(<.card id="new"><.new_list /></.card><.card :if={@a > 1} class="x"></.card>)
+    assert ["new", "a card without an ID: " <> _, ".new_list"] = shown(code)
+  end
+end
