@@ -8,6 +8,7 @@ defmodule Koba.Work.Story do
 
   alias Koba.Repo
   alias Koba.Tickets.Progress
+  alias Koba.Work
   alias Koba.Work.{Attempts, Decision, Evidence, Questions}
 
   @doc "The steps, the current attempt, and the open questions of a run with steps, or nil."
@@ -30,20 +31,29 @@ defmodule Koba.Work.Story do
         do: 20,
         else: valid |> Enum.map(& &1.step) |> Enum.max(fn -> 0 end)
 
+    # A step in the queue has no attempt yet. The result of the try before is not its state.
+    queued = if Work.queued?(run) and Attempts.open(attempts) == nil, do: run.step
+    last = max(last, queued || 0)
+
     steps =
       for {number, name} <- Progress.steps() do
         tries = Enum.filter(attempts, &(&1.step == number))
         current = tries |> Enum.reject(& &1.old) |> List.last()
         ids = for attempt <- tries, not attempt.old, do: attempt.id
+        queued? = number == queued
 
         %{
           number: number,
           name: name,
-          state: number |> state(current, answers, first, last) |> working(run),
-          attempt: current,
+          state:
+            if(queued?,
+              do: "queued",
+              else: number |> state(current, answers, first, last) |> working(run)
+            ),
+          attempt: if(!queued?, do: current),
           tries: Enum.map(tries, &{Attempts.label(attempts, &1), &1}),
           tab: tab(attempts, number),
-          summary: summary(current),
+          summary: if(queued?, do: queued(run, current, answers), else: summary(current)),
           decisions: Enum.filter(decisions, &(&1.attempt_id in ids)),
           answers: if(number == 4, do: answers, else: [])
         }
@@ -79,6 +89,18 @@ defmodule Koba.Work.Story do
   # The hooks of a headless session change the run at once, and its attempt only at the end.
   defp working("starting", %{state: "working"}), do: "working"
   defp working(state, _run), do: state
+
+  # Directly after a yes to the results, the owner must see that Koba has the answer.
+  defp queued(run, attempt, answers) do
+    accepted? =
+      Enum.any?(
+        answers,
+        &(&1.reason == "koba:results" and &1.answer == "Accept" and attempt != nil and
+            &1.attempt_id == attempt.id)
+      )
+
+    if(accepted?, do: "You accepted the results. ", else: "") <> (run.message || "")
+  end
 
   # The message of step 20 is the full report, and the page shows it in another place.
   defp summary(nil), do: nil

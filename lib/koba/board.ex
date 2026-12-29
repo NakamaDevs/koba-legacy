@@ -157,7 +157,12 @@ defmodule Koba.Board do
           {"agent_done", :done, nil, "The agent says that it is done."}
 
         :works ->
-          {"agent_step", Progress.state(step), :agent, "The agent works at step #{step}."}
+          text =
+            if Work.queued?(run),
+              do: run.message || "Step #{step} is in the queue.",
+              else: "The agent works at step #{step}."
+
+          {"agent_step", Progress.state(step), :agent, text}
 
         _ ->
           {"agent_step", Progress.state(step), :person,

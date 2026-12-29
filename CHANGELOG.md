@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A step that waits for its turn now says "in the queue", which tickets are first, and that you accepted the results. Its
+  row no longer shows the result of the try before, such as "sent back".
+
 ## [0.31.0] - 2026-12-28
 
 ### Added

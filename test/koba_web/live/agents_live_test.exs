@@ -77,7 +77,7 @@ defmodule KobaWeb.AgentsLiveTest do
 
     {:ok, view, _} = live(conn, ~p"/agents")
     assert has_element?(view, "#heavy [data-heavy=waits]", "waits for its turn")
-    assert has_element?(view, "[data-run='#{run.id}'] [data-phase=queued]", "waits for a place")
+    assert has_element?(view, "[data-run='#{run.id}'] [data-phase=queued]", "in the queue")
     assert has_element?(view, "#heavy-load")
     view |> form("#heavy-form", heavy: %{places: "3", load: "70"}) |> render_submit()
     assert has_element?(view, "#heavy-places", "for 3 places")

@@ -21,7 +21,7 @@ defmodule KobaWeb.WorkComponents do
       {"works", "lucide-loader-circle motion-safe:animate-spin", @blue,
        "The agent works. You have nothing to do."},
     queued:
-      {"waits for a place", "lucide-hourglass", @stone,
+      {"in the queue", "lucide-hourglass", @stone,
        "Koba starts the next step by itself. You have nothing to do."},
     paused:
       {"paused", "lucide-circle-pause", @stone,

@@ -33,6 +33,7 @@ defmodule KobaWeb.StoryComponents do
   @states %{
     "starting" => {"starts", "lucide-loader-circle motion-safe:animate-spin", @blue},
     "working" => {"works now", "lucide-loader-circle motion-safe:animate-spin", @blue},
+    "queued" => {"in the queue", "lucide-clock", @blue},
     "waits" => {"waits for another person", "lucide-clock", @amber},
     "done" => {"done", "lucide-circle-check", @green},
     "answered" => {"you answered", "lucide-circle-check", @green},

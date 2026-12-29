@@ -61,8 +61,11 @@ defmodule Koba.HeavyTest do
     [a, b, c] = for number <- [1, 2, 3], do: start!(root, number)
     wait_until(fn -> length(Heavy.working()) == 2 and length(Heavy.waiting()) == 1 end)
     [last] = Heavy.waiting()
-    assert last.message =~ "Step 9 waits for a free place. These heavy steps work now:"
-    assert last.message =~ "(step 9)"
+
+    assert last.message =~
+             "Step 9 is in the queue. Koba does only a few heavy steps at the same time"
+
+    assert last.message =~ "are first."
     assert Work.queued?(last)
     # A program outside knows no new word.
     assert Work.phase(last, []) == :works
@@ -87,7 +90,7 @@ defmodule Koba.HeavyTest do
     waits!(b)
     c = start!(root, 3)
     waits!(c)
-    assert Work.get(c.id).message =~ "waits"
+    assert Work.get(c.id).message =~ "is in the queue"
 
     stop_supervised!(Server)
     start_supervised!({Server, tick: nil})
@@ -145,7 +148,7 @@ defmodule Koba.HeavyTest do
     assert Heavy.reason(here, %{load: nil, processor: nil}, [], [], {1, 50}) == nil
     other = %{here | id: "c"}
     assert Heavy.reason(here, calm, [], [other, here], {1, 50}) == {:turn, 1}
-    assert Heavy.text(9, {:turn, 1}) == "Step 9 waits for its turn. 1 ticket is before it."
+    assert Heavy.text(9, {:turn, 1}) == "Step 9 is in the queue. 1 ticket is before it."
     refute Heavy.heavy?(9, "fix")
     assert is_float(Heavy.load())
   end

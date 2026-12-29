@@ -7,7 +7,7 @@ defmodule KobaWeb.StoryLiveTest do
 
   alias Koba.{Observer, Repo, Work}
   alias Koba.Tickets.Issue
-  alias Koba.Work.{Attempts, Decision, Questions, Run}
+  alias Koba.Work.{Attempts, Decision, Question, Questions, Run}
 
   @page "/tickets/example/repo/1"
   @now ~U[2026-12-26 10:00:00Z]
@@ -275,6 +275,51 @@ defmodule KobaWeb.StoryLiveTest do
     assert has_element?(view, "#run-step-12-more", "12 Push to main: sent back")
     assert has_element?(view, "#run-step-9-more", "09 Local checks, fix 1: corrected")
     assert has_element?(view, "#earlier-steps", "1. Backlog")
+  end
+
+  test "a step in the queue does not show the result of the try before", %{conn: conn} do
+    run =
+      run!(
+        [
+          state: "starting",
+          step: 12,
+          queued_at: ~U[2026-12-26 11:00:00.000000Z],
+          message: "Step 12 is in the queue. example/other #2 is first."
+        ],
+        [
+          {10, "claude", "done", said("No finding.")},
+          {12, "program", "returned", [message: "Koba did not start this: 1 point"]}
+        ]
+      )
+
+    attempt = List.last(Attempts.list(run))
+
+    Repo.insert!(%Question{
+      run_id: run.id,
+      attempt_id: attempt.id,
+      repository: run.repository,
+      number: run.number,
+      step: 12,
+      needed_step: 12,
+      line: 1,
+      position: 9,
+      reason: "koba:results",
+      parts: %{"question" => "Do you accept what it saw?"},
+      state: "answered",
+      answer: "Accept",
+      closed_by: "answer",
+      asked_at: @now,
+      closed_at: @now
+    })
+
+    {:ok, view, _html} = live(conn, @page)
+    row = "#run-step-12[data-step-state=queued]"
+    assert has_element?(view, row, "in the queue")
+    assert has_element?(view, row, "You accepted the results. Step 12 is in the queue.")
+    refute has_element?(view, "#run-step-12", "sent back")
+    refute has_element?(view, "#run-step-12 [data-summary]", "Koba did not start this")
+    assert has_element?(view, "#agent-state", "You have nothing to do.")
+    refute render(view) =~ "The agent works at step 12."
   end
 
   test "K50-AC2 the page shows the model of each try", %{conn: conn} do

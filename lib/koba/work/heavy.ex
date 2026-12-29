@@ -130,12 +130,18 @@ defmodule Koba.Work.Heavy do
 
   @doc "What the page says about a step that waits."
   def text(step, {:places, working}) do
-    names = Enum.map_join(working, ", ", fn {run, step} -> "#{name(run)} (step #{step})" end)
-    "Step #{step} waits for a free place. These heavy steps work now: #{names}."
+    {names, are} =
+      case Enum.map(working, fn {run, _step} -> name(run) end) do
+        [one] -> {one, "is"}
+        many -> {Enum.join(Enum.drop(many, -1), ", ") <> " and " <> List.last(many), "are"}
+      end
+
+    "Step #{step} is in the queue. Koba does only a few heavy steps at the same time, for example tests. " <>
+      "#{names} #{are} first."
   end
 
-  def text(step, {:turn, 1}), do: "Step #{step} waits for its turn. 1 ticket is before it."
-  def text(step, {:turn, n}), do: "Step #{step} waits for its turn. #{n} tickets are before it."
+  def text(step, {:turn, 1}), do: "Step #{step} is in the queue. 1 ticket is before it."
+  def text(step, {:turn, n}), do: "Step #{step} is in the queue. #{n} tickets are before it."
 
   def text(step, {:load, highest}),
     do: "Step #{step} waits until this computer is less busy. Its load is above #{highest}."
