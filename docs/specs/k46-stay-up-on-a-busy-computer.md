@@ -50,7 +50,7 @@ On 2026-12-28 the load of the computer was more than 180, and the database did n
     has its own places.
 12. **The load is a second gate, only for this computer.** On macOS the load can be high while much of the processor is
     free. So a step waits when the load is above the limit and 80% of the processor is busy. The limit is a setting.
-    Without a value it is 6 for each core.
+    Without a value it is 6 for each core of the computer.
 13. **The database keeps the order,** so a new start of Koba keeps it too. The first run that waits starts first.
 14. **One process at a time asks for a place,** with a lock of PostgreSQL in the transaction that starts the step.
 15. **Koba looks for a free place each 15 seconds.** The page of the ticket and the page Agents say for what a step waits.

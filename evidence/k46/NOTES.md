@@ -31,3 +31,9 @@ is saved, and the next step starts one time.
 | TERM to the script | Koba ended, the script ended, and nothing started again |
 
 The page of the outage has no horizontal scroll at a width of 375 pixels, measured in a frame of this width in Chrome.
+
+## The page Agents and a step that waits
+
+Four synthetic runs in the preview, two at work and two that wait. The page Agents and the page of a ticket have no
+horizontal scroll at 375 pixels. The table of the folders had one before, and now it scrolls by itself.
+Pictures: `agents-1280.png`, `agents-375.png`, `ticket-waits-1280.png`, `ticket-waits-375.png`.
