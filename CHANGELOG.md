@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-28
+
+### Added
+
+- Koba updates and restarts in seconds, also while agents work. `mise run local:update` builds a release while the old
+  one works, makes a backup before a migration, and shows how long Koba gave no answer. `mise run local:back` goes to the
+  version before. See `docs/local.md`.
+- With `KOBA_DURABLE_STEPS=on`, a step goes on when Koba stops, and Koba finds it again. It is off at the start, and it is
+  only for runs with steps.
+- A queue of tickets on the page Agents. Koba starts the next ticket when a place is free: two at the same time, and one
+  for each repository. You can change the order, wait for another ticket, pause, and set a highest cost for a day. It
+  stops after three failures. A new queue is paused.
+- Koba keeps each notification until you act. The bell and the page Notifications show them.
+- Koba can send a question or a failed run to the Discord thread of its project. It is off for each repository until you
+  turn it on. A private ticket gives only its number, the kind, and the links.
+- A notification opens its ticket, and can show the run in the Rex app. With `terminal-notifier`, a click on a
+  notification of macOS does the same.
+- MCP, the API, and `koba page` read what the pages of Koba show. They do not give the title or the text of a session.
+- `koba errors` shows what failed in the tasks, one time for each failure, with the end of its log.
+- Each page shows the version of Koba.
+- A second Koba with the same database does not start.
+
+### Fixed
+
+- Two saves of the settings at the same time keep both changes.
+- A stop during the wait for a limit of Claude also holds when the process of the step stays.
+- The tables of the tasks stay in their cards on a small screen.
+- In a development copy, the browser loads a changed page or style again.
+
 ## [0.30.0] - 2026-12-28
 
 ### Added
