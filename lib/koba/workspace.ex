@@ -135,7 +135,10 @@ defmodule Koba.Workspace do
     }
   end
 
-  @doc "Adds the repository, the local work, the pull requests, the place, and the step to its tickets."
+  @doc """
+  Adds the repository, the local work, the pull requests, the place, and the step to its tickets. This
+  evidence also gives the state when the tracker does not.
+  """
   def with_progress(repository, tickets, local \\ local_tickets(), index \\ Pulls.index()) do
     local = local[String.downcase(repository)] || %{}
 
@@ -151,7 +154,8 @@ defmodule Koba.Workspace do
         pulls: pulls,
         place: place,
         fetched_at: time(local["fetched_at"]),
-        step: Progress.at(ticket.board_status, work, place)
+        finding: Progress.finding(ticket.finding, ticket.board_status, work, place, pulls),
+        step: Progress.at(ticket.board_status, work, place, pulls)
       })
     end
   end

@@ -79,12 +79,34 @@ defmodule Koba.Pulls do
   end
 
   @doc "All pull requests, by each key that a ticket can have. See `of/3`."
-  def index do
-    for pull <- placed(),
-        key <- keys(pull),
-        reduce: %{} do
+  def index, do: index(placed())
+
+  @doc "The same with only the open ones. It is fast, because they have no place."
+  def open_index, do: index(open())
+
+  defp index(pulls) do
+    for pull <- pulls, key <- keys(pull), reduce: %{} do
       index -> Map.update(index, key, [pull], &[pull | &1])
     end
+  end
+
+  @doc "The repository and the number of each Linear ticket that an open pull request names."
+  def open_numbers(teams) do
+    teams = Enum.map(teams, &String.downcase/1)
+
+    for pull <- open(),
+        key <- keys(pull),
+        [_, team] <- [Regex.run(~r/\A([a-z][a-z\d]*)-\d+\z/, key)],
+        team in teams,
+        uniq: true,
+        do: {pull["repository"], String.upcase(key)}
+  end
+
+  defp open do
+    for read <- Repo.all(Read),
+        pull <- read.pulls,
+        !pull["merged_at"],
+        do: Map.put(pull, "repository", read.repository)
   end
 
   @doc "The merged pull requests of each repository, with their place. The names are in lower case."
@@ -185,6 +207,7 @@ defmodule Koba.Pulls do
       state: state(pull, reasons),
       place: pull["place"],
       reasons: reasons,
+      signs: signs(pull),
       at: time(pull["merged_at"] || pull["updated_at"])
     }
   end
@@ -202,6 +225,7 @@ defmodule Koba.Pulls do
       state: :not_found,
       place: nil,
       reasons: [],
+      signs: [],
       at: nil
     }
   end
@@ -222,6 +246,18 @@ defmodule Koba.Pulls do
         pull["checks"] in ["FAILURE", "ERROR"] && "failed check",
         pull["review"] == "CHANGES_REQUESTED" && "changes requested",
         quiet >= @quiet_days && "no update for #{quiet} days"
+      ],
+      & &1
+    )
+  end
+
+  defp signs(%{"merged_at" => "" <> _}), do: []
+
+  defp signs(pull) do
+    Enum.filter(
+      [
+        pull["review"] == "APPROVED" && "approved",
+        pull["checks"] == "SUCCESS" && "checks passed"
       ],
       & &1
     )

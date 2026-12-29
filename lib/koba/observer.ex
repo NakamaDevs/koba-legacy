@@ -13,6 +13,8 @@ defmodule Koba.Observer do
 
   def subscribe, do: Phoenix.PubSub.subscribe(Koba.PubSub, @topic)
 
+  def broadcast, do: Phoenix.PubSub.broadcast(Koba.PubSub, @topic, :observed)
+
   @doc "An error changes nothing, so the last good state stays."
   def observe(repository, read \\ &Koba.GitHub.Client.read/1) do
     with {:ok, %{issues: issues, tags: tags}} <- read.(repository),
@@ -24,7 +26,7 @@ defmodule Koba.Observer do
         conflict_target: :repository
       )
 
-      Phoenix.PubSub.broadcast(Koba.PubSub, @topic, :observed)
+      broadcast()
     end
   end
 

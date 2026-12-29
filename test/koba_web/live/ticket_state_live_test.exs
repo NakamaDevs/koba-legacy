@@ -115,6 +115,45 @@ defmodule KobaWeb.TicketStateLiveTest do
     assert has_element?(home, "#home-example-repo", "2 for you")
   end
 
+  test "K39-AC8 K39-AC9 Waiting for you has mine first, and each ticket one time", %{conn: conn} do
+    mine = [assigned: :me, priority: 2]
+    observe([issue(1, assigned: :other), issue(2, mine), issue(3, assigned: :nobody)])
+
+    # A ticket of Linear with work in two repositories.
+    for name <- ~w(shop server) do
+      both = issue("EX-12", assigned: :me, priority: 1)
+      read = fn _ -> {:ok, %{issues: [both], tags: []}} end
+      :ok = Observer.observe("example-org/#{name}", read)
+    end
+
+    {:ok, view, _} = live(conn, ~p"/")
+    assert has_element?(view, "#waiting-for-you", "Waiting for you (4)")
+
+    lines =
+      view
+      |> element("#waiting-for-you")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-waiting]")
+      |> LazyHTML.attribute("data-waiting")
+
+    assert lines == ~w(EX-12 2 3 1)
+
+    line = "#waiting-for-you [data-waiting=EX-12]"
+    assert has_element?(view, line, "example-org/server")
+    assert has_element?(view, line, "example-org/shop")
+    assert has_element?(view, line, "Assigned to you")
+    assert has_element?(view, line, "Urgent")
+    assert has_element?(view, "#waiting-for-you [data-waiting='2']", "High")
+    assert has_element?(view, "#waiting-for-you [data-waiting='3']", "No assignee")
+
+    assert has_element?(
+             view,
+             "#waiting-for-you [data-waiting='1']",
+             "Assigned to another account"
+           )
+  end
+
   test "K1-AC10 a closed issue is done, also when its agent stopped at step 11", %{conn: conn} do
     agent(state: "waits", step: 11)
     observe([issue(2)])
@@ -123,6 +162,46 @@ defmodule KobaWeb.TicketStateLiveTest do
     {:ok, view, _} = live(conn, @page)
     assert has_element?(view, "[data-state-badge]", "done")
     assert has_element?(view, "#steps li[aria-current=step]", "Published and reported")
+  end
+
+  test "K39-AC7 a closed ticket with an open pull request gives a warning", %{conn: conn} do
+    pull = %{
+      "number" => 5,
+      "title" => "Synthetic change",
+      "url" => "https://example.test/pull/5",
+      "draft" => false,
+      "branch" => "fix/GH-1",
+      "base" => "main",
+      "updated_at" => DateTime.to_iso8601(DateTime.utc_now()),
+      "merged_at" => nil,
+      "conflict" => false,
+      "review" => nil,
+      "checks" => nil,
+      "closes" => []
+    }
+
+    {:ok, list, _} = live(conn, ~p"/tickets")
+    {:ok, home, _} = live(conn, ~p"/")
+    Koba.Pulls.observe(["example/repo"], fn _, _ -> {:ok, [pull]} end)
+    refute has_element?(list, "#closed-with-pulls")
+    {:ok, ticket, _} = live(conn, @page)
+    refute has_element?(ticket, "#closed-with-pulls")
+
+    observe([issue(2)])
+    close([1])
+
+    for view <- [list, home] do
+      assert has_element?(view, "#closed-with-pulls", "#1 Synthetic")
+      assert has_element?(view, ~s(#closed-with-pulls a[href="https://example.test/pull/5"]))
+    end
+
+    {:ok, ticket, _} = live(conn, @page)
+    assert has_element?(ticket, "#closed-with-pulls", "open")
+    assert has_element?(ticket, ~s(#closed-with-pulls a[href="https://example.test/pull/5"]))
+
+    observe([issue(1), issue(2)])
+    refute has_element?(list, "#closed-with-pulls")
+    refute has_element?(home, "#closed-with-pulls")
   end
 
   test "K1-AC10 an issue that is Done on the board is done", %{conn: conn} do
