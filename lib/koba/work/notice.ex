@@ -1,12 +1,12 @@
 defmodule Koba.Work.Notice do
   @moduledoc """
   Tells the owner one time that a run with steps stopped: it needs an answer, it failed, or it is done.
-  The text never has words of the ticket, because its repository can be private.
+  `Koba.Notices` keeps it. The text never has words of the ticket, because its repository can be private.
   """
 
   import Ecto.Query, only: [from: 2]
 
-  alias Koba.Repo
+  alias Koba.{Notices, Repo}
   alias Koba.Tasks.Watcher
   alias Koba.Work.{Attempts, Question, Run}
 
@@ -19,15 +19,35 @@ defmodule Koba.Work.Notice do
 
     # Two processes can see the same stop, and only one of them changes the row.
     new = from(r in Run, where: r.id == ^run.id and (is_nil(r.told) or r.told != ^key))
-    {count, _} = Repo.update_all(new, set: [told: key])
-    if count == 1, do: show(run, text(kind, run.step))
+    text = text(kind, run.step)
+
+    # Both or none, so that no stop gets lost when Koba ends here.
+    {:ok, notice} =
+      Repo.transaction(fn ->
+        {count, _} = Repo.update_all(new, set: [told: key])
+        if count == 1, do: Notices.stopped(run, kind, text, key)
+      end)
+
+    if notice do
+      Notices.broadcast()
+      tell(run, text, notice)
+    end
+
     :ok
   end
 
-  @doc "Shows a notification with the repository and the number. The caller does not wait for it."
+  @doc "Keeps that a step waits for another person, and shows it."
   def show(run, text) do
+    tell(run, text, Notices.person(run, text))
+  end
+
+  # Shows a notification with the repository and the number. The caller does not wait for it.
+  defp tell(run, text, notice) do
     title = "Koba: #{run.repository} #{run.number}"
-    Task.Supervisor.start_child(Koba.Work.Programs, fn -> Watcher.tell(title, text) end)
+
+    Task.Supervisor.start_child(Koba.Work.Programs, fn ->
+      Watcher.tell(title, text, Notices.path(notice))
+    end)
   end
 
   defp text(:done, _step), do: "All steps are done."

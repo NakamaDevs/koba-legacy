@@ -58,7 +58,7 @@ defmodule Koba.Config do
   @worktrees ".worktrees"
 
   # The order in the file.
-  @order ~w(schema_version github_owners linear flow skip_folders tasks discord url guild threads repositories
+  @order ~w(schema_version github_owners linear flow skip_folders tasks discord url guild threads feed page repositories
     repository path github_issues linear_projects flow default_branch
     branch_names worktrees sources submodules related branches production_tag workspace teams tickets statuses id name why)
 
@@ -352,19 +352,26 @@ defmodule Koba.Config do
 
   defp task({_, index}), do: {:error, ~s(tasks: item #{index} needs "id" and "name")}
 
+  # `feed` takes what has no thread, and `page` is the address of Koba for a phone. Both are optional.
+  @discord Map.from_keys(~w(url guild threads feed page), nil)
+
   defp discord(nil), do: :ok
 
   defp discord(%{"url" => url, "guild" => guild, "threads" => %{} = threads} = discord) do
     id? = &(is_binary(&1) and &1 =~ ~r/\A\d{5,25}\z/)
+    https? = &(is_binary(&1) and &1 =~ ~r{\Ahttps://[\w.-]+(:\d+)?\z})
 
-    with :ok <- fields("discord", discord, %{"url" => 1, "guild" => 1, "threads" => 1}) do
+    with :ok <- fields("discord", discord, @discord) do
       cond do
         # The token goes to this address.
-        not (is_binary(url) and url =~ ~r{\Ahttps://[\w.-]+(:\d+)?\z}) ->
+        not https?.(url) ->
           {:error, "discord.url must be an https address without a path"}
 
-        not Enum.all?([guild | Map.values(threads)], id?) ->
-          {:error, "discord: guild and threads need the numbers of Discord, as text"}
+        discord["page"] != nil and not https?.(discord["page"]) ->
+          {:error, "discord.page must be an https address without a path"}
+
+        not Enum.all?([guild, discord["feed"] || guild | Map.values(threads)], id?) ->
+          {:error, "discord: guild, threads, and feed need the numbers of Discord, as text"}
 
         true ->
           :ok

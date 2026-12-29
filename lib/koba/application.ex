@@ -70,6 +70,7 @@ defmodule Koba.Application do
           Koba.Tasks.Supervisor,
           Koba.Tasks.Watcher,
           Koba.Work.Server,
+          Koba.Notices.Keeper,
           Koba.Observer.Once,
           Koba.Observer.Poller,
           Koba.Cleanup.Poller,
