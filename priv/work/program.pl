@@ -315,8 +315,11 @@ sub commit {
     my ($subject, $message) = message();
     $message = "$subject\n\n$message";
 
-    my @files = map { encode('UTF-8', $_) } @changed;
-    my ($status, @lines) = git_status('--literal-pathspecs', 'add', '-A', '--', @files);
+    # Git does not find the path of a file that it already moved or removed, and its removal is staged.
+    my %gone = map { $_ => 1 } split /\0/, (raw('git', 'diff', '--cached', '--name-only', '-z', '--no-renames',
+        '--diff-filter=D'))[1];
+    my @files = grep { !$gone{$_} || -l $_ || -e _ } map { encode('UTF-8', $_) } @changed;
+    my ($status, @lines) = @files ? git_status('--literal-pathspecs', 'add', '-A', '--', @files) : (0);
     ($status, @lines) = git_status('commit', '-q', '-m', encode('UTF-8', $message)) unless $status;
     print "$_\n" for @lines;
     finish(1, 'Git made no commit: ' . join(' ', @lines)) if $status;

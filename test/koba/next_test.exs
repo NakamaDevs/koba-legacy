@@ -57,6 +57,22 @@ defmodule Koba.NextTest do
              {:fix, 9}
   end
 
+  test "K23-AC62 a correction that cannot help is the last one" do
+    list = [{9, "failed", "program"}, {9, "failed", "fix"}, {9, "failed", "program"}]
+    [first, fix, last] = attempts(list)
+    said = %{fix | handoff: %{"summary" => "Only the owner can change this file."}}
+    # The program runs one more time, because it costs no tokens.
+    assert Next.after_last([first, said]) == {:start, 9}
+    assert {:ask, :failure, 9, text} = Next.after_last([first, said, last])
+    assert text =~ "Only the owner can change this file."
+    # The owner said "go on", so the count starts again.
+    assert Next.after_last([first, said, last], from: 2) == {:fix, 9}
+    # A session that ended without a result says nothing about the cause.
+    assert Next.after_last([first, fix, last]) == {:fix, 9}
+    # Another problem gets its own correction.
+    assert Next.after_last([first, %{said | step: 8}, last]) == {:fix, 9}
+  end
+
   test "a program gives its step to Claude, and the next step follows" do
     over = {8, "handed_over", "program"}
     assert next([over]) == {:claude, 8}

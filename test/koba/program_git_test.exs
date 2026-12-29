@@ -91,6 +91,23 @@ defmodule Koba.ProgramGitTest do
       assert run(context, "koba:commit", %{step: 8, parts: @parts})["commit"] == result["commit"]
     end
 
+    test "K23-AC63 commits a file that Git already moved or removed", context do
+      git!(context.work, ~w(mv a.txt b.txt))
+      result = run(context, "koba:commit", %{step: 8, parts: @parts})
+      assert %{"status" => 0, "commit" => commit} = result
+      assert commit == head(context)
+      assert git!(context.work, ~w(status --porcelain)) == ""
+
+      git!(context.work, ~w(rm -q b.txt))
+      write(context.work, "old.txt", "not staged\n")
+      # Only a removal is left, and "git add" without a path must not take the other file.
+      parts = put_in(@parts, ["7", :files], ["b.txt"])
+      assert run(context, "koba:commit", %{step: 8, parts: parts})["status"] == 20
+      File.rm!(Path.join(context.work, "old.txt"))
+      assert run(context, "koba:commit", %{step: 8, parts: parts})["status"] == 0
+      assert git!(context.work, ~w(status --porcelain)) == ""
+    end
+
     test "gives a file that no handoff names to Claude", context do
       write(context.work, "b.txt", "new\n")
       write(context.work, "notes.txt", "?\n")

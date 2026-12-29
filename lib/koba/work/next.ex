@@ -197,12 +197,24 @@ defmodule Koba.Work.Next do
     cond do
       # Claude cannot correct a program that only waits, so it starts again.
       stuck?(last) -> {:start, last.step}
+      # The correction found that it cannot help, and the program gave the same. Another one costs the same.
+      said = cannot_help(last, counted) -> {:ask, :failure, last.step, "#{text} #{said}"}
       last.kind == "program" and failures > @corrections -> {:ask, :failure, last.step, text}
       last.kind == "program" -> {:fix, last.step}
       failures > 1 -> {:ask, :failure, last.step, text}
       true -> {:start, last.step}
     end
   end
+
+  # The words of a failed correction directly before this program. A session without a result says nothing.
+  defp cannot_help(%{kind: "program", step: step}, counted) do
+    case Enum.at(counted, -2) do
+      %{kind: "fix", state: "failed", step: ^step, handoff: %{"summary" => said}} -> said
+      _ -> nil
+    end
+  end
+
+  defp cannot_help(_last, _counted), do: nil
 
   defp limit({kind, step}, count) when kind in [:start, :claude, :fix] and count >= @attempts,
     do: {:ask, :limit, step, "Koba started #{count} attempts for this ticket."}

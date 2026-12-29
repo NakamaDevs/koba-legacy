@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- When a correction says that it cannot help and the program fails again, Koba asks at once. It started up to two more
+  corrections with the same result (#126).
+- Step 8 commits a file that Git already moved or removed. Each time, a Claude session had to correct this (#126).
 - The checks and the actions of a ticket start again. Koba 0.32.0 gave them an empty `MISE_JOBS`, and mise stopped before
   each task (#126).
 

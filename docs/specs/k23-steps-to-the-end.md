@@ -719,6 +719,16 @@ Scenario: K23-AC61 Independent local checks
   And only a temporary failure of a static or asset check allows one retry
   And a dirty or changed tree prevents the retry
   And only the result of the full command can pass the step
+
+Scenario: K23-AC62 A correction that cannot help
+  Given a correction that ended with the result "failed"
+  When the program runs again and fails
+  Then Koba asks the owner with the words of this correction, and starts no other one
+
+Scenario: K23-AC63 A file that Git already moved
+  Given a changed file whose move or removal is already staged
+  When step 8 makes the commit
+  Then the commit has the change, and no Claude session starts
 ```
 
 After the release, look at the page of a ticket on the real Koba while a program works. It must show
