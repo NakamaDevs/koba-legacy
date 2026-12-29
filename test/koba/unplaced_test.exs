@@ -23,7 +23,7 @@ defmodule Koba.UnplacedTest do
     do: %Ticket{number: number, aliases: aliases, title: "T", url: "u", finding: nil}
 
   test "there is nothing before the first read" do
-    assert Unplaced.report([]) == %{count: 0, groups: [], read_at: nil}
+    assert Unplaced.report([]) == %{count: 0, in_cycle: 0, groups: [], read_at: nil}
   end
 
   test "K39-AC5 one group for each project, the largest first, and no project last" do

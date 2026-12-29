@@ -337,11 +337,12 @@ defmodule Koba.Work do
 
   def setting, do: Repo.get(Setting, 1) || %Setting{id: 1}
 
+  @doc "Saves only these fields, so two saves at the same time keep both changes."
   def save_setting(changes) do
+    changes = Map.new(changes)
+
     Repo.insert!(struct(setting(), changes) |> Map.put(:__meta__, %Setting{}.__meta__),
-      on_conflict:
-        {:replace,
-         [:place, :server, :folders, :heavy_steps, :load_limit, :queue, :queue_since, :day_cost]},
+      on_conflict: {:replace, Map.keys(changes)},
       conflict_target: :id
     )
 
@@ -389,7 +390,7 @@ defmodule Koba.Work do
       {:ok,
        command(run, how, prompt, start(gate)) ++
          [attempt.id, to_string(attempt.step), programs] ++
-         [Jason.encode!(Schema.of(attempt.step, attempt.kind))]}
+         [Jason.encode!(Schema.of(attempt.step, attempt.kind)), attempt.asked_model || ""]}
     end
   end
 
@@ -601,6 +602,7 @@ defmodule Koba.Work do
          "What you do in this step:\n\n#{work}",
          earlier(number, Evidence.handoffs(run, attempts)),
          again(number, attempts),
+         number == 10 && later_review(attempts),
          number in [7, 11] && @by_hand,
          number == 11 && refused_files(run, attempts),
          number == 11 && @control,
@@ -715,6 +717,41 @@ defmodule Koba.Work do
       _ ->
         nil
     end)
+  end
+
+  # The first review read the full change, so a later one can be short. See `docs/specs/k50-model-of-a-step.md`.
+  defp later_review(attempts) do
+    with true <- setting().short_reviews,
+         %{} = last <- Evidence.last_review(attempts) do
+      files =
+        if last.files == [],
+          do: "No file of the ticket changed since then.",
+          else:
+            "Read only the change of these files since then, for example with " <>
+              "`git diff #{last.commit} HEAD -- FILE`:\n" <>
+              Enum.map_join(last.files, "\n", &"- `#{&1}`")
+
+      open =
+        if last.open == [],
+          do: "The last review has no open finding.",
+          else:
+            "Look at each open finding of the last review, and give it again in your result, with " <>
+              "`open` as it is now:\n#{Enum.map_join(last.open, "\n", &"- #{Jason.encode!(&1)}")}"
+
+      join([
+        "This is a later review of this ticket, and an earlier one read the full change at the commit " <>
+          "#{last.commit}. This text wins over the instructions of the step above.",
+        files,
+        open,
+        "Read other code only when one of these changes needs it. A newer base can also show work of " <>
+          "other tickets in the difference.",
+        last.data &&
+          "The last review said this about lost data: #{Jason.encode!(last.data)}. Your `data` is for " <>
+            "the full ticket, so keep this, unless the change since then makes it different."
+      ])
+    else
+      _ -> nil
+    end
   end
 
   # The owner did not permit these control files. Step 11 gets their names until it is done.

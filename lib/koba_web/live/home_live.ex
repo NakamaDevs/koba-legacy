@@ -2,7 +2,7 @@ defmodule KobaWeb.HomeLive do
   @moduledoc "What is pressing in all repositories."
   use KobaWeb, :live_view
 
-  alias Koba.{Board, Cleanup, Cycle, Observer, Pulls, Unplaced, Workspace}
+  alias Koba.{Board, Cleanup, Cycle, Observer, Pulls, Trackers, Unplaced, Workspace}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -26,12 +26,15 @@ defmodule KobaWeb.HomeLive do
 
   defp load(socket) do
     board = Board.report()
+    workspace = Workspace.report()
 
     assign(socket,
       report: board,
-      unplaced: Unplaced.report(board.tickets).count,
+      unplaced: Unplaced.report(board.tickets),
+      failures: Observer.failures(),
+      key_missing?: Trackers.key_missing?(workspace.config),
       closed: Cleanup.open_pulls([], board.tickets),
-      config_error: Workspace.report().config_error
+      config_error: workspace.config_error
     )
   end
 
@@ -72,6 +75,8 @@ defmodule KobaWeb.HomeLive do
       </div>
 
       <.config_notice error={@config_error} />
+      <.no_linear_key missing?={@key_missing?} />
+      <.no_answer failures={@failures} />
 
       <.card
         :if={@work.asking != %{}}
@@ -122,8 +127,9 @@ defmodule KobaWeb.HomeLive do
 
       <.closed_with_pulls tickets={@closed} />
 
-      <p :if={@unplaced > 0} id="unplaced-count" class="text-sm text-muted-foreground">
-        {plural(@unplaced, "open ticket has", "open tickets have")} no repository, so the lists do not show this work.
+      <p :if={@unplaced.count > 0} id="unplaced-count" class="text-sm text-muted-foreground">
+        {plural(@unplaced.count, "open ticket has", "open tickets have")} no repository, so the lists do not show this work.
+        <span :if={@unplaced.in_cycle > 0}>{@unplaced.in_cycle} of them in the current cycle.</span>
         <.link navigate="/tickets#unplaced" class="underline underline-offset-4">
           See why
         </.link>

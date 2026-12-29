@@ -46,14 +46,16 @@ earlier one then names it.
 | [K39](k39-correct-ticket-states.md) | Show what the evidence says about each ticket | none | `v0.29.0` |
 | [K42](k42-no-loop.md) | Ask one time about what no test can prove, in plain words | [#97](https://github.com/NakamaDevs/koba/issues/97) | `v0.28.1` |
 | [K43](k43-end-a-command-that-waits.md) | End a command that waits for an input, and go on with the step | [#96](https://github.com/NakamaDevs/koba/issues/96) | `v0.29.0` |
-| [K46](k46-stay-up-on-a-busy-computer.md) | Stay up on a busy computer | [#78](https://github.com/NakamaDevs/koba/issues/78), [#105](https://github.com/NakamaDevs/koba/issues/105) | part 1: `v0.29.0` |
-| [K47](k47-current-cycle-first.md) | Show the current cycle first, by priority and date | [#92](https://github.com/NakamaDevs/koba/issues/92) | `v0.29.0` |
+| [K46](k46-stay-up-on-a-busy-computer.md) | Stay up on a busy computer | [#78](https://github.com/NakamaDevs/koba/issues/78), [#105](https://github.com/NakamaDevs/koba/issues/105) | part 1: `v0.29.0`, part 2: `v0.30.0` |
+| [K47](k47-current-cycle-first.md) | Show the current cycle first, by priority and date | [#92](https://github.com/NakamaDevs/koba/issues/92) | part 1: `v0.29.0`, part 2: `v0.30.0` |
+| [K50](k50-model-of-a-step.md) | A model for each step, and a better one after a failure | [#103](https://github.com/NakamaDevs/koba/issues/103) | `v0.30.0` |
+| [K53](k53-say-why-a-read-failed.md) | Say why a read failed | [#107](https://github.com/NakamaDevs/koba/issues/107) | part 1: `v0.29.0`, the rest: `v0.30.0` |
 | [K54](k54-queue-of-tickets.md) | Work through a queue of tickets | [#53](https://github.com/NakamaDevs/koba/issues/53) | not decided |
 
 ## Not written yet
 
 These issues have the status `Needs spec` on the [board](../project-board.md). The next free
-number is K55. Other branches have K40, K41, K44, K45, and K48 to K53.
+number is K55. Other branches have K40, K41, K44, K45, and K48 to K52.
 
 | Issue | What the spec must decide |
 |---|---|

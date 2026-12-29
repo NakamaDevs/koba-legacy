@@ -1,6 +1,6 @@
 # K47: Show the current cycle first, by priority and date
 
-Issue: [#92](https://github.com/NakamaDevs/koba/issues/92). Release: the next one. State: in work.
+Issue: [#92](https://github.com/NakamaDevs/koba/issues/92). Release: part 1 in `v0.29.0`, part 2 in `v0.30.0`. State: complete.
 
 ## Goal
 
@@ -37,7 +37,13 @@ date. All other open tickets are one click away.
 11. **Home has one line for each project,** which is a repository: its cycle with the dates, the number of its tickets by
     state, and what waits for the owner. The line also counts what waits outside the cycle. The projects with no started
     work and no cycle are in one closed list.
-12. Koba only reads. It changes no cycle, date, or priority.
+12. **`"first_view"` in `koba.json` is the default of the filter:** `"cycle"`, which is also the value without this field,
+    or `"all"`. The address wins.
+13. **The tickets with no repository (K39)** also have the number of the ones in the current cycle of their team.
+14. **When a tracker does not answer, Home and Tickets say so,** with the repositories and the time. The last good
+    tickets stay. The notice goes away with the next good read. A new table has the time of each failed read. Home also
+    says when there is no key for Linear.
+15. Koba only reads. It changes no cycle, date, or priority.
 
 ## Limits
 
@@ -45,13 +51,6 @@ date. All other open tickets are one click away.
 - With `"linear": {"tickets": "active"}` (K8), "All open" has only the cycle, the started tickets, and local work.
 - A ticket on more than one GitHub board uses the first board.
 - The filter shows the cycle of the last read, which can be 30 minutes old.
-
-## Later
-
-- `koba.json` can change the default of the filter.
-- The number of tickets of the cycle that have no repository.
-- A notice on the page when a tracker does not answer. Until then, the last good tickets stay, with the time of their
-  read, so there is no empty cycle.
 
 ## Criteria
 
@@ -93,6 +92,22 @@ Scenario: K47-AC7 One line for each project
   Given projects with a cycle and without one
   Then Home has a line for each one, with its cycle, its tickets by state, and the number that waits for the owner
 
+Scenario: K47-AC9 The default
+  Given "first_view": "all" in koba.json
+  Then Home and Tickets show all open tickets at first, and an address with cycle=current shows the cycle
+  And another value is an error of the file
+
+Scenario: K47-AC10 The cycle and the tickets with no repository
+  Given two tickets with no repository, and one of them is in the current cycle
+  Then Home and Tickets say that one of them is in the cycle
+
+Scenario: K47-AC11 No answer
+  Given a last good read
+  When GitHub or Linear does not answer
+  Then Home and Tickets say it, and the last tickets stay
+  When the tracker answers again
+  Then the notice goes away
+
 Scenario: K47-AC8 The page in a browser
   Given invented data in a real browser, at 1280 and 375 pixels
   Then the filter and the order work with the keyboard, and nothing new is wider than the page
@@ -103,6 +118,6 @@ Scenario: K47-AC8 The page in a browser
 | Criterion | Level |
 |---|---|
 | AC1, AC2 | Unit with a stub server. The queries also ran against the public schemas |
-| AC3 to AC5, AC7 | LiveView test with PostgreSQL |
+| AC3 to AC5, AC7, AC9 to AC11 | LiveView test with PostgreSQL |
 | AC6 | Unit, and a LiveView test |
 | AC8 | A look in a real browser: `evidence/k47/NOTES.md` |

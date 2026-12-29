@@ -7,7 +7,7 @@ defmodule Koba.Pulls do
   require Logger
 
   alias Koba.Pulls.Read
-  alias Koba.{Flow, Repo, Workspace}
+  alias Koba.{FailedReads, Flow, Repo, Workspace}
 
   @topic "pulls"
   @days 90
@@ -20,26 +20,20 @@ defmodule Koba.Pulls do
     last = Map.new(Repo.all(Read), &{&1.repository, &1})
 
     # Four at a time, so that one slow answer does not hold all others.
-    failed =
+    results =
       repositories
       |> Task.async_stream(&{&1, observe_one(&1, last[&1], read)},
         max_concurrency: 4,
         timeout: :infinity
       )
-      |> Enum.count(fn
-        {:ok, {_name, :ok}} ->
-          false
+      |> Enum.map(fn {:ok, result} -> result end)
 
-        {:ok, {name, {:error, reason}}} ->
-          Logger.warning("read of the pull requests of #{name} failed: #{inspect(reason)}")
-          true
-      end)
+    for {name, {:error, reason}} <- results,
+        do: Logger.warning("read of the pull requests of #{name} failed: #{inspect(reason)}")
 
     Phoenix.PubSub.broadcast(Koba.PubSub, @topic, :pulls_observed)
 
-    if failed == 0,
-      do: :ok,
-      else: {:error, "#{failed} of #{length(repositories)} repositories failed"}
+    if text = FailedReads.text(results), do: {:error, text}, else: :ok
   end
 
   defp observe_one(repository, last, read) do

@@ -321,6 +321,30 @@ defmodule Koba.QueueTest do
     assert line(a).ended_at == nil
   end
 
+  test "K54-AC6 a save of another setting cannot undo a pause" do
+    test = self()
+    event = Koba.Repo.config()[:telemetry_prefix] || [:koba, :repo]
+    query = fn _, _, %{query: query}, _ -> send(test, {:query, query}) end
+    :telemetry.attach("settings", event ++ [:query], query, nil)
+    on_exit(fn -> :telemetry.detach("settings") end)
+
+    # A page can read the settings before the pause and save them after it, so it writes only its own fields.
+    Queue.pause()
+    Work.save_setting(heavy_steps: 3)
+    queries = queries()
+    assert [update] = for(q <- queries, q =~ "heavy_steps\" = ", do: q)
+    refute update =~ "\"queue\" = "
+    assert %{queue: "off", heavy_steps: 3} = Work.setting()
+  end
+
+  defp queries do
+    receive do
+      {:query, query} -> [query | queries()]
+    after
+      0 -> []
+    end
+  end
+
   test "K54-AC7 three failures one after the other stop the queue" do
     lines = for name <- ~w(one two three four), do: add!(name, 1)
     [a, b, c, d] = lines
