@@ -89,7 +89,7 @@ defmodule KobaWeb.StoryComponents do
         class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md outline-offset-4"
       >
         <.work_state run={@run} asking={@asking} />
-        <span class="text-sm">{sentence(@phase, @until)}</span>
+        <span class="text-sm">{sentence(if(Work.queued?(@run), do: :queued, else: @phase), @until)}</span>
       </div>
 
       <.alert :if={@story.current && Runner.unanswered?(@story.current)} id="rex-silent">
@@ -250,6 +250,7 @@ defmodule KobaWeb.StoryComponents do
     do: "Koba goes on without your answer until step #{step}."
 
   defp sentence(:works, _), do: "You have nothing to do."
+  defp sentence(:queued, _), do: "Koba starts this step by itself. You have nothing to do."
   defp sentence(:done, _), do: "All steps are done. You have nothing to do."
   defp sentence(:failed, _), do: "A step has an error. Go on to try it again."
   defp sentence(:stopped, _), do: "You stopped the agent. Its worktree is still there."

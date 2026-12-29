@@ -53,6 +53,43 @@ defmodule KobaWeb.AgentsLiveTest do
     assert has_element?(view, "#agent [data-work-state=stopped]")
   end
 
+  test "K46-AC13 the heavy steps, the load, and their settings", %{conn: conn} do
+    now = DateTime.utc_now()
+
+    run =
+      Koba.Repo.insert!(%Work.Run{
+        id: Ecto.UUID.generate(),
+        repository: "example/repo",
+        number: "1",
+        title: "Synthetic",
+        place: "headless",
+        mode: "steps",
+        clone: "/synthetic",
+        folder: ".worktrees/GH-1",
+        branch: "feat/GH-1",
+        state: "starting",
+        step: 9,
+        message: "Step 9 waits for its turn. 1 ticket is before it.",
+        queued_at: now,
+        started_at: DateTime.truncate(now, :second),
+        changed_at: DateTime.truncate(now, :second)
+      })
+
+    {:ok, view, _} = live(conn, ~p"/agents")
+    assert has_element?(view, "#heavy [data-heavy=waits]", "waits for its turn")
+    assert has_element?(view, "[data-run='#{run.id}'] [data-phase=queued]", "waits for a place")
+    assert has_element?(view, "#heavy-load")
+    view |> form("#heavy-form", heavy: %{places: "3", load: "70"}) |> render_submit()
+    assert has_element?(view, "#heavy-places", "for 3 places")
+    assert %{heavy_steps: 3, load_limit: 70, place: "headless"} = Work.setting()
+    view |> form("#heavy-form", heavy: %{places: "0", load: ""}) |> render_submit()
+    assert %{heavy_steps: 3, load_limit: 70} = Work.setting()
+
+    {:ok, view, _} = live(conn, ~p"/tickets/example/repo/1")
+    assert has_element?(view, "#agent-state [data-phase=queued]")
+    assert has_element?(view, "#agent", "1 ticket is before it")
+  end
+
   test "K23-AC48 the form says that the repository has no checks", %{conn: conn, root: root} do
     open = fn ->
       {:ok, view, _} = live(conn, ~p"/tickets?repos=example/repo")

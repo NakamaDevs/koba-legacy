@@ -18,6 +18,7 @@ defmodule Koba.Work.Runner do
     Decision,
     Events,
     Evidence,
+    Heavy,
     Next,
     Notice,
     Outcome,
@@ -90,7 +91,7 @@ defmodule Koba.Work.Runner do
             do: {:start, step},
             else: Next.after_last(attempts, next_options(run, attempts, questions, instructions))
 
-        act(decision, run, attempts, instructions)
+        act(decision, %{run | chosen_step: options[:step]}, attempts, instructions)
 
       # Without the files, Koba could use its own program for a push that the repository forbids.
       {:ok, %{note: note}} ->
@@ -252,14 +253,41 @@ defmodule Koba.Work.Runner do
 
     limit = if kind == "program", do: limit(run, step, instructions)
 
-    case insert(run, attempts, step, kind, state: state, prompt: prompt || "", limit: limit) do
+    fields = [state: state, prompt: prompt || "", limit: limit]
+    # Before the transaction, because this can take a second.
+    measure = if Heavy.heavy?(step, kind), do: Heavy.measure()
+
+    case insert(run, attempts, step, kind, fields, measure) do
       {:ok, attempt} ->
         launch(run, attempts ++ [attempt], attempt, "start", attempt.prompt, instructions)
+
+      {:error, {:wait, reason}} ->
+        queue(run, step, reason)
 
       # Another process was first, or the owner stopped the run.
       {:error, _} ->
         :ok
     end
+  end
+
+  # The step gets its place later, see `Koba.Work.Server`. A run that waits already keeps its turn.
+  defp queue(run, step, reason) do
+    Repo.transaction(fn ->
+      with %Run{} = now <- lock(run.id) do
+        Work.save(now,
+          state: "starting",
+          step: step,
+          step_text: nil,
+          events: [],
+          message: Heavy.text(step, reason),
+          queued_at: now.queued_at || DateTime.utc_now(),
+          queued_step: run.chosen_step
+        )
+      end
+    end)
+
+    Work.broadcast()
+    :ok
   end
 
   # The longest time that a file gives to its program. Without one, it is the limit of Koba.
@@ -271,10 +299,14 @@ defmodule Koba.Work.Runner do
     |> Enum.max(fn -> nil end)
   end
 
-  defp insert(run, attempts, step, kind, fields) do
+  # With a measure of the computer, the step also needs a place.
+  defp insert(run, attempts, step, kind, fields, measure \\ nil) do
     Repo.transaction(fn ->
-      with %Run{} <- lock(run.id),
+      with %Run{} = now <- lock(run.id),
+           reason = measure && Heavy.refusal(run, measure),
+           if(reason, do: Repo.rollback({:wait, reason})),
            {:ok, attempt} <- Attempts.start(run, attempts, step, kind, fields) do
+        if now.queued_at, do: Work.save(now, queued_at: nil, queued_step: nil)
         attempt
       else
         _ -> Repo.rollback(:exists)
@@ -834,6 +866,8 @@ defmodule Koba.Work.Runner do
 
     cond do
       run.finished_at -> :ok
+      # The server starts it when there is a place.
+      !attempt and run.queued_at != nil -> :ok
       # Koba stopped between two steps, or another process starts the next one now.
       !attempt -> if run.place == "rex" and run.state != "waits", do: go(run), else: :ok
       attempt.kind == "owner" -> :ok
@@ -1082,6 +1116,7 @@ defmodule Koba.Work.Runner do
 
     cond do
       run.finished_at -> :ok
+      attempt == nil and run.queued_at != nil -> :ok
       attempt == nil -> if run.state != "waits", do: go(run), else: :ok
       attempt.kind == "owner" -> :ok
       run.place == "rex" and attempt.block != nil -> :ok

@@ -19,6 +19,7 @@ defmodule Koba.Work.Server do
     Attempts,
     Events,
     Evidence,
+    Heavy,
     Permission,
     Question,
     Questions,
@@ -104,7 +105,9 @@ defmodule Koba.Work.Server do
       # The processes that take a run with steps to its next step: the ID, the step, and the start.
       runners: %{},
       reads: MapSet.new(),
-      again: MapSet.new()
+      again: MapSet.new(),
+      # If a process looks for a place for the heavy steps now.
+      placing?: false
     }
 
     if state.tick, do: Process.send_after(self(), :tick, state.tick)
@@ -426,6 +429,24 @@ defmodule Koba.Work.Server do
     {:noreply, state}
   end
 
+  # These runs have a place now. Their process asks for it one more time, with a lock.
+  defp info({:places, ids}, state) do
+    state = %{state | placing?: false}
+
+    ready =
+      for id <- ids,
+          not Enum.any?(state.runners, fn {_, {run, _, _}} -> run == id end),
+          %Run{finished_at: nil, queued_at: %DateTime{}} = run <- [Work.get(id)],
+          do: run
+
+    start = fn run, state ->
+      step = run.queued_step
+      runner(state, run, step, fn -> Runner.go(run, step: step) end)
+    end
+
+    {:noreply, Enum.reduce(ready, state, start)}
+  end
+
   # An outage ended the process of a step, or the look at it.
   defp info({:again, id, step, since} = message, state) do
     if id in state.reads or Enum.any?(state.runners, fn {_, {run, _, _}} -> run == id end) do
@@ -691,7 +712,22 @@ defmodule Koba.Work.Server do
           run.server == nil or slow?,
           do: run
 
+    state = if slow? and Enum.any?(runs, & &1.queued_at), do: places(state), else: state
     begin(%{state | count: state.count + 1}, due, slow?)
+  end
+
+  # The measure of the computer can take a second.
+  defp places(%{placing?: true} = state), do: state
+
+  defp places(state) do
+    server = self()
+
+    Task.Supervisor.start_child(@tasks, fn ->
+      ids = Database.attempt(&Heavy.ready/0)
+      send(server, {:places, with({:ok, ids} <- ids, do: ids, else: (_ -> []))})
+    end)
+
+    %{state | placing?: true}
   end
 
   defp begin(state, runs, check?) do

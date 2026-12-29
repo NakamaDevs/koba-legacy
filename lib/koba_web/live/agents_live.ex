@@ -3,12 +3,15 @@ defmodule KobaWeb.AgentsLive do
   use KobaWeb, :live_view
 
   alias Koba.Work
+  alias Koba.Work.Heavy
 
   @impl true
   def mount(_params, _session, socket) do
     socket =
       assign(socket, page_title: "Agents", last_runs: Work.last(), setting: Work.setting())
 
+    socket = heavy(socket)
+    if connected?(socket) and socket.assigns.heavy, do: send(self(), :load)
     load? = connected?(socket) and not socket.assigns.work.server?
     {:ok, if(load?, do: KobaWeb.WorkHook.load_servers(socket), else: socket)}
   end
@@ -42,6 +45,23 @@ defmodule KobaWeb.AgentsLive do
     end
   end
 
+  # A number out of its range changes nothing. An empty load has the default value again.
+  def handle_event("save-heavy", %{"heavy" => params}, socket) do
+    load = String.trim(params["load"] || "")
+
+    with {places, ""} when places in 1..20 <- Integer.parse(params["places"] || ""),
+         {load, ""} when load == nil or load in 1..10_000 <-
+           if(load == "", do: {nil, ""}, else: Integer.parse(load)) do
+      :ok = Work.save_setting(heavy_steps: places, load_limit: load)
+
+      {:noreply,
+       socket |> assign(setting: Work.setting()) |> heavy() |> put_flash(:info, "Saved")}
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Write whole numbers: 1 to 20, and 1 to 10,000")}
+    end
+  end
+
   def handle_event("start-server", _params, socket) do
     socket =
       case Work.start_server() do
@@ -53,6 +73,21 @@ defmodule KobaWeb.AgentsLive do
       end
 
     {:noreply, KobaWeb.WorkHook.load_servers(socket)}
+  end
+
+  @doc false
+  def heavy(%{assigns: %{work: %{server?: true}}} = socket), do: assign(socket, heavy: nil)
+
+  # The load comes from a program, so a change of an agent does not read it again.
+  def heavy(socket) do
+    load = socket.assigns[:heavy] && socket.assigns.heavy.load
+    assign(socket, heavy: %{working: Heavy.working(), waiting: Heavy.waiting(), load: load})
+  end
+
+  @impl true
+  def handle_info(:load, socket) do
+    Process.send_after(self(), :load, 15_000)
+    {:noreply, assign(socket, heavy: %{socket.assigns.heavy | load: Heavy.load()})}
   end
 
   # Only the agent that asks has the line, and not an earlier one of the same ticket.
@@ -131,6 +166,72 @@ defmodule KobaWeb.AgentsLive do
               </div>
             </li>
           </ul>
+        </.card_content>
+      </.card>
+
+      <.card :if={@heavy} id="heavy">
+        <.card_header>
+          <.card_title class="text-lg">Heavy steps</.card_title>
+          <.card_description>
+            The checks, the push, the tests on the main branch, and the release need much of the
+            computer. A step without a place waits, and the first one that waits starts first.
+          </.card_description>
+        </.card_header>
+        <.card_content class="space-y-4">
+          <p class="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">
+            <span id="heavy-places">
+              {length(@heavy.working)} work now, for {@setting.heavy_steps} places on each computer
+            </span>
+            <span :if={@heavy.load} id="heavy-load">
+              Load of this computer {round(@heavy.load)}, limit {@setting.load_limit ||
+                Heavy.default_load()}
+            </span>
+          </p>
+          <ul :if={@heavy.working ++ @heavy.waiting != []} class="space-y-2 text-sm">
+            <li :for={{run, step} <- @heavy.working} data-heavy="works">
+              <.link
+                navigate={"/tickets/#{run.repository}/#{run.number}"}
+                class="underline-offset-4 hover:underline"
+              >
+                {Heavy.name(run)}
+              </.link>: step {step} works
+            </li>
+            <li :for={run <- @heavy.waiting} data-heavy="waits">
+              <.link
+                navigate={"/tickets/#{run.repository}/#{run.number}"}
+                class="underline-offset-4 hover:underline"
+              >
+                {Heavy.name(run)}
+              </.link>: {run.message}
+            </li>
+          </ul>
+          <form id="heavy-form" phx-submit="save-heavy" class="flex flex-wrap items-end gap-4">
+            <label class="space-y-1 text-sm">
+              <span class="block font-medium">Heavy steps at the same time</span>
+              <.input
+                type="number"
+                min="1"
+                max="20"
+                name="heavy[places]"
+                value={@setting.heavy_steps}
+              />
+            </label>
+            <label class="space-y-1 text-sm">
+              <span class="block font-medium">Highest load</span>
+              <.input
+                type="number"
+                min="1"
+                max="10000"
+                name="heavy[load]"
+                value={@setting.load_limit}
+                placeholder={Heavy.default_load()}
+              />
+            </label>
+            <.button :if={@work.allowed?} type="submit" size="sm">Save</.button>
+          </form>
+          <p class="text-xs text-muted-foreground">
+            Above the highest load, a new heavy step waits when more than 80% of the processor is busy too.
+          </p>
         </.card_content>
       </.card>
 
