@@ -6,7 +6,7 @@ defmodule Koba.Observer do
   require Logger
 
   alias Koba.{Repo, Trackers, Workspace}
-  alias Koba.Observer.Read
+  alias Koba.Observer.{Failure, Read}
   alias Koba.Tickets.{Rules, Store}
 
   @topic "observer"
@@ -26,6 +26,7 @@ defmodule Koba.Observer do
         conflict_target: :repository
       )
 
+      Repo.delete_all(from f in Failure, where: f.repository == ^repository)
       broadcast()
     end
   end
@@ -44,12 +45,26 @@ defmodule Koba.Observer do
       Task.async_stream(repositories, &observe(&1, read), max_concurrency: 4, timeout: :infinity)
 
     for {name, {:ok, result}} <- Enum.zip(repositories, results) do
-      with {:error, reason} <- result,
-           do: Logger.warning("read of #{name} failed: #{inspect(reason)}")
+      with {:error, reason} <- result do
+        Logger.warning("read of #{name} failed: #{inspect(reason)}")
+        failed(name)
+      end
 
       {name, result}
     end
   end
+
+  defp failed(repository) do
+    Repo.insert!(%Failure{repository: repository, failed_at: DateTime.utc_now(:second)},
+      on_conflict: {:replace, [:failed_at]},
+      conflict_target: :repository
+    )
+
+    broadcast()
+  end
+
+  @doc "The repositories whose last read failed, with the time. The last good tickets of each one stay."
+  def failures, do: Repo.all(from f in Failure, order_by: f.repository)
 
   # One read of Linear serves all repositories.
   defp tracker do

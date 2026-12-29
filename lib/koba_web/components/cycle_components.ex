@@ -3,7 +3,8 @@ defmodule KobaWeb.CycleComponents do
   use Phoenix.Component
   use SaladUI
 
-  import KobaWeb.CoreComponents, only: [lucide: 1, plural: 2, slug: 1, words: 1]
+  import KobaWeb.CoreComponents,
+    only: [lucide: 1, plural: 2, plural: 3, read_time: 1, slug: 1, words: 1]
 
   alias Koba.Cycle
 
@@ -11,8 +12,11 @@ defmodule KobaWeb.CycleComponents do
 
   @doc "The choice of the address. A value that Koba does not know is the default."
   def choice(params) do
+    default = if Koba.Workspace.config()["first_view"] == "all", do: :all, else: :current
+
     %{
-      show: if(params["cycle"] == "all", do: :all, else: :current),
+      default: default,
+      show: Map.get(%{"all" => :all, "current" => :current}, params["cycle"], default),
       order: if(params["order"] == "date", do: :date, else: :priority)
     }
   end
@@ -22,7 +26,7 @@ defmodule KobaWeb.CycleComponents do
     query =
       [
         repos: repositories != [] && Enum.join(repositories, ","),
-        cycle: choice.show == :all && "all",
+        cycle: choice.show != choice.default && Atom.to_string(choice.show),
         order: choice.order == :date && "date"
       ]
       |> Enum.filter(&elem(&1, 1))
@@ -80,6 +84,51 @@ defmodule KobaWeb.CycleComponents do
         </ul>
       </details>
     </section>
+    """
+  end
+
+  attr :failures, :list, required: true, doc: "from `Koba.Observer.failures/0`"
+
+  @doc "Says that a tracker did not answer, so that old tickets do not look like new ones."
+  def no_answer(assigns) do
+    ~H"""
+    <.alert :if={@failures != []} id="no-answer" role="status">
+      <.lucide
+        name="lucide-triangle-exclamation-point"
+        class="text-amber-700 dark:text-amber-400"
+      />
+      <.alert_title>The last read of the tickets failed for some repositories</.alert_title>
+      <.alert_description>
+        <p>
+          GitHub or Linear did not give an answer that Koba can use. The page has the last good tickets.
+        </p>
+        <details>
+          <summary class="cursor-pointer py-1">
+            {plural(length(@failures), "repository", "repositories")}
+          </summary>
+          <ul>
+            <li :for={failure <- @failures} class="break-words">
+              {failure.repository}: {read_time(failure.failed_at)}
+            </li>
+          </ul>
+        </details>
+      </.alert_description>
+    </.alert>
+    """
+  end
+
+  attr :missing?, :boolean, required: true
+
+  def no_linear_key(assigns) do
+    ~H"""
+    <.alert :if={@missing?} id="no-linear-key">
+      <.lucide name="lucide-key-round" />
+      <.alert_title>Koba has no key for Linear</.alert_title>
+      <.alert_description>
+        Tickets in Linear are not here. Set <code>LINEAR_API_KEY</code>
+        in <code>mise.local.toml</code>, then start Koba again.
+      </.alert_description>
+    </.alert>
     """
   end
 

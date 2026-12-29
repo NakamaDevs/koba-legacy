@@ -86,6 +86,7 @@ defmodule KobaWeb.TicketsLive do
       closed: Cleanup.open_pulls(only, board.tickets),
       # They belong to no repository, so a selection never has them.
       unplaced: if(only == [], do: Unplaced.report(board.tickets)),
+      failures: Enum.filter(Observer.failures(), &Board.selected?(&1.repository, only)),
       config_error: report.config_error,
       key_missing?: Trackers.key_missing?(report.config)
     )
@@ -198,14 +199,8 @@ defmodule KobaWeb.TicketsLive do
 
       <.config_notice error={@config_error} />
 
-      <.alert :if={@key_missing?} id="no-linear-key">
-        <.lucide name="lucide-key-round" />
-        <.alert_title>Koba has no key for Linear</.alert_title>
-        <.alert_description>
-          Tickets in Linear are not here. Set <code>LINEAR_API_KEY</code>
-          in <code>mise.local.toml</code>, then start Koba again.
-        </.alert_description>
-      </.alert>
+      <.no_linear_key missing?={@key_missing?} />
+      <.no_answer failures={@failures} />
 
       <.alert :if={@unknown != []} id="no-tickets">
         <.lucide name="lucide-info" />
@@ -379,7 +374,9 @@ defmodule KobaWeb.TicketsLive do
         <.card_title class="text-lg">Tickets with no repository ({@report.count})</.card_title>
         <.card_description>
           These tickets are open in Linear, but Koba cannot say which repository has them. No other
-          list has them. Last read: {read_time(@report.read_at)}
+          list has them.
+          <span :if={@report.in_cycle > 0}>{@report.in_cycle} of them in the current cycle.</span>
+          Last read: {read_time(@report.read_at)}
         </.card_description>
       </.card_header>
       <.card_content>
