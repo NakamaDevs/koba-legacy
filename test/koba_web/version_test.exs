@@ -21,6 +21,8 @@ defmodule KobaWeb.VersionTest do
 
     System.put_env("RELEASE_ROOT", "/example/versions/1")
     System.put_env("PATH", "/example/versions/1/erts-16/bin:/example/versions/10/bin:/usr/bin")
-    assert List.keyfind(Koba.Work.environment(), "PATH", 0) == {"PATH", "/example/versions/10/bin:/usr/bin"}
+
+    assert List.keyfind(Koba.Work.environment(), "PATH", 0) ==
+             {"PATH", "/example/versions/10/bin:/usr/bin"}
   end
 end
