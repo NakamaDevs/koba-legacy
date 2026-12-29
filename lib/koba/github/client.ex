@@ -230,7 +230,8 @@ defmodule Koba.GitHub.Client do
   end
 
   defp pull_pages(request, variables, since, all) do
-    with {:ok, %{"pullRequests" => page}} <- post(request, @pulls_query, variables, "repository") do
+    with {:ok, %{"pullRequests" => page}} <-
+           request |> post(@pulls_query, variables, "repository", &refused_checks/2) do
       new =
         Enum.take_while(page["nodes"], &(!since or DateTime.after?(time(&1["updatedAt"]), since)))
 
@@ -259,7 +260,7 @@ defmodule Koba.GitHub.Client do
       "merged_at" => node["mergedAt"],
       "conflict" => node["mergeable"] == "CONFLICTING",
       "review" => node["reviewDecision"],
-      "checks" => commit["commit"]["statusCheckRollup"]["state"],
+      "checks" => if(node["checks_refused"], do: "NOT_KNOWN", else: checks(commit)),
       "closes" =>
         for(
           issue <- node["closingIssuesReferences"]["nodes"],
@@ -267,6 +268,31 @@ defmodule Koba.GitHub.Client do
         )
     }
   end
+
+  defp checks(commit), do: commit["commit"]["statusCheckRollup"]["state"]
+
+  # A token of a server can have no right to read the checks. GitHub then gives all other fields, and an
+  # error for each pull request. Each other error stays an error.
+  defp refused_checks(errors, %{"repository" => %{"pullRequests" => %{"nodes" => nodes}}} = data) do
+    refused =
+      for %{
+            "type" => "FORBIDDEN",
+            "path" => ["repository", "pullRequests", "nodes", index | path]
+          } <-
+            errors,
+          List.last(path) == "statusCheckRollup",
+          do: index
+
+    if length(refused) == length(errors) do
+      nodes =
+        for {node, index} <- Enum.with_index(nodes),
+            do: Map.put(node, "checks_refused", index in refused)
+
+      {:ok, put_in(data, ["repository", "pullRequests", "nodes"], nodes)}
+    end
+  end
+
+  defp refused_checks(_errors, _data), do: nil
 
   @doc "The counts of all repositories of an owner. The commits cover 30 days."
   @spec repositories(String.t(), keyword()) :: {:ok, [map()]} | {:error, term()}
@@ -328,13 +354,19 @@ defmodule Koba.GitHub.Client do
     end
   end
 
-  defp post(:no_token, _query, _variables, _field),
+  # `partial` gets the errors and the data of an answer that has both. It gives the data to use, or nil.
+  defp post(request, query, variables, field, partial \\ fn _errors, _data -> nil end)
+
+  defp post(:no_token, _query, _variables, _field, _partial),
     do: {:error, "This server has no GITHUB_TOKEN, so it cannot read GitHub"}
 
-  defp post(request, query, variables, field) do
+  defp post(request, query, variables, field, partial) do
     case Req.post(request, json: %{query: query, variables: variables}) do
-      {:ok, %{status: 200, body: %{"errors" => errors}}} ->
-        {:error, {:graphql, Enum.map(errors, & &1["message"])}}
+      {:ok, %{status: 200, body: %{"errors" => errors} = body}} ->
+        case partial.(errors, body["data"]) do
+          {:ok, %{^field => found}} -> {:ok, found}
+          nil -> {:error, {:graphql, Enum.map(errors, & &1["message"])}}
+        end
 
       {:ok, %{status: 200, body: %{"data" => %{^field => %{} = found}}}} ->
         {:ok, found}
