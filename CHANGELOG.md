@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.32.3] - 2026-12-29
+
 ### Changed
 
 - The queue starts as many tickets as the computer has room for, also in one repository. The limit of one ticket for each
