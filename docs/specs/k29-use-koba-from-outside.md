@@ -46,6 +46,7 @@ All decisions and criteria below are for part 1, if they do not name another par
    | `GET /api/tickets` | Each open ticket: repository, number, title, URL, state, what it waits for, step, and the state of its active agent. `?repository=OWNER/NAME` gives one repository. A blank name gives the status 400, and not all repositories |
    | `GET /api/tickets/OWNER/NAME/NUMBER` | One ticket, as in decision 6 |
    | `GET /api/questions` | The questions that wait for the owner, as on Home |
+   | `GET /api/pages`, `GET /api/pages/NAME` | What a page of Koba shows, see [K52](k52-read-everything-through-mcp.md) |
 
 5. **The state is the state of the page.** It includes the work of the agent, as `Koba.Board.with_agent/2` and
    `Koba.Work.step/2` give it. A read of the API starts no read of GitHub, Linear, or Git.

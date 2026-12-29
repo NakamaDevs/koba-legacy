@@ -3,7 +3,8 @@ defmodule KobaWeb.Api do
   Answers each request under `/api`. It is the first plug of the endpoint, so the page of errors for
   development and the parser of a body never get such a request, which has the key. See
   `docs/specs/k29-use-koba-from-outside.md`, and `docs/specs/k31-act-from-outside.md` for the addresses
-  that act. `/api/mcp` is for an AI application, see `docs/specs/k33-use-koba-through-mcp.md`.
+  that act. `/api/mcp` is for an AI application, see `docs/specs/k33-use-koba-through-mcp.md`, and
+  `/api/pages` has what the pages show, see `docs/specs/k52-read-everything-through-mcp.md`.
 
   The order is: where the request comes from, its key, its method, its body, and then `Koba.Api`. On a server,
   the session of the owner is in place of the first two. See `docs/specs/k36-sign-in-to-the-server.md`.
@@ -12,7 +13,7 @@ defmodule KobaWeb.Api do
 
   require Logger
 
-  alias Koba.Api.{Act, Fault, Key, State}
+  alias Koba.Api.{Act, Fault, Key, Pages, State}
   alias Koba.ServerMode
   alias KobaWeb.{Access, ApiRouter, Guard, Mcp}
 
@@ -160,6 +161,21 @@ defmodule KobaWeb.Api do
     end
   end
 
+  # A page has its own check of its fields, and `ApiRouter` does not know it.
+  defp read(conn, ["pages" | name]) when length(name) < 2 do
+    with true <- Enum.all?(name, &readable?/1),
+         {:ok, fields} <- fields(fetch_query_params(conn).query_params, name),
+         {:ok, fields} <- Pages.check(fields) do
+      run(conn, {:page, %{fields: fields}})
+    else
+      {:error, text} -> error(conn, 400, "wrong_address", text)
+      _ -> error(conn, 400, "wrong_address")
+    end
+  rescue
+    # The query is not a text that Koba can read.
+    _ in [Plug.Conn.InvalidQueryError, ArgumentError] -> error(conn, 400, "wrong_address")
+  end
+
   defp read(conn, path) do
     with {:path, true} <- {:path, Enum.all?(path, &readable?/1)},
          {:ok, query} <- query(conn, path) do
@@ -178,6 +194,21 @@ defmodule KobaWeb.Api do
       # No ticket has such a number.
       {:path, false} -> error(conn, 404, "not_found")
       :error -> error(conn, 400, "wrong_address")
+    end
+  end
+
+  # The name is in the path. A query has only texts, so the numbers come from them.
+  defp fields(query, name) do
+    if is_map_key(query, "name") do
+      :error
+    else
+      fields =
+        Map.new(query, fn {key, value} ->
+          number? = key in ~w(offset run item) and is_binary(value) and value =~ ~r/\A\d{1,10}\z/
+          {key, if(number?, do: String.to_integer(value), else: value)}
+        end)
+
+      {:ok, for(part <- name, into: fields, do: {"name", URI.decode(part)})}
     end
   end
 

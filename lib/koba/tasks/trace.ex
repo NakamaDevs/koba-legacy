@@ -105,6 +105,11 @@ defmodule Koba.Tasks.Trace do
     Enum.flat_map(children[parent] || [], &[{depth, &1} | below(children, &1.id, depth + 1)])
   end
 
+  @doc "The repository of a piece of work, or nil when its name does not say it."
+  def repository(%{subject: "" <> subject}), do: subject |> String.split(" ") |> hd()
+  def repository(%{kind: "copy", name: "Get " <> repository}), do: repository
+  def repository(_span), do: nil
+
   def log(id, run_id),
     do: Repo.one(from s in Span, where: s.id == ^id and s.run_id == ^run_id, select: s.log)
 

@@ -16,6 +16,34 @@ description = "Start Koba on http://127.0.0.1:4150"
 depends = ["db:start"]
 run = "sh scripts/server.sh"
 
+# The Koba of the owner, as a built release. See docs/local.md.
+[tasks."local:update"]
+description = "Build the newest release of Koba, and change to it in seconds"
+depends = ["db:start"]
+raw = true
+run = "perl scripts/local.pl update"
+
+[tasks."local:start"]
+description = "Start the built release of Koba on http://127.0.0.1:4150, and keep it in work"
+depends = ["db:start"]
+raw = true
+run = "perl scripts/local.pl start"
+
+[tasks."local:restart"]
+description = "Start the built release again"
+raw = true
+run = "perl scripts/local.pl restart"
+
+[tasks."local:back"]
+description = "Go to the version of Koba before the last update"
+depends = ["db:start"]
+raw = true
+run = "perl scripts/local.pl back"
+
+[tasks."local:status"]
+description = "Show the version of the built release that works"
+run = "perl scripts/local.pl status"
+
 [tasks."verify:static"]
 run = "mix format --check-formatted && MIX_ENV=test mix compile --warnings-as-errors"
 

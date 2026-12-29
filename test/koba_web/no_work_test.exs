@@ -16,7 +16,8 @@ defmodule KobaWeb.NoWorkTest do
   @moduletag :capture_log
 
   # What the owner can do there: look at more, read the tickets, and change the computers.
-  @reads ~w(select more log open-span open-all open-item cancel search read_now)
+  @reads ~w(select more log open-span open-all open-item cancel search read_now notices-open notices-close
+           notice-done notices-done)
   @computers ~w(open close add read read-folder remove)
   @programs ~w(git gh rex claude codex perl sh bash env iostat vmstat entire mise curl osascript docker
                terminal-notifier open)
@@ -94,7 +95,8 @@ defmodule KobaWeb.NoWorkTest do
   defp pages(data) do
     for %{metadata: %{phoenix_live_view: {module, _, _, _}}, path: path} <-
           KobaWeb.Router.__routes__(),
-        module not in [KobaWeb.SessionsLive, KobaWeb.SessionLive] and
+        # The second one only goes to another page.
+        module not in [KobaWeb.SessionsLive, KobaWeb.SessionLive, KobaWeb.NoticeLive] and
           inspect(module) =~ "KobaWeb" do
       path =
         case path do
@@ -112,7 +114,7 @@ defmodule KobaWeb.NoWorkTest do
   defp events(module) do
     file = module |> Module.split() |> List.last() |> Macro.underscore()
 
-    for file <- ["live/#{file}.ex", "work_hook.ex"],
+    for file <- ["live/#{file}.ex", "work_hook.ex", "notice_hook.ex"],
         code = File.read!("lib/koba_web/" <> file),
         [head] <- Regex.scan(~r/defp? (?:handle_)?event\(.*?(?:, do:|\bdo\b)/s, code),
         [_, name] <- Regex.scan(~r/"([a-z_-]+)"/, name_part(head)),
@@ -150,7 +152,8 @@ defmodule KobaWeb.NoWorkTest do
       "folder" => "work/one",
       "setting" => %{"place" => "rex", "server" => ""},
       "start" => %{"place" => "headless", "kind" => "feat"},
-      "computer" => %{"name" => "two"}
+      "computer" => %{"name" => "two"},
+      "on" => "true"
     }
   end
 
@@ -169,7 +172,7 @@ defmodule KobaWeb.NoWorkTest do
     # One page for all of its events. The test below removes the computer.
     for {path, names} <- Enum.group_by(sent, &elem(&1, 0), &elem(&1, 1)) do
       {:ok, view, _html} = live(conn, path)
-      free = if path =~ "/computers", do: @computers, else: @reads
+      free = if path =~ "/computers", do: @computers ++ @reads, else: @reads
 
       for name <- names -- ["remove"], id <- ["1", data.run.id], id == "1" or name =~ "work-" do
         render_hook(view, "lv:clear-flash", %{})
@@ -229,7 +232,7 @@ defmodule KobaWeb.NoWorkTest do
             not String.starts_with?(value, "["),
             do: value
 
-      free = if path =~ "/computers", do: @computers, else: @reads
+      free = if path =~ "/computers", do: @computers ++ @reads, else: @reads
       # A form of a draft without a button, and it is off.
       assert (Enum.uniq(buttons) -- free) -- ~w(plan-edit plan-add) == [], path
       refute render(view) =~ "Koba does not know you", path

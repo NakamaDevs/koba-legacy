@@ -5,6 +5,8 @@ defmodule KobaWeb.Layouts do
   """
   use KobaWeb, :html
 
+  import KobaWeb.NoticeComponents
+
   # Embed all files in layouts/* within this module.
   # The default root.html.heex file contains the HTML
   # skeleton of your application, namely HTML headers
@@ -68,6 +70,7 @@ defmodule KobaWeb.Layouts do
           <.form :if={@server?} for={%{}} id="sign-out" action={~p"/sign-out"} method="post">
             <.button type="submit" variant="ghost" size="sm">Sign out</.button>
           </.form>
+          <.notices_button :if={@work[:notices]} count={@work.notices.count} />
           <.theme_menu />
         </div>
       </div>
@@ -77,7 +80,16 @@ defmodule KobaWeb.Layouts do
       {render_slot(@inner_block)}
     </main>
 
+    <footer
+      :if={!@server?}
+      id="koba-version"
+      class="mx-auto max-w-6xl px-4 pb-8 text-xs text-muted-foreground sm:px-6"
+    >
+      Koba {Koba.Release.name()}
+    </footer>
+
     <.work_dialog :if={@work} work={@work} />
+    <.notices_panel :if={@work[:notices]} notices={@work.notices} act?={@work.computers?} />
     <.flash_group flash={@flash} />
     """
   end

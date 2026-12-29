@@ -9,7 +9,7 @@ defmodule Koba.ApiCommandTest do
   import Koba.ApiFixture
   import Plug.Conn
 
-  alias Koba.{AgentFixture, Work}
+  alias Koba.{AgentFixture, Repo, Work}
   alias Koba.Work.{Attempts, Questions}
 
   @ticket "example/repo#1"
@@ -780,5 +780,69 @@ defmodule Koba.ApiCommandTest do
     for name <- ~w(status show start wait stop answer), do: assert(text =~ "  koba #{name} ")
     for status <- 0..10, do: assert(text =~ ~r/\b#{status} [A-Za-z]/)
     for name <- ~w(PORT WAIT_EVERY WAIT_LIMIT), do: assert(text =~ "KOBA_#{name}")
+  end
+
+  defp failed_check! do
+    run = Koba.Tasks.open("read-tickets", "schedule")
+    now = DateTime.utc_now()
+
+    Repo.insert!(%Koba.Tasks.Span{
+      run_id: run.id,
+      kind: "check",
+      name: "verify",
+      subject: "example/repo verify",
+      state: "failed",
+      log: "12 tests\n1 failure \e[31m",
+      active_at: now,
+      started_at: now,
+      finished_at: now
+    })
+
+    Koba.Tasks.close(run.id, "failed", "It failed")
+    run
+  end
+
+  test "K52-AC10 koba errors and koba page show what the API gives", context do
+    observe!([issue(1, title: "Synthetic \e]0;title"), issue(2)])
+    run = failed_check!()
+    port = server!()
+    text = koba!(context, port, ["errors"])
+    assert text =~ "1 open, 0 closed"
+    assert text =~ "verify  example/repo"
+    assert text =~ ~r/the last one \d{4}-\d\d-\d\d \d\d:\d\d UTC/
+    assert text =~ "    1 failure"
+    assert text =~ "run #{run.id}. The full log: koba page log --item "
+    assert koba!(context, port, ["errors", "--repository", "example/other"]) =~ "0 open"
+
+    [_, item] = Regex.run(~r/--item (\d+)/, text)
+    assert koba!(context, port, ["page", "log", "--item", item]) =~ "12 tests"
+
+    names = koba!(context, port, ["page"])
+    for name <- Koba.Api.Pages.names(), do: assert(names =~ "name: #{name}\n")
+
+    for name <- ~w(home tickets tasks errors) do
+      text = koba!(context, port, ["page", name])
+      assert text != ""
+      refute text =~ "\e"
+      raw = koba!(context, port, ["page", name, "--json"])
+      assert {200, answer} = ask(:get, "/api/pages/" <> name)
+      assert Map.delete(Jason.decode!(raw), "now") == Map.delete(answer, "now")
+    end
+
+    text = koba!(context, port, ["page", "tickets", "--part", "tickets", "--offset", "1"])
+    assert text =~ "number: 2"
+    refute text =~ "/issues/1\n"
+
+    for {arguments, status, words} <- [
+          {["page", "none"], 2, "name must be one of"},
+          {["page", "home", "--run", "1"], 2, "does not know"},
+          {["page", "log", "--item", "99999"], 4, "does not know this ID"},
+          {["page", "log", "--item", "x"], 2, "item"},
+          {["page", "a", "b"], 2, "Usage"},
+          {["errors", "--cycle", "all"], 2, "Usage"}
+        ] do
+      assert {"", errors, ^status} = koba(context.home, port, arguments)
+      assert errors =~ words
+    end
   end
 end

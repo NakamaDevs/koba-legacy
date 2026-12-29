@@ -7,18 +7,22 @@ defmodule Koba.ApplicationTest do
 
     assert position.(Koba.Repo) < position.(Koba.Jido)
     assert position.(Koba.Jido) < position.(KobaWeb.Endpoint)
+    # K51-AC8: a second Koba stops before its first part that writes.
+    assert position.(Koba.Repo) < position.(Koba.Alone)
+    assert position.(Koba.Alone) < position.(Koba.Jido)
     # K29-AC12: a request can come at once, and it needs the key.
     assert position.(Koba.Api.Key) < position.(KobaWeb.Endpoint)
     # K34-AC5: a connector can come back at once. At the end, the connections close first.
     assert position.(Koba.Repo) < position.(Koba.Computers.Connections)
     assert position.(Koba.Computers.Connections) < position.(KobaWeb.Endpoint)
 
-    assert Enum.take(ids, -13) == [
+    assert Enum.take(ids, -14) == [
              Koba.Work.Programs,
              Koba.Tasks.Supervisor,
              Koba.Tasks.Watcher,
              Koba.Work.Server,
              Koba.Work.QueueServer,
+             Koba.Notices.Keeper,
              Koba.Observer.Once,
              Koba.Observer.Poller,
              Koba.Cleanup.Poller,

@@ -109,6 +109,7 @@ defmodule Koba.Computers do
     message = %Phoenix.Socket.Broadcast{topic: topic(id), event: "disconnect", payload: %{}}
     Phoenix.PubSub.broadcast(Koba.PubSub, topic(id), message)
     broadcast(:computers_changed)
+    Koba.Notices.computer_removed(id)
   end
 
   @doc "The name of the socket of a computer in Phoenix."

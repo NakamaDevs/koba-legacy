@@ -40,14 +40,14 @@ defmodule KobaWeb.QueueComponents do
       </.card_header>
       <.card_content class="space-y-4">
         <p id="queue-state" tabindex="-1" data-queue={@queue.state} class="text-sm font-medium">
-          {state(@queue)}
+          {Queue.state_text(@queue)}
         </p>
 
         <ul :if={@queue.works != []} class="space-y-2 text-sm">
           <li :for={%{line: line, run: run} <- @queue.works} data-queue-works={line.id}>
             <.ticket line={line} />
             <span class="block text-muted-foreground">
-              {works(run)}<span :if={line.by_hand}>. You started it by hand</span>
+              {Queue.work_text(line, run)}
             </span>
           </li>
         </ul>
@@ -142,7 +142,7 @@ defmodule KobaWeb.QueueComponents do
           <ul class="space-y-2 text-sm">
             <li :for={line <- @queue.ended} data-queue-ended={line.id}>
               <.ticket line={line} />
-              <span class="block text-muted-foreground">{ended(line)}</span>
+              <span class="block text-muted-foreground">{Queue.end_text(line)}</span>
             </li>
           </ul>
         </div>
@@ -212,16 +212,4 @@ defmodule KobaWeb.QueueComponents do
 
   defp full(line),
     do: "#{line.repository} #{if line.number =~ "-", do: line.number, else: "#" <> line.number}"
-
-  defp state(%{state: "on", stop: nil}), do: "The queue works"
-  defp state(%{state: "on", stop: text}), do: "The queue starts nothing now. #{text}"
-  defp state(%{state: "stopped"}), do: Queue.text({:stop, :failures})
-  defp state(_queue), do: "The queue is paused"
-
-  defp works(%{state: "waits", message: message}), do: message || "Waits for you"
-  defp works(run), do: run.message || "Works on step #{run.step || 1}"
-
-  defp ended(%{done_at: nil, failed_at: nil}), do: "Stopped"
-  defp ended(%{done_at: nil}), do: "Ended with an error"
-  defp ended(_line), do: "Done"
 end

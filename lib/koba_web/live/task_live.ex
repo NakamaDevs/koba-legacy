@@ -9,7 +9,6 @@ defmodule KobaWeb.TaskLive do
   @item_steps [{"checks", "Checks"}, {"report", "Report"}, {"publish", "Discord"}]
 
   @shown 20
-  @charted 30
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -238,7 +237,7 @@ defmodule KobaWeb.TaskLive do
   end
 
   defp load(%{assigns: %{task: task, selected: selected}} = socket) do
-    {runs, count} = Tasks.history(task["id"], max(socket.assigns.limit, @charted))
+    {runs, count} = Tasks.history(task["id"], max(socket.assigns.limit, Tasks.charted()))
     paused? = Tasks.paused?(task["id"])
     run = chosen(task, runs, selected)
     trace = if run, do: Trace.tree(run.id), else: []
@@ -248,7 +247,7 @@ defmodule KobaWeb.TaskLive do
       runs: runs,
       count: count,
       alerts: Enum.filter(Watch.open_alerts(), &(&1.task_id == task["id"])),
-      chart: duration_chart(runs),
+      chart: Tasks.durations(runs),
       metrics: Tasks.check_metrics(task["id"]),
       trace: trace,
       frames: frames(trace, now),
@@ -279,18 +278,6 @@ defmodule KobaWeb.TaskLive do
     do: assign(socket, log: %{id: id, text: Trace.log(id, run_id)})
 
   defp read_log(socket), do: socket
-
-  # The runs of the chart, the oldest first, with their height.
-  defp duration_chart(runs) do
-    bars =
-      for run <- runs |> Enum.take(@charted) |> Enum.reverse(),
-          run.finished_at,
-          do: {run, DateTime.diff(run.finished_at, run.started_at)}
-
-    longest = bars |> Enum.map(&elem(&1, 1)) |> Enum.max(fn -> 0 end) |> max(1)
-    usual = Watch.median(for {%{state: "done"}, seconds} <- bars, do: seconds)
-    %{bars: bars, longest: longest, usual: usual}
-  end
 
   # The start and the length of the time that each span is a part of. A step by hand can be
   # hours after its run, so it has its own time.
@@ -323,21 +310,19 @@ defmodule KobaWeb.TaskLive do
   end
 
   defp facts(run, trace, now) do
-    sum = fn key -> trace |> Enum.map(fn {_, s} -> s.attributes[key] || 0 end) |> Enum.sum() end
-    tokens = {sum.("input tokens"), sum.("output tokens")}
+    numbers = Tasks.numbers(run, trace, now)
 
     [
-      {"Time", Tasks.time_text(DateTime.diff(run.finished_at || now, run.started_at))},
-      {"Pieces of work", length(trace)},
-      {"Errors", Enum.count(trace, fn {_, s} -> s.state == "failed" end)}
+      {"Time", Tasks.time_text(numbers.seconds)},
+      {"Pieces of work", numbers.pieces},
+      {"Errors", numbers.errors}
     ] ++
-      if tokens == {0, 0} do
+      if {numbers.input_tokens, numbers.output_tokens} == {0, 0} do
         []
       else
         [
-          {"Tokens in and out", "#{elem(tokens, 0)} / #{elem(tokens, 1)}"},
-          {"Cost at API prices",
-           "$#{:erlang.float_to_binary(sum.("cost in USD") / 1, decimals: 2)}"}
+          {"Tokens in and out", "#{numbers.input_tokens} / #{numbers.output_tokens}"},
+          {"Cost at API prices", "$#{:erlang.float_to_binary(numbers.cost / 1, decimals: 2)}"}
         ]
       end
   end
@@ -360,26 +345,8 @@ defmodule KobaWeb.TaskLive do
   defp trigger("manual"), do: "by hand"
   defp trigger(_), do: "by its schedule"
 
-  # Runs of an older Koba have no code.
-  defp checks(item) do
-    for repository <- item.checks,
-        result <- repository["results"] || [],
-        do: Map.put(result, "repository", repository["repository"])
-  end
-
-  # A step that was open when its run ended has the state of the run.
-  defp check_state(%{"state" => state}, _run) when state not in ["running", "waiting"],
-    do: check_state(state)
-
-  defp check_state(%{"state" => state}, %{state: "running"}), do: state
-  defp check_state(%{"state" => "running"}, run), do: run.state
-  defp check_state(_check, _run), do: "skipped"
-  defp check_state("passed"), do: "done"
-  defp check_state(state), do: state
-
-  defp check_errors(item), do: Enum.filter(item.checks, & &1["error"])
-
-  defp more?(item), do: item.report || checks(item) != [] || check_errors(item) != []
+  defp more?(item),
+    do: item.report || Tasks.item_checks(item) != [] || Tasks.item_errors(item) != []
 
   attr :title, :string, required: true
   attr :text, :string, required: true
@@ -704,32 +671,34 @@ defmodule KobaWeb.TaskLive do
               </span>
             </.link>
           </div>
-          <.table :if={@metrics != []} id="check-metrics">
-            <.table_header>
-              <.table_row>
-                <.table_head>Check</.table_head>
-                <.table_head>Last result</.table_head>
-                <.table_head class="text-right">Last time</.table_head>
-                <.table_head class="text-right">Usual time</.table_head>
-                <.table_head class="text-right">Failures</.table_head>
-              </.table_row>
-            </.table_header>
-            <.table_body>
-              <.table_row :for={check <- @metrics} data-metric={check.subject}>
-                <.table_cell class="min-w-48">{check.subject}</.table_cell>
-                <.table_cell><.task_state state={check.state} /></.table_cell>
-                <.table_cell class="text-right whitespace-nowrap tabular-nums">
-                  {Tasks.time_text(check.last)}
-                </.table_cell>
-                <.table_cell class="text-right whitespace-nowrap tabular-nums">
-                  {Tasks.time_text(check.usual)}
-                </.table_cell>
-                <.table_cell class="text-right whitespace-nowrap tabular-nums">
-                  {check.failed} of {check.count}
-                </.table_cell>
-              </.table_row>
-            </.table_body>
-          </.table>
+          <div :if={@metrics != []} class="overflow-x-auto">
+            <.table id="check-metrics">
+              <.table_header>
+                <.table_row>
+                  <.table_head>Check</.table_head>
+                  <.table_head>Last result</.table_head>
+                  <.table_head class="text-right">Last time</.table_head>
+                  <.table_head class="text-right">Usual time</.table_head>
+                  <.table_head class="text-right">Failures</.table_head>
+                </.table_row>
+              </.table_header>
+              <.table_body>
+                <.table_row :for={check <- @metrics} data-metric={check.subject}>
+                  <.table_cell class="min-w-48">{check.subject}</.table_cell>
+                  <.table_cell><.task_state state={check.state} /></.table_cell>
+                  <.table_cell class="text-right whitespace-nowrap tabular-nums">
+                    {Tasks.time_text(check.last)}
+                  </.table_cell>
+                  <.table_cell class="text-right whitespace-nowrap tabular-nums">
+                    {Tasks.time_text(check.usual)}
+                  </.table_cell>
+                  <.table_cell class="text-right whitespace-nowrap tabular-nums">
+                    {check.failed} of {check.count}
+                  </.table_cell>
+                </.table_row>
+              </.table_body>
+            </.table>
+          </div>
         </.card_content>
       </.card>
 
@@ -846,12 +815,12 @@ defmodule KobaWeb.TaskLive do
                     class="rounded-lg bg-muted p-4 text-sm whitespace-pre-wrap"
                     phx-no-format
                   >{item.report}</div>
-                  <p :for={repository <- check_errors(item)} class="text-sm break-words">
+                  <p :for={repository <- Tasks.item_errors(item)} class="text-sm break-words">
                     <span class="font-medium">{repository["repository"]}:</span>
                     {repository["error"]}
                   </p>
                   <details
-                    :for={{check, index} <- Enum.with_index(checks(item))}
+                    :for={{check, index} <- Enum.with_index(Tasks.item_checks(item))}
                     id={"check-#{item.id}-#{index}"}
                     data-check={check["name"]}
                     open={check["state"] == "failed"}
@@ -860,7 +829,7 @@ defmodule KobaWeb.TaskLive do
                   >
                     <summary class="flex cursor-pointer flex-wrap items-center gap-x-3 text-sm">
                       <span class="font-medium">{check["name"]}</span>
-                      <.task_state state={check_state(check, @run)} />
+                      <.task_state state={Tasks.check_state(check, @run)} />
                       <span class="text-muted-foreground">
                         {check["repository"]}<span :if={check["seconds"]}>, {check["seconds"]} s</span>
                       </span>

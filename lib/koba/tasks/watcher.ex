@@ -22,7 +22,9 @@ defmodule Koba.Tasks.Watcher do
     now = DateTime.utc_now()
     # A long time between two looks means that the computer was asleep.
     awake = if DateTime.diff(now, state.last) > 180, do: now, else: state.awake
-    awake |> Watch.look(now) |> notify()
+    alerts = Watch.look(awake, now)
+    Koba.Notices.warnings(alerts)
+    notify(alerts)
     {:noreply, %{awake: awake, last: now}}
   end
 
@@ -37,11 +39,15 @@ defmodule Koba.Tasks.Watcher do
     :ok
   end
 
-  @doc "Shows a notification, if the configuration does not turn them off."
-  def tell(title, text) do
+  @doc """
+  Shows a notification, if the configuration does not turn them off. With `terminal-notifier`, a click
+  opens this path of Koba.
+  """
+  def tell(title, text, path \\ "/notifications") do
     case Application.get_env(:koba, :notify, true) do
       false -> :off
-      true -> show(title, text)
+      true -> show(title, text, path)
+      show when is_function(show, 3) -> show.(title, text, path)
       # A test looks at the text.
       show -> show.(title, text)
     end
@@ -50,8 +56,24 @@ defmodule Koba.Tasks.Watcher do
   # The text goes in as arguments, so it is never a part of the script.
   @script ~s|on run a\ndisplay notification (item 2 of a) with title (item 1 of a) sound name "Glass"\nend run|
 
-  defp show(title, text) do
-    if System.find_executable("osascript"),
-      do: Command.run(["osascript", "-e", @script, "--", title, text], timeout: 10)
+  defp show(title, text, path) do
+    cond do
+      # The program of macOS itself has no address for a click.
+      System.find_executable("terminal-notifier") ->
+        Command.run(click(title, text, path), timeout: 10)
+
+      System.find_executable("osascript") ->
+        Command.run(["osascript", "-e", @script, "--", title, text], timeout: 10)
+
+      true ->
+        nil
+    end
+  end
+
+  @doc false
+  def click(title, text, path) do
+    port = :koba |> Application.get_env(KobaWeb.Endpoint, []) |> get_in([:http, :port])
+    address = "http://localhost:#{port}#{path}"
+    ~w(terminal-notifier -sound Glass -title) ++ [title, "-message", text, "-open", address]
   end
 end

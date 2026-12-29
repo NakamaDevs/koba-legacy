@@ -28,7 +28,7 @@ defmodule KobaWeb.SignInsLive do
         </p>
       </div>
 
-      <.card>
+      <.card id="sign-in-tries">
         <.card_content class="p-6">
           <.table id="sign-ins">
             <.table_header>

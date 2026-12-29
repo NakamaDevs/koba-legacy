@@ -1,9 +1,10 @@
 defmodule Koba.Api do
   @moduledoc """
-  What a program can ask Koba: four actions that only read, and `start`, `stop`, and `answer`. Each one
+  What a program can ask Koba: five actions that only read, and `start`, `stop`, and `answer`. Each one
   calls the same functions as the pages, and `KobaWeb.Api` checks the access before. An AI application gets
-  five of them as the tools of MCP. See `docs/specs/k29-use-koba-from-outside.md`,
-  `docs/specs/k31-act-from-outside.md`, and `docs/specs/k33-use-koba-through-mcp.md`.
+  six of them as the tools of MCP. See `docs/specs/k29-use-koba-from-outside.md`,
+  `docs/specs/k31-act-from-outside.md`, `docs/specs/k33-use-koba-through-mcp.md`, and
+  `docs/specs/k52-read-everything-through-mcp.md`.
 
   The pinned versions of Ash have known advisories. So this domain has no data layer, no policy, no
   attribute, and no relationship, and a request cannot select, filter, or sort.
@@ -18,8 +19,8 @@ defmodule Koba.Api do
     authorize? false
     log_errors? false
 
-    # The other three actions have no route here: `AshJsonApi` needs one more package for POST. The plug
-    # calls them itself.
+    # The other actions have no route here: `AshJsonApi` needs one more package for POST, and the fields of
+    # `page` have their own check. The plug calls them itself.
     routes do
       base_route "/", Koba.Api.State do
         route :get, "/status", :status
@@ -58,6 +59,18 @@ defmodule Koba.Api do
       title "Open questions"
 
       description "The questions that wait for the owner. Only the owner answers them, on the page of the ticket."
+
+      annotations read_only_hint: true, open_world_hint: false
+    end
+
+    tool :page, Koba.Api.Tools, :page do
+      title "Read a page of Koba"
+
+      description "Reads what a page of Koba shows. The names are: " <>
+                    Enum.map_join(Koba.Api.Pages.all(), " ", &"#{&1.name}: #{&1.about}.") <>
+                    " To know what waits and what failed, read home and errors. The answer has a summary and " <>
+                    "the parts of the page. When a part is not complete, more has its numbers, and next is the " <>
+                    "input of this tool that gives the next items. The times are in UTC."
 
       annotations read_only_hint: true, open_world_hint: false
     end

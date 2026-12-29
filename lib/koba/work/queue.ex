@@ -247,6 +247,26 @@ defmodule Koba.Work.Queue do
 
   def text(:places), do: "Waits for a place. #{@places} tickets work at the same time"
 
+  @doc "What the queue does now, from `view/0`."
+  def state_text(%{state: "on", stop: nil}), do: "The queue works"
+  def state_text(%{state: "on", stop: text}), do: "The queue starts nothing now. #{text}"
+  def state_text(%{state: "stopped"}), do: text({:stop, :failures})
+  def state_text(_view), do: "The queue is paused"
+
+  @doc "What a ticket of the queue does that has a run."
+  def work_text(line, run) do
+    text =
+      run.message ||
+        if(run.state == "waits", do: "Waits for you", else: "Works on step #{run.step || 1}")
+
+    if line.by_hand, do: "Started by hand. " <> text, else: text
+  end
+
+  @doc "How a line of the queue ended."
+  def end_text(%{done_at: nil, failed_at: nil}), do: "Stopped"
+  def end_text(%{done_at: nil}), do: "Ended with an error"
+  def end_text(_line), do: "Done"
+
   def money(cost), do: :erlang.float_to_binary(cost / 1, decimals: 2)
 
   defp name(number), do: if(number =~ "-", do: number, else: "#" <> number)

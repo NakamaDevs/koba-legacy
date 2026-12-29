@@ -1023,7 +1023,7 @@ defmodule Koba.Work.Runner do
          {:ok, {%Attempt{} = attempt, now, slow}} <-
            Repo.transaction(fn -> save(run.id, attempt.id, text) end) do
       Work.broadcast()
-      for text <- slow, do: Notice.show(run, "Step #{attempt.step}: #{text}")
+      for text <- slow, do: Notice.show(run, "Step #{attempt.step}: #{text}", "slow")
       # After the transaction, because this can start a program.
       if attempt.state == "stopped", do: Notice.stopped(Work.get(run.id), :failed)
       {attempt, now}

@@ -245,6 +245,65 @@ defmodule Koba.Tasks do
     |> Enum.sort_by(&(-&1.last))
   end
 
+  # The runs of the chart of a task.
+  @charted 30
+
+  def charted, do: @charted
+
+  @doc "The times of the last runs, the oldest first, with the longest and the usual one."
+  def durations(runs) do
+    bars =
+      for run <- runs |> Enum.take(@charted) |> Enum.reverse(),
+          run.finished_at,
+          do: {run, DateTime.diff(run.finished_at, run.started_at)}
+
+    longest = bars |> Enum.map(&elem(&1, 1)) |> Enum.max(fn -> 0 end) |> max(1)
+    usual = Koba.Tasks.Watch.median(for {%{state: "done"}, seconds} <- bars, do: seconds)
+    %{bars: bars, longest: longest, usual: usual}
+  end
+
+  @doc "The numbers of a run, with `trace` from `Koba.Tasks.Trace.tree/1`."
+  def numbers(run, trace, now \\ DateTime.utc_now()) do
+    sum = fn key -> trace |> Enum.map(fn {_, s} -> s.attributes[key] || 0 end) |> Enum.sum() end
+
+    %{
+      seconds: DateTime.diff(run.finished_at || now, run.started_at),
+      pieces: length(trace),
+      errors: Enum.count(trace, fn {_, span} -> span.state == "failed" end),
+      input_tokens: sum.("input tokens"),
+      output_tokens: sum.("output tokens"),
+      cost: sum.("cost in USD")
+    }
+  end
+
+  @doc "The step that is open now, with its place, for a row of `overview/0`."
+  def now_at(row) do
+    steps = if row.run.state == "running", do: progress(row.task, row.run), else: []
+
+    case Enum.find_index(steps, &(&1.state in ["running", "waiting"])) do
+      nil -> nil
+      index -> "Step #{index + 1} of #{length(steps)}: #{Enum.at(steps, index).name}"
+    end
+  end
+
+  @doc "The checks of a project. Runs of an older Koba have no code."
+  def item_checks(item) do
+    for repository <- item.checks,
+        result <- repository["results"] || [],
+        do: Map.put(result, "repository", repository["repository"])
+  end
+
+  @doc "The repositories of a project that Koba could not check."
+  def item_errors(item), do: Enum.filter(item.checks, & &1["error"])
+
+  @doc "The state of a check. One that was open when its run ended has the state of the run."
+  def check_state(%{"state" => "passed"}, _run), do: "done"
+
+  def check_state(%{"state" => state}, _run) when state not in ["running", "waiting"], do: state
+  def check_state(%{"state" => state}, %{state: "running"}), do: state
+  def check_state(%{"state" => "running"}, run), do: run.state
+  def check_state(_check, _run), do: "skipped"
+
   def time_text(seconds) when seconds < 10, do: "#{Float.round(seconds / 1, 1)} s"
   def time_text(seconds) when seconds < 60, do: "#{round(seconds)} s"
 
@@ -433,6 +492,10 @@ defmodule Koba.Tasks do
       |> Repo.update!()
 
       broadcast(run.task_id)
+
+      # A bad end gives a warning, and `Koba.Tasks.Watcher` keeps it.
+      if state == "done" and not String.starts_with?(run.task_id, "read-"),
+        do: Koba.Notices.review(run, (find(run.task_id) || %{"name" => run.task_id})["name"])
     end
 
     :ok

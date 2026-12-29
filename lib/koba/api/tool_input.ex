@@ -5,7 +5,7 @@ defmodule Koba.Api.ToolInput do
   value is always an error, and its text never has the value. See `docs/specs/k33-use-koba-through-mcp.md`.
   """
 
-  alias Koba.Api.Act
+  alias Koba.Api.{Act, Pages}
 
   @ticket ~w(repository number)
 
@@ -27,6 +27,8 @@ defmodule Koba.Api.ToolInput do
 
   defp fields(:tickets, input), do: known(input, [], ["repository"])
   defp fields(:ticket, input), do: known(input, @ticket, [])
+
+  defp fields(:page, input), do: Pages.check(input)
 
   defp fields(:start, input) do
     with {:ok, input} <- known(input, @ticket, ~w(kind place step message)),

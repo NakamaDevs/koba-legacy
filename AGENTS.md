@@ -25,14 +25,15 @@ Koba uses the delivery model of [Atode](https://github.com/NakamaDevs/atode).
   from a draft when the owner adds it (K18). An agent must not press that button in a real
   tracker without the yes of the owner. The same rule is for `koba start`, `koba stop`, and `koba answer`, and
   for their addresses in the API (K31), and for the tool `start` of MCP (K33). `koba status`, `koba show`,
-  `koba wait`, and the other tools of MCP only read. On the page Computers (K34), an agent must not press
+  `koba page`, `koba errors`, `koba wait`, and the other tools of MCP only read. On the page Computers (K34), an agent must not press
   "Add a computer" or "Remove" in a real Koba, or use `mix koba.connector --add` for one, without the yes of
   the owner. An agent must not deploy to a real server, run `deploy/back.sh` there, push an image to a registry,
   or start the workflow `image.yml` without the yes of the owner (K37). Another change
   that writes to GitHub, to a repository, or to Discord needs a decision of the owner
   first. Koba never answers a question of Claude Code about trust or permission by itself. A person can publish a report to Discord by hand,
   after a confirmation in the page (K15). An agent must not press that button without the
-  yes of the owner.
+  yes of the owner. On the page Notifications (K49), an agent must not press "Turn on" or "Try again" in a real Koba
+  without the yes of the owner, because Koba then sends messages to Discord.
 - In a run with steps (K23), a program of Koba checks the evidence, and then it pushes, merges,
   releases, or deploys without a question. Only this program acts. An agent never does these
   actions in place of it.

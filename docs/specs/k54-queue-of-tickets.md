@@ -35,10 +35,12 @@ The owner puts tickets in an order. Koba works through them, and says for each o
 12. **A ticket that cannot start has a text,** such as "This ticket is closed". The queue goes on with the others. "Try
     again" removes the text.
 13. **When the owner starts a ticket of the queue by hand,** the line shows this run, and a pause does not stop it.
-14. **A stop by the owner ends the line.** The queue does not start this ticket again.
+14. **MCP, the API, and `koba page agents` read the queue** (K52): its state, the cost of the day, and each line with the
+    same text as on the page. They change nothing in it.
+15. **A stop by the owner ends the line.** The queue does not start this ticket again.
 
-Later: a program outside that reads and changes the queue, the mouse, hours of work, an estimate if all fits, the report of
-the day and of the week, and a proposal for a ticket without a clear goal.
+Later: a program outside that changes the queue (the owner must decide this), the mouse, hours of work, an estimate if
+all fits, the report of the day and of the week, and a proposal for a ticket without a clear goal.
 
 ## Limits
 
@@ -90,6 +92,9 @@ Scenario: K54-AC10 A ticket that cannot start
 Scenario: K54-AC11 The page
   Then the owner adds, moves, and removes a ticket with the keyboard, starts and pauses the queue
   And each line says why it waits
+
+Scenario: K54-AC12 MCP
+  Then the page `agents` of MCP has the same lines, texts, and cost as the page of Koba
 ```
 
 ## Proof
