@@ -52,6 +52,20 @@ defmodule Koba.ProgramVerifyTest do
     :ok
   end
 
+  # Mise stops before each task when MISE_JOBS is there without a value.
+  test "K23-AC61 a check gets no empty setting", context do
+    names = ~w(MISE_JOBS KOBA_VERIFY_RESULTS KOBA_VERIFY_REVISION)
+
+    program(
+      context.bin,
+      "settings",
+      "env | grep -E '^(#{Enum.join(names, "|")})=$' && exit 1\nexit 0\n"
+    )
+
+    assert %{"status" => 0} = run(context, "settings")
+    assert %{"status" => 0} = run(context, "mise run check:stories")
+  end
+
   test "K23-AC61 the full Mise graph records independent results and retries one temporary failure",
        context do
     result = run(context, "mise run verify")

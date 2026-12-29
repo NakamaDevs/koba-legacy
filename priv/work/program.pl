@@ -67,9 +67,9 @@ sub run {
         print "Koba runs: $text\n";
         # Koba sees with this line that a program works, also when it looks again for a person.
         to_koba($ENV{KOBA_AGAIN} ? 'again' : 'note', "Koba runs $text");
-        local $ENV{KOBA_VERIFY_RESULTS};
-        local $ENV{KOBA_VERIFY_REVISION};
-        local $ENV{MISE_JOBS} = $ENV{MISE_JOBS};
+        # A copy: "local" of one name gives it an empty value, and mise stops at an empty MISE_JOBS.
+        local %ENV = %ENV;
+        delete @ENV{qw(KOBA_VERIFY_RESULTS KOBA_VERIFY_REVISION)};
         if ($input->{step} == 9 && $folder eq '.' && $text eq 'mise run verify') {
             $ENV{MISE_JOBS} = 2;
             $ENV{KOBA_VERIFY_REVISION} = $clean ? $before : '';

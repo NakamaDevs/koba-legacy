@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The checks and the actions of a ticket start again. Koba 0.32.0 gave them an empty `MISE_JOBS`, and mise stopped before
+  each task (#126).
+
 ## [0.32.1] - 2026-12-29
 
 ### Fixed
