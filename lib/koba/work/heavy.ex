@@ -65,7 +65,13 @@ defmodule Koba.Work.Heavy do
   end
 
   @doc "The highest load without a setting."
-  def default_load, do: 6 * System.schedulers_online()
+  def default_load do
+    # Erlang can have fewer schedulers than the computer has cores.
+    case :erlang.system_info(:logical_processors) do
+      cores when is_integer(cores) -> 6 * cores
+      :unknown -> 6 * System.schedulers_online()
+    end
+  end
 
   @doc "The runs with a heavy step that works now, with this step."
   def working do

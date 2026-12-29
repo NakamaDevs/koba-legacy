@@ -194,7 +194,8 @@ defmodule KobaWeb.AgentsLive do
                 class="underline-offset-4 hover:underline"
               >
                 {Heavy.name(run)}
-              </.link>: step {step} works
+              </.link>
+              <span>works on step {step}</span>
             </li>
             <li :for={run <- @heavy.waiting} data-heavy="waits">
               <.link
@@ -202,7 +203,8 @@ defmodule KobaWeb.AgentsLive do
                 class="underline-offset-4 hover:underline"
               >
                 {Heavy.name(run)}
-              </.link>: {run.message}
+              </.link>
+              <span class="block text-muted-foreground">{run.message}</span>
             </li>
           </ul>
           <form id="heavy-form" phx-submit="save-heavy" class="flex flex-wrap items-end gap-4">
@@ -259,67 +261,72 @@ defmodule KobaWeb.AgentsLive do
               A session on a Rex server
             </label>
 
-            <.table>
-              <.table_header>
-                <.table_row>
-                  <.table_head>Default</.table_head>
-                  <.table_head>Rex server</.table_head>
-                  <.table_head>State</.table_head>
-                  <.table_head>Folder of the repositories</.table_head>
-                </.table_row>
-              </.table_header>
-              <.table_body>
-                <.table_row :for={server <- @work.servers || []} data-server={server.label || "local"}>
-                  <.table_cell>
-                    <input
-                      type="radio"
-                      name="setting[server]"
-                      value={server.label || ""}
-                      checked={@setting.server == server.label}
-                      aria-label={"Use #{server.label || "this computer"} as the default"}
-                    />
-                  </.table_cell>
-                  <.table_cell>
-                    <p class="font-medium">{server.label || "This computer"}</p>
-                    <p :if={server.address} class="text-xs break-all text-muted-foreground">
-                      {server.address}
-                    </p>
-                    <p :if={!server.label && server.reachable? && !server.address} class="text-xs">
-                      It is not on your tailnet.
-                    </p>
-                  </.table_cell>
-                  <.table_cell class="whitespace-nowrap">
-                    <span :if={server.reachable?} class="text-emerald-700 dark:text-emerald-400">
-                      answers
-                    </span>
-                    <span :if={!server.reachable?} class="text-red-700 dark:text-red-400">no answer</span>
-                    <.button
-                      :if={!server.label && !(server.reachable? && server.address)}
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      phx-click="start-server"
-                      phx-disable-with="Starting…"
-                    >
-                      Start it on the tailnet
-                    </.button>
-                  </.table_cell>
-                  <.table_cell>
-                    <code :if={!server.label} class="text-xs">
-                      {Application.fetch_env!(:koba, :workspace)}
-                    </code>
-                    <.input
-                      :if={server.label}
-                      type="text"
-                      name={"setting[folders][#{server.label}]"}
-                      value={@setting.folders[server.label]}
-                      placeholder="~/Developer/projects"
-                      aria-label={"Folder of the repositories on #{server.label}"}
-                    />
-                  </.table_cell>
-                </.table_row>
-              </.table_body>
-            </.table>
+            <div class="overflow-x-auto">
+              <.table>
+                <.table_header>
+                  <.table_row>
+                    <.table_head>Default</.table_head>
+                    <.table_head>Rex server</.table_head>
+                    <.table_head>State</.table_head>
+                    <.table_head>Folder of the repositories</.table_head>
+                  </.table_row>
+                </.table_header>
+                <.table_body>
+                  <.table_row
+                    :for={server <- @work.servers || []}
+                    data-server={server.label || "local"}
+                  >
+                    <.table_cell>
+                      <input
+                        type="radio"
+                        name="setting[server]"
+                        value={server.label || ""}
+                        checked={@setting.server == server.label}
+                        aria-label={"Use #{server.label || "this computer"} as the default"}
+                      />
+                    </.table_cell>
+                    <.table_cell>
+                      <p class="font-medium">{server.label || "This computer"}</p>
+                      <p :if={server.address} class="text-xs break-all text-muted-foreground">
+                        {server.address}
+                      </p>
+                      <p :if={!server.label && server.reachable? && !server.address} class="text-xs">
+                        It is not on your tailnet.
+                      </p>
+                    </.table_cell>
+                    <.table_cell class="whitespace-nowrap">
+                      <span :if={server.reachable?} class="text-emerald-700 dark:text-emerald-400">
+                        answers
+                      </span>
+                      <span :if={!server.reachable?} class="text-red-700 dark:text-red-400">no answer</span>
+                      <.button
+                        :if={!server.label && !(server.reachable? && server.address)}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        phx-click="start-server"
+                        phx-disable-with="Starting…"
+                      >
+                        Start it on the tailnet
+                      </.button>
+                    </.table_cell>
+                    <.table_cell>
+                      <code :if={!server.label} class="text-xs">
+                        {Application.fetch_env!(:koba, :workspace)}
+                      </code>
+                      <.input
+                        :if={server.label}
+                        type="text"
+                        name={"setting[folders][#{server.label}]"}
+                        value={@setting.folders[server.label]}
+                        placeholder="~/Developer/projects"
+                        aria-label={"Folder of the repositories on #{server.label}"}
+                      />
+                    </.table_cell>
+                  </.table_row>
+                </.table_body>
+              </.table>
+            </div>
             <p :if={!@work.servers} class="text-sm">Koba looks for the servers…</p>
             <p class="text-xs text-muted-foreground">
               The servers come from <code>rex hosts</code>. On another computer, the clones need the same
