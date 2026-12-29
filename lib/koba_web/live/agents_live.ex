@@ -79,9 +79,14 @@ defmodule KobaWeb.AgentsLive do
             Start one from a ticket, or from a list of tickets.
           </p>
         </div>
-        <.link navigate={~p"/steps"} class={button_variant(%{variant: "outline", size: "sm"})}>
-          <.lucide name="lucide-list-checks" class="mr-2" /> Instructions of the steps
-        </.link>
+        <div class="flex flex-wrap gap-2">
+          <.link navigate={~p"/steps"} class={button_variant(%{variant: "outline", size: "sm"})}>
+            <.lucide name="lucide-list-checks" class="mr-2" /> Instructions of the steps
+          </.link>
+          <.link navigate={~p"/models"} class={button_variant(%{variant: "outline", size: "sm"})}>
+            <.lucide name="lucide-bot" class="mr-2" /> Models
+          </.link>
+        </div>
       </div>
 
       <.no_work_here :if={@work.server?} />
