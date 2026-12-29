@@ -23,7 +23,7 @@ defmodule Koba.AloneTest do
   test "K51-AC8 a lost connection does not stop Koba, and it gets the lock again" do
     Process.flag(:trap_exit, true)
     first = start_supervised!({Alone, [wait: 30_000]})
-    connection = :sys.get_state(first)
+    %{connection: connection} = :sys.get_state(first)
     %{rows: [[id]]} = Postgrex.query!(connection, "SELECT pg_backend_pid()", [])
 
     config = Keyword.take(Koba.Repo.config(), ~w(username password hostname port database)a)
@@ -40,5 +40,22 @@ defmodule Koba.AloneTest do
 
     assert Process.info(first)
     assert {:error, {:shutdown, _}} = Alone.start_link(wait: 0)
+  end
+
+  test "K51-AC8 an error of the database is not another Koba, so Koba waits" do
+    Process.flag(:trap_exit, true)
+    {:ok, answers} = Agent.start_link(fn -> [:error, :error, :error] end)
+
+    # A database that is too slow for the first queries, and then gives the lock.
+    query = fn connection, sql, parameters ->
+      case Agent.get_and_update(answers, &Enum.split(&1, 1)) do
+        [:error] -> {:error, %DBConnection.ConnectionError{message: "too slow"}}
+        [] -> Postgrex.query(connection, sql, parameters)
+      end
+    end
+
+    assert {:ok, pid} = Alone.start_link(wait: 0, query: query, again: 10)
+    assert {:error, {:shutdown, _}} = Alone.start_link(wait: 0)
+    GenServer.stop(pid)
   end
 end

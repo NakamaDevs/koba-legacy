@@ -26,68 +26,83 @@ defmodule Koba.Alone do
 
   @impl true
   def init(options) do
+    query = options[:query] || (&Postgrex.query/3)
+
     config =
       Koba.Repo.config()
       |> Keyword.take(~w(hostname port username password database socket_options ssl)a)
-      |> Keyword.merge(pool_size: 1, after_connect: {__MODULE__, :take, [self()]})
+      |> Keyword.merge(pool_size: 1, after_connect: {__MODULE__, :take, [self(), query]})
 
     {:ok, connection} = Postgrex.start_link(config)
-
-    first(connection, options[:wait] || @wait)
+    state = %{connection: connection, query: query, again: options[:again] || @again}
+    first(state, options[:wait] || @wait)
   end
 
   # Without an answer, Koba cannot know if it is alone. It waits, because a slow database never ends Koba (K46).
-  defp first(connection, wait) do
+  defp first(state, wait) do
     receive do
-      {:lock, true} -> {:ok, connection}
-      {:lock, false} -> wait(connection, now() + wait)
+      {:lock, true} -> {:ok, state}
+      {:lock, _} -> wait(state, wait, now() + wait)
     after
       @database ->
-        Logger.warning("The database gives no answer. Koba starts when it answers.")
-        first(connection, wait)
+        say_slow()
+        first(state, wait)
     end
   end
 
-  defp wait(connection, limit) do
-    cond do
-      take(connection) ->
-        {:ok, connection}
-
-      now() > limit ->
-        {:stop, {:shutdown, @text}}
-
+  # Only the answer that another Koba has the lock counts for the limit.
+  defp wait(state, wait, limit) do
+    case take(state.connection, state.query) do
       true ->
-        Process.sleep(200)
-        wait(connection, limit)
+        {:ok, state}
+
+      :error ->
+        say_slow()
+        Process.sleep(state.again)
+        wait(state, wait, now() + wait)
+
+      false ->
+        if now() > limit do
+          {:stop, {:shutdown, @text}}
+        else
+          Process.sleep(200)
+          wait(state, wait, limit)
+        end
     end
   end
+
+  defp say_slow,
+    do: Logger.warning("The database gives no answer. Koba starts when it answers.")
 
   @doc false
-  def take(connection, pid), do: send(pid, {:lock, take(connection)})
+  def take(connection, pid, query), do: send(pid, {:lock, take(connection, query)})
 
-  defp take(connection) do
-    case Postgrex.query(connection, "SELECT pg_try_advisory_lock($1)", [@lock]) do
+  # An error says nothing about another Koba.
+  defp take(connection, query) do
+    case query.(connection, "SELECT pg_try_advisory_lock($1)", [@lock]) do
       {:ok, %{rows: [[got?]]}} -> got?
-      {:error, _} -> false
+      {:error, _} -> :error
     end
   end
 
   # A new connection after the start.
   @impl true
-  def handle_info({:lock, true}, connection), do: {:noreply, connection}
+  def handle_info({:lock, true}, state), do: {:noreply, state}
 
-  def handle_info({:lock, false}, connection) do
+  def handle_info({:lock, _}, state) do
     Logger.warning("Koba lost its lock of the database, and tries to get it again.")
-    Process.send_after(self(), :again, @again)
-    {:noreply, connection}
+    Process.send_after(self(), :again, state.again)
+    {:noreply, state}
   end
 
-  def handle_info(:again, connection) do
-    if !take(connection), do: Process.send_after(self(), :again, @again)
-    {:noreply, connection}
+  def handle_info(:again, state) do
+    if take(state.connection, state.query) != true,
+      do: Process.send_after(self(), :again, state.again)
+
+    {:noreply, state}
   end
 
-  def handle_info(_message, connection), do: {:noreply, connection}
+  def handle_info(_message, state), do: {:noreply, state}
 
   defp now, do: System.monotonic_time(:millisecond)
 end
