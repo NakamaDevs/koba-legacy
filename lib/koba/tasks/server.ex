@@ -1,12 +1,13 @@
 defmodule Koba.Tasks.Server do
   @moduledoc """
   Starts each review at its time or by hand, and closes the run when its process ends. What
-  cannot start now waits in a list, which a restart of Koba empties.
+  cannot start now waits in a list, which a restart of Koba empties. In an outage of the database, this
+  process stays and tries again, because its end would also end the reviews that work.
   """
   use GenServer
   require Logger
 
-  alias Koba.Tasks
+  alias Koba.{Database, Tasks}
   alias Koba.Tasks.{Review, Schedule}
 
   @interval :timer.seconds(20)
@@ -35,6 +36,7 @@ defmodule Koba.Tasks.Server do
     GenServer.call(__MODULE__, message)
   catch
     :exit, {:noproc, _} -> {:error, "The tasks of Koba are not on"}
+    :exit, {:timeout, _} -> {:error, Database.text()}
   end
 
   @impl true
@@ -89,7 +91,10 @@ defmodule Koba.Tasks.Server do
         {:reply, {:ok, :queued}, state}
 
       free?(job, state) ->
-        {:reply, {:ok, :started}, begin(job, state)}
+        case try_begin(job, state) do
+          {:ok, state} -> {:reply, {:ok, :started}, state}
+          {:error, :outage} -> {:reply, {:error, Database.text()}, state}
+        end
 
       true ->
         job = Map.put(job, :number, System.unique_integer([:positive, :monotonic]))
@@ -119,39 +124,67 @@ defmodule Koba.Tasks.Server do
   # For tests, with a time.
   def handle_info({:tick, now}, state), do: {:noreply, start_due(state, now)}
 
-  def handle_info({:DOWN, ref, :process, _pid, reason}, state)
+  def handle_info({:DOWN, ref, :process, _pid, reason} = message, state)
       when is_map_key(state.active, ref) do
     {active, rest} = Map.pop!(state.active, ref)
 
-    case reason do
-      :normal -> :ok
-      {:shutdown, :stopped} -> Tasks.close(active.run_id, "stopped", nil)
-      _ -> Tasks.close(active.run_id, "failed", "Koba had an error in this run")
-    end
+    closed =
+      Database.attempt(fn ->
+        case reason do
+          :normal -> :ok
+          {:shutdown, :stopped} -> Tasks.close(active.run_id, "stopped", nil)
+          _ -> Tasks.close(active.run_id, "failed", "Koba had an error in this run")
+        end
+      end)
 
-    {:noreply, start_queue(%{state | active: rest})}
+    case closed do
+      {:ok, _} ->
+        {:noreply, start_queue(%{state | active: rest})}
+
+      {:error, :outage} ->
+        Process.send_after(self(), message, @interval)
+        {:noreply, state}
+    end
   end
 
   def handle_info(_message, state), do: {:noreply, state}
 
   defp start_queue(state) do
     Enum.reduce(state.queue, state, fn job, state ->
-      if free?(job, state),
-        do: begin(job, %{state | queue: List.delete(state.queue, job)}),
-        else: state
+      with true <- free?(job, state),
+           {:ok, state} <- try_begin(job, %{state | queue: List.delete(state.queue, job)}) do
+        state
+      else
+        _ -> state
+      end
     end)
   end
 
   # All schedules get their first look, also while a run is active.
   defp start_due(state, now) do
     due =
-      for task <- Tasks.reviews(),
-          setting = Tasks.setting(task, now),
-          slot = due(task, setting, now),
-          do: %{id: {:start, task["id"]}, task: task, slot: slot}
+      Database.attempt(fn ->
+        for task <- Tasks.reviews(),
+            setting = Tasks.setting(task, now),
+            slot = due(task, setting, now),
+            do: %{id: {:start, task["id"]}, task: task, slot: slot}
+      end)
 
-    Enum.reduce(due, state, &if(free?(&1, &2), do: begin(&1, &2), else: &2))
+    # After an outage, the jobs of the queue also start here. Without one, they started already.
+    with {:ok, due} <- due do
+      Enum.reduce(due, start_queue(state), fn job, state ->
+        with true <- free?(job, state), {:ok, state} <- try_begin(job, state) do
+          state
+        else
+          _ -> state
+        end
+      end)
+    else
+      {:error, :outage} -> state
+    end
   end
+
+  defp try_begin(job, state), do: Database.attempt(fn -> begin(job, state) end)
 
   defp due(task, setting, now) do
     slot = task["schedule"] |> Schedule.last(Schedule.to_local(now)) |> Schedule.to_utc()

@@ -104,6 +104,25 @@ defmodule KobaWeb.CycleLiveTest do
     assert Enum.take(rows(view), 2) == ~w(two-APP-1 one-3)
   end
 
+  test "K53-AC4 the page says that the cycle is not known, and not that there is none", %{
+    conn: conn
+  } do
+    refused = %{"source" => nil, "why" => "no_access"}
+
+    observe("example/refused", [
+      issue(1, nil, cycle: refused),
+      issue(2, "Todo", cycle: status(true))
+    ])
+
+    {:ok, view, _html} = live(conn, ~p"/tickets?repos=example/refused")
+    assert rows(view) |> Enum.sort() == ~w(refused-1 refused-2)
+    assert has_element?(view, "#cycle-sources", "The cycle is not known")
+    refute has_element?(view, "#cycle-sources", "No cycle")
+
+    {:ok, view, _html} = live(conn, ~p"/")
+    assert has_element?(view, "#home-example-refused", "Cycle not known")
+  end
+
   test "K47-AC5 K47-AC7 Home has one line for each project, and nothing important disappears",
        %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")

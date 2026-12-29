@@ -17,13 +17,15 @@ defmodule Koba.Cycle do
   Puts `in_cycle` in each ticket: true, false, or nil when its tracker has no source for a cycle.
 
   A repository of GitHub, or a team of Linear, has a source when one of its tickets has it. An issue
-  that is not on the board of its repository is then out of the cycle.
+  that is not on the board of its repository is then out of the cycle. When GitHub refuses the board of
+  a ticket, nothing says if the ticket is in the cycle, so it also has nil.
   """
   def mark(tickets) do
     known = for ticket <- tickets, ticket.cycle["source"], into: MapSet.new(), do: tracker(ticket)
 
     for ticket <- tickets do
-      in_cycle = if tracker(ticket) in known, do: ticket.cycle["current"] == true
+      known? = tracker(ticket) in known and ticket.cycle["why"] != "no_access"
+      in_cycle = if known?, do: ticket.cycle["current"] == true
       Map.put(ticket, :in_cycle, in_cycle)
     end
   end

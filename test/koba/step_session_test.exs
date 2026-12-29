@@ -361,6 +361,76 @@ defmodule Koba.StepSessionTest do
     assert start!(root, 10, %{number: "10"}).status == 0
   end
 
+  test "K50-AC1 K50-AC2 the model goes to Claude Code, and its answer comes back", %{root: root} do
+    init = %{type: "system", subtype: "init", model: "claude-haiku-4-5"}
+    stream!(root, 7, [init, says([], %{message: %{model: "claude-sonnet-4-5", content: []}})])
+    started = start!(root, 7)
+    refute read(root, "claude.args") =~ "--model"
+    text = File.read!(Path.join(started.folder, "events.jsonl"))
+    {changes, _} = Outcome.read(text, started.attempt)
+    # Claude Code can change the model by itself, and the last name counts.
+    assert changes.model == "claude-sonnet-4-5"
+    refute Enum.any?(changes.events, &(&1["event"] == "model"))
+
+    run = run!(%{clone: Path.join(root, "workspace/repo"), place: "rex", number: "8"})
+    {:ok, attempt} = Attempts.start(run, [], 8, "claude", asked_model: "haiku")
+    {:ok, command} = Work.step_command(run, attempt, "start", "Do the step")
+    File.write!(Path.join(root, "forget"), "")
+    input = Path.join(root, "input")
+    File.write!(input, "Give your result now\n")
+    assert {_, 0} = Command.run(command, env: Work.environment(), input: input)
+    # The second turn of the same conversation.
+    args = read(root, "claude.args")
+    assert args =~ "--resume\n#{attempt.id}\n"
+    assert args =~ "--model\nhaiku\n"
+  end
+
+  test "K50-AC1 K50-AC6 a later review reads only what changed, when the owner wants it" do
+    review = &%{"review" => %{"commit" => &1, "files" => &2}}
+    findings = [%{"text" => "SLOW", "open" => true}, %{"text" => "OLD", "open" => false}]
+    given = %{"findings" => findings, "data" => %{"destroys" => true, "way_back" => "A copy"}}
+
+    attempts = [
+      attempt(9, "done", %{kind: "program", position: 1}),
+      attempt(10, "changes_needed", %{
+        position: 2,
+        handoff: handoff(given),
+        proof: review.("abc123", %{"lib/a.ex" => "1", "lib/b.ex" => "1", "lib/c.ex" => "1"})
+      }),
+      attempt(11, "done", %{position: 3, handoff: handoff(%{})}),
+      attempt(9, "done", %{
+        kind: "program",
+        position: 4,
+        attempt: 2,
+        proof: review.("def456", %{"lib/a.ex" => "2", "lib/b.ex" => "1"})
+      })
+    ]
+
+    run = run!()
+    {:ok, before} = Work.step_prompt(run, 10, attempts)
+    refute before =~ "This is a later review"
+
+    :ok = Work.Models.save(%{}, true)
+    {:ok, prompt} = Work.step_prompt(run, 10, attempts)
+    assert [_, text] = String.split(prompt, "This is a later review")
+    assert text =~ "`git diff abc123 HEAD -- FILE`:\n- `lib/a.ex`\n- `lib/c.ex`\n"
+    assert text =~ "SLOW"
+    assert text =~ "A copy"
+    refute text =~ "lib/b.ex" or text =~ "OLD"
+
+    # The first review, a new start by the owner, and a review without new checks are full ones.
+    old = Enum.map(attempts, &%{&1 | old: &1.step >= 10})
+
+    for list <- [[], Enum.take(attempts, 1), old, Enum.take(attempts, 3)] do
+      {:ok, prompt} = Work.step_prompt(run, 10, list)
+      refute prompt =~ "This is a later review"
+    end
+
+    # Only step 10 is a review.
+    {:ok, prompt} = Work.step_prompt(run, 11, attempts)
+    refute prompt =~ "This is a later review"
+  end
+
   test "K23-AC51 on Rex the next message goes into the same conversation", %{root: root} do
     run = run!(%{clone: Path.join(root, "workspace/repo"), place: "rex"})
     {:ok, attempt} = Attempts.start(run, [], 7, "claude")

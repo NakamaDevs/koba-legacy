@@ -818,6 +818,61 @@ defmodule Koba.RunnerTest do
     assert Work.get(run.id).state == "stopped"
   end
 
+  test "K50-AC2 K50-AC3 a failed try with a cheap model, and then the better one", %{root: root} do
+    :ok = Koba.Work.Models.save(%{"2" => "haiku", "better" => "opus"}, false)
+    for step <- [2, 3], do: init!(root, step, "claude-default")
+    handoff!(root, 2, %{result: "failed"})
+    # The second try is good.
+    does!(root, 2, """
+    printf '%s ' "$(grep -A1 -- --model "#{root}/claude.args" | tail -1)" >> "#{root}/models"
+    [ -e "#{root}/second" ] && rm "#{root}/handoff.2"
+    touch "#{root}/second"
+    """)
+
+    handoff!(root, 3, %{
+      questions: [Map.merge(question(), %{"reason" => "product_choice", "needed_step" => 5})]
+    })
+
+    run = start!("headless", %{"step" => "2"})
+    run = wait_for(run.id, &(&1.state == "waits"))
+
+    assert [{2, "failed", "haiku"}, {2, "done", "opus"}, {3, "done", nil} | _] =
+             for(a <- Attempts.list(run), do: {a.step, a.state, a.asked_model})
+
+    assert read(root, "models") == "haiku opus "
+    refute read(root, "claude.args") =~ "--model"
+    assert Enum.all?(Enum.take(Attempts.list(run), 3), &(&1.model == "claude-default"))
+  end
+
+  defp init!(root, step, model) do
+    line = Jason.encode!(%{type: "system", subtype: "init", model: model})
+    File.write!(Path.join(root, "stream.#{step}"), line <> "\n")
+  end
+
+  test "K50-AC4 a sign-in that ended keeps the model", %{root: root} do
+    :ok = Koba.Work.Models.save(%{"2" => "haiku", "better" => "opus"}, false)
+    error = %{type: "assistant", error: "authentication_failed", message: %{content: []}}
+    result = %{type: "result", is_error: true, result: "Not signed in"}
+
+    File.write!(
+      Path.join(root, "stream.2"),
+      Enum.map([error, result], &(Jason.encode!(&1) <> "\n"))
+    )
+
+    File.write!(Path.join(root, "break"), "")
+    run = start!("headless", %{"step" => "2"})
+    run = wait_for(run.id, &(&1.state == "failed"))
+    assert run.message =~ "sign-in"
+    for name <- ~w(break stream.2), do: File.rm!(Path.join(root, name))
+    :ok = Work.say(run, nil, "")
+    wait_for(run.id, &(&1.step > 2))
+
+    assert [{"stopped", "haiku"}, {"done", "haiku"}] =
+             for(%{step: 2} = a <- Attempts.list(run), do: {a.state, a.asked_model})
+
+    Work.stop(Work.get(run.id))
+  end
+
   test "K23-AC17 a question stops only the step that needs its answer", %{root: root} do
     run = middle!(root, "headless")
     question = Map.merge(question(), %{"reason" => "product_choice", "needed_step" => 7})

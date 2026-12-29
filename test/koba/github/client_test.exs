@@ -1,6 +1,8 @@
 defmodule Koba.GitHub.ClientTest do
   use ExUnit.Case, async: true
 
+  import ExUnit.CaptureLog
+
   alias Koba.GitHub.Client
 
   defp respond(conn, issues, page) do
@@ -398,6 +400,144 @@ defmodule Koba.GitHub.ClientTest do
     assert %{"number" => 2, "conflict" => false, "checks" => nil} = merged
     assert %{"head" => "abc", "merge_commit" => "def", "fork" => false} = merged
     assert open["merge_commit"] == nil
+  end
+
+  describe "#107 GitHub refuses a field of the pull requests" do
+    defp refused(errors) do
+      node = fn number, rollup ->
+        %{
+          number: number,
+          title: "Synthetic #{number}",
+          url: "https://example.test/pull/#{number}",
+          isDraft: false,
+          headRefName: "fix/GH-7",
+          baseRefName: "main",
+          updatedAt: "2026-12-20T08:00:00Z",
+          mergedAt: nil,
+          reviewDecision: "APPROVED",
+          closingIssuesReferences: %{nodes: []},
+          commits: %{nodes: [%{commit: %{statusCheckRollup: rollup}}]}
+        }
+      end
+
+      Req.Test.stub(__MODULE__, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        open? = Jason.decode!(body)["variables"]["states"] == ["OPEN"]
+
+        nodes =
+          if open?, do: [node.(1, nil), node.(2, %{state: "SUCCESS"}), node.(3, nil)], else: []
+
+        page = %{pageInfo: %{hasNextPage: false, endCursor: nil}, nodes: nodes}
+        answer = %{data: %{repository: %{pullRequests: page}}}
+        Req.Test.json(conn, if(open?, do: Map.put(answer, :errors, errors), else: answer))
+      end)
+
+      options = [token: "synthetic", plug: {Req.Test, __MODULE__}]
+      Client.pulls("example/repo", ~U[2026-12-10 08:00:00Z], options)
+    end
+
+    defp refusal(field, type \\ "FORBIDDEN") do
+      path = ["repository", "pullRequests", "nodes", 0, "commits", "nodes", 0, "commit", field]
+      %{type: type, path: path, message: "Resource not accessible: #{field}"}
+    end
+
+    test "only the checks: the pull requests stay, and the checks are not known" do
+      assert {:ok, pulls} = refused([refusal("statusCheckRollup")])
+      assert Enum.map(pulls, & &1["checks"]) == ["NOT_KNOWN", "SUCCESS", "NOT_KNOWN"]
+      assert Enum.map(pulls, & &1["review"]) == ["APPROVED", "APPROVED", "APPROVED"]
+    end
+
+    test "another field, or another error, is an error with its text" do
+      checks = refusal("statusCheckRollup")
+      assert {:error, {:graphql, messages}} = refused([checks, refusal("oid")])
+      assert "Resource not accessible: oid" in messages
+      assert {:error, {:graphql, _}} = refused([refusal("statusCheckRollup", "INTERNAL")])
+      assert {:error, {:graphql, ["Bad"]}} = refused([%{message: "Bad"}])
+    end
+  end
+
+  describe "K53-AC4 GitHub refuses the project board" do
+    @refused "Resource not accessible by personal access token"
+
+    defp answer(nodes, errors) do
+      page = %{pageInfo: %{hasNextPage: false, endCursor: nil}, nodes: nodes}
+      repository = %{refs: %{nodes: [%{name: "v1.0.0"}]}, issues: page}
+
+      Req.Test.stub(__MODULE__, fn conn ->
+        Req.Test.json(conn, %{data: %{repository: repository}, errors: errors})
+      end)
+
+      Client.read("example/repo", token: "synthetic", plug: {Req.Test, __MODULE__})
+    end
+
+    defp no_board(index, path \\ ["projectItems", "nodes", 0]) do
+      path = ["repository", "issues", "nodes", index | path]
+      %{type: "FORBIDDEN", path: path, message: @refused}
+    end
+
+    test "the tickets stay, and the board is not known" do
+      milestone = %{dueOn: "2027-02-01T00:00:00Z"}
+      refused = Map.merge(issue_node(1), %{projectItems: %{nodes: [nil]}, milestone: milestone})
+      none = Map.put(issue_node(2), :projectItems, nil)
+      seen = issue_node(3)
+
+      log =
+        capture_log(fn ->
+          assert {:ok, %{issues: [one, two, three], tags: ["v1.0.0"]}} =
+                   answer([refused, none, seen], [no_board(0), no_board(1, ["projectItems"])])
+
+          for issue <- [one, two] do
+            assert issue.cycle == %{"source" => nil, "why" => "no_access"}
+            assert {issue.board_status, issue.board_status_at, issue.priority} == {nil, nil, nil}
+          end
+
+          assert {one.title, one.due} == {"Synthetic 1", "2027-02-01"}
+          assert three.board_status == "In Progress"
+          assert %{"source" => "status", "current" => true} = three.cycle
+        end)
+
+      assert log =~ "example/repo"
+      assert log =~ "some tickets (2)"
+    end
+
+    # Measured on a real answer: 50 refused boards, and the 50 errors name only two of the issues.
+    test "the errors do not name each refused ticket" do
+      nodes = for n <- 1..50, do: Map.put(issue_node(n), :projectItems, %{nodes: [nil]})
+      errors = for n <- 1..50, do: no_board(if(rem(n, 2) == 0, do: 0, else: 5))
+
+      capture_log(fn ->
+        assert {:ok, %{issues: issues}} = answer(nodes, errors)
+        assert length(issues) == 50
+        assert Enum.uniq_by(issues, & &1.cycle) |> Enum.map(& &1.cycle["why"]) == ["no_access"]
+
+        empty = Map.put(issue_node(51), :projectItems, %{nodes: []})
+        assert {:ok, %{issues: [_, none]}} = answer([hd(nodes), empty], [no_board(0)])
+        assert none.cycle["why"] == "no_board"
+      end)
+    end
+
+    test "another refused field, or another error, is an error" do
+      nodes = [Map.put(issue_node(1), :projectItems, %{nodes: [nil]})]
+      assert {:error, {:graphql, _}} = answer(nodes, [no_board(0), no_board(0, ["comments"])])
+      assert {:error, {:graphql, _}} = answer(nodes, [%{no_board(0) | type: "INTERNAL"}])
+    end
+
+    test "the statuses of the boards that GitHub allows" do
+      error =
+        &%{type: "FORBIDDEN", path: ["repository", "projectsV2", "nodes", &1], message: @refused}
+
+      board = %{field: %{options: [%{name: "Todo"}]}}
+
+      read = fn nodes, errors ->
+        data = %{repository: %{projectsV2: %{nodes: nodes}}}
+        Req.Test.stub(__MODULE__, &Req.Test.json(&1, %{data: data, errors: errors}))
+        Client.statuses("example/repo", token: "synthetic", plug: {Req.Test, __MODULE__})
+      end
+
+      assert read.([nil, board], [error.(0)]) == {:ok, ["Todo"]}
+      # The setup says this error to the owner.
+      assert read.([nil], [error.(0)]) == {:error, {:graphql, [@refused]}}
+    end
   end
 
   test "K5-AC1 reads the closed tickets" do

@@ -185,8 +185,11 @@ defmodule Koba.Linear.ClientTest do
     end
 
     stub(fn
-      %{"after" => nil} -> page([node.(1, nil)], "next")
-      %{"after" => "next"} -> page([node.(2, %{id: "p9", name: "Shop"})])
+      %{"after" => nil} ->
+        page([node.(1, nil)], "next")
+
+      %{"after" => "next"} ->
+        page([Map.put(node.(2, %{id: "p9", name: "Shop"}), :cycle, %{isActive: true})])
     end)
 
     assert Client.elsewhere(["p1"], %{}, @options) ==
@@ -197,14 +200,16 @@ defmodule Koba.Linear.ClientTest do
                   "aliases" => [],
                   "title" => "Synthetic 1",
                   "url" => "https://example.test/APP-1",
-                  "project" => nil
+                  "project" => nil,
+                  "in_cycle" => false
                 },
                 %{
                   "number" => "APP-2",
                   "aliases" => [],
                   "title" => "Synthetic 2",
                   "url" => "https://example.test/APP-2",
-                  "project" => %{"id" => "p9", "name" => "Shop"}
+                  "project" => %{"id" => "p9", "name" => "Shop"},
+                  "in_cycle" => true
                 }
               ]}
 

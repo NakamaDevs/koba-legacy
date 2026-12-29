@@ -100,8 +100,10 @@ defmodule Koba.Api.Pages.Boards do
 
   # The defaults are those of the page.
   defp choice(fields) do
+    first = Workspace.config()["first_view"] || "current"
+
     %{
-      show: if(fields["cycle"] == "all", do: :all, else: :current),
+      show: if((fields["cycle"] || first) == "all", do: :all, else: :current),
       order: if(fields["order"] == "date", do: :date, else: :priority)
     }
   end

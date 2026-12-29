@@ -31,6 +31,8 @@ defmodule Koba.Work.Outcome do
 
     with %{} = found <- Events.changes(text, known) do
       changes = Map.take(found, [:events, :seen, :message])
+      model = Events.last(text, "model")
+      changes = if model, do: Map.put(changes, :model, model["text"]), else: changes
       review = Events.last(text, "review")
       proof = if review, do: %{"review" => review["review"]}, else: %{}
 

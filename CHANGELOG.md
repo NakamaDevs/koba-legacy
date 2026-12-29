@@ -2,8 +2,36 @@
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-28
+
 ### Added
 
+- At most two heavy steps work at the same time on one computer: the checks, the push, the tests, and the release. The
+  others wait in order, also when the computer is too busy, and the page says for what. The page Agents has the settings.
+- The new page "Models" has a model for each step. After a failure, the next try uses a better one. Without a setting,
+  Koba works as before.
+- The page of a run shows the model of each try, and a report shows the tries, the corrections, the time, and the cost.
+- With a setting, a later review reads only what changed since the last one.
+- When GitHub or Linear does not answer, Home and Tickets say so, and the last good tickets stay.
+- `"first_view": "all"` in `koba.json` shows all open tickets first.
+- Home and Tickets say how many tickets of the current cycle have no repository.
+- The page of a task says which repositories failed in a read, and why.
+
+### Fixed
+
+- Koba keeps the tickets of a private repository when GitHub refuses only its project board. The page says that the cycle
+  is not known.
+- "checks not known" is on each pull request whose checks GitHub refuses. Before, some of them said nothing.
+- On a server, the notice about the missing Linear key names the `.env` file of the server.
+
+## [0.29.0] - 2026-12-28
+
+### Added
+
+- Home and Tickets show the current cycle first. The cycle comes from Linear, from an Iteration field of the GitHub
+  board, or from its column Status. "All open" shows the rest, and a ticket that waits for your answer always stays.
+- Home has one line for each project: its cycle, its tickets by state, and what waits for you.
+- The tickets are in the order of priority and then date. "Date first" changes this. The address keeps the choice.
 - The workflow `image.yml` publishes both images of a stable release to `ghcr.io`. A person starts it by hand. It first
   tests that the images start, it never changes a tag that exists, and GitHub can prove where each image comes from.
 - Tickets shows the open Linear tickets that have no repository, with the reason and the text for `koba.json`. Home has
@@ -13,6 +41,8 @@
 
 ### Changed
 
+- When Koba ends with an error, the whole process ends, and `mise run server` starts it again, at most 5 times one after
+  the other.
 - A pull request that is ready for review moves its ticket to step 10, Review. A draft is step 8.
 - "Waiting for you" has your tickets first, in the order of their priority, then the ones without an assignee, and then the
   ones of other persons. Each line says whose ticket it is. The tracker says who you are, and Koba saves no name.
@@ -20,10 +50,18 @@
 
 ### Fixed
 
+- A slow database does not stop Koba. Koba waits longer after each try, keeps its state, and goes on with each step one
+  time. The page says that the database does not answer.
+- A part that fails again and again does not end the pages and the agents.
+- Koba shows the pull requests also when the GitHub token cannot read the checks. The page then says "checks not known".
 - A ticket that is "In Progress" is not "unknown" any more when Git or a pull request shows work. Its state then comes
   from the same evidence as its step, and its page shows the reason.
 - "Waiting for you" has a ticket with work in two repositories one time, with both names.
 - Koba finds a program, such as `claude`, in the same `PATH` that the program gets.
+- A command of an agent no longer waits for an answer that nobody can give. Its input is closed, and `cp`, `mv`, and
+  `ln` do not ask, also when the shell of the owner has an alias for it. Koba tells the owner when a command does
+  nothing for 5 minutes or works for 30 minutes. After 10 minutes without work, Koba ends only this command, and the
+  step goes on. A server that listens on a port stays.
 
 ## [0.28.1] - 2026-12-28
 

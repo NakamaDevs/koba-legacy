@@ -30,7 +30,7 @@ defmodule Koba.Linear.Client do
   query($filter: IssueFilter!, $after: String) {
     issues(first: 100, after: $after, filter: $filter) {
       pageInfo { hasNextPage endCursor }
-      nodes { identifier previousIdentifiers title url project { id name } }
+      nodes { identifier previousIdentifiers title url project { id name } cycle { isActive } }
     }
   }
   """
@@ -134,7 +134,8 @@ defmodule Koba.Linear.Client do
            "aliases" => node["previousIdentifiers"],
            "title" => node["title"],
            "url" => node["url"],
-           "project" => node["project"] && Map.take(node["project"], ~w(id name))
+           "project" => node["project"] && Map.take(node["project"], ~w(id name)),
+           "in_cycle" => node["cycle"]["isActive"] == true
          }
        end}
     end

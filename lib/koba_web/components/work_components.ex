@@ -20,6 +20,9 @@ defmodule KobaWeb.WorkComponents do
     works:
       {"works", "lucide-loader-circle motion-safe:animate-spin", @blue,
        "The agent works. You have nothing to do."},
+    queued:
+      {"waits for a place", "lucide-hourglass", @stone,
+       "Koba starts the next step by itself. You have nothing to do."},
     decision:
       {"your decision", "lucide-circle-question-mark", @amber, "Your decision is needed."},
     test: {"your test", "lucide-flask-conical", @amber, "Do the test, and write the result."},
@@ -49,6 +52,7 @@ defmodule KobaWeb.WorkComponents do
 
   def work_state(assigns) do
     phase = Work.phase(assigns.run, questions(assigns.asking, assigns.run))
+    phase = if phase == :works and Work.queued?(assigns.run), do: :queued, else: phase
     {name, icon, color, sentence} = Map.fetch!(@phases, phase)
 
     assigns =
@@ -603,6 +607,7 @@ defmodule KobaWeb.WorkComponents do
   defp event_name(%{"event" => "failed"}), do: "Error"
   defp event_name(%{"event" => "say"}), do: "Claude"
   defp event_name(%{"event" => "retry"}), do: "No answer"
+  defp event_name(%{"event" => "slow"}), do: "Slow command"
   defp event_name(%{"event" => "result", "error" => _}), do: "Error"
   defp event_name(%{"event" => "result"}), do: "Result"
   defp event_name(%{"event" => "refused", "tool" => "StructuredOutput"}), do: "Wrong result"
