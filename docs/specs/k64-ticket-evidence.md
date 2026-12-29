@@ -11,7 +11,8 @@ Go from a priority to the recorded result without leaving the work list.
 ## Decisions and limits
 
 - Keep each attempt under its step and run, with a link, source, time and result.
-  Show the latest result first. Allow navigation in either direction and to earlier runs.
+  Show the attempts in the order of their time, the oldest first, and open a long ticket at its newest
+  attempts. Do not group the attempts of a step in another list (the owner, 2026-12-29). Allow navigation in either direction and to earlier runs.
   Keep failed, replaced, skipped and incomplete attempts distinct.
 - Put the current tracker observation in its own section. It cannot prove a prior step.
   Separate an agent report, a program exit code and the result of the delivery checks.

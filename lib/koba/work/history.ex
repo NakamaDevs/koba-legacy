@@ -168,7 +168,6 @@ defmodule Koba.Work.History do
       artifacts: Enum.count(rows, &artifacts?/1),
       filter: filter,
       selected: index && Enum.at(entries, index),
-      tries: tries(rows, index && Enum.at(entries, index)),
       unavailable: (not is_nil(attempt) or not is_nil(run)) and is_nil(index),
       newer: if(at > 0, do: Enum.at(entries, at - 1)),
       older: Enum.at(entries, at + 1),
@@ -176,21 +175,6 @@ defmodule Koba.Work.History do
       previous: if(start > 0, do: Enum.at(entries, start - @page)),
       rows: Enum.slice(entries, start, @page)
     }
-  end
-
-  # A filter or a page can separate a failed try from its passing retry, so use all rows here.
-  defp tries(_, nil), do: []
-
-  defp tries(rows, selected) do
-    case Enum.filter(rows, &(&1.run_id == selected.run_id and &1.step == selected.step)) do
-      [_] ->
-        []
-
-      # Latest first. The selected try stays in the list when there are many.
-      found ->
-        at = Enum.find_index(found, &(&1.id == selected.id))
-        found |> Enum.slice(max(0, at - div(@page, 2)), @page) |> Enum.reverse()
-    end
   end
 
   defp failed?(row), do: row.state in @failures or Enum.any?(row.items, &(&1.status == "failed"))

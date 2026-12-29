@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The attempts of a ticket are in the order of their time, the oldest first. The row with the tries of a step is gone (#139).
+
 ### Fixed
 
 - When a correction says that it cannot help and the program fails again, Koba asks at once. It started up to two more

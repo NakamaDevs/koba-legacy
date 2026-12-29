@@ -235,7 +235,7 @@ defmodule KobaWeb.EvidenceProofTest do
     assert conn |> get(base(attempt) <> "1") |> response(404) == ""
   end
 
-  test "K64-AC1 a failed check and its retries open together", %{conn: conn} do
+  test "K64-AC1 the attempts are in the order of their time", %{conn: conn} do
     now = DateTime.utc_now(:second)
 
     run =
@@ -251,14 +251,34 @@ defmodule KobaWeb.EvidenceProofTest do
     assert has_element?(view, "#timeline-#{third.id}[aria-current=step]", "Try 3")
     assert has_element?(view, "#timeline-#{failed.id}", "Replaced")
     assert has_element?(view, "#timeline-#{stopped.id}[data-state=stopped]")
-    assert has_element?(view, "#tries a[href*='#{third.id}'][aria-current=true]", "Try 3 done")
-    assert has_element?(view, "#tries a[href*='#{failed.id}']", "Try 1 failed")
+    refute has_element?(view, "#tries")
 
-    # The filter hides the passing try from the list, and the link still opens it.
-    {:ok, view, _} = live(conn, page <> "?evidence=failures&run=#{run.id}&attempt=#{failed.id}")
-    refute has_element?(view, "#timeline-#{third.id}")
-    view |> element("#tries a", "Try 3 done") |> render_click()
-    assert has_element?(view, "#timeline-#{third.id}[aria-current=step]")
+    # The first attempt is at the top, and the newest one is at the bottom.
+    ids = for id <- [failed.id, stopped.id, third.id], do: "timeline-#{id}"
+    assert shown(view) == ids
+    assert shown(live(conn, page) |> elem(1)) == ids
+  end
+
+  test "K64-AC1 a long ticket opens at its newest attempts", %{conn: conn} do
+    tries = for n <- 1..14, do: {9, "program", if(n < 14, do: "failed", else: "done"), []}
+    run = run!(42, [repository: "example/orbit", mode: "steps"], tries)
+    ids = for attempt <- Attempts.list(run), do: "timeline-#{attempt.id}"
+    {:ok, view, _} = live(conn, "/tickets/example/orbit/42")
+    assert shown(view) == Enum.take(ids, -12)
+    refute has_element?(view, "#timeline-newer")
+    view |> element("#evidence-timeline-box > #timeline-older:first-child") |> render_click()
+    assert shown(view) == Enum.take(ids, 2)
+    refute has_element?(view, "#timeline-older")
+    view |> element("#evidence-timeline-box > #timeline-newer:last-child") |> render_click()
+    assert shown(view) == Enum.take(ids, -12)
+  end
+
+  defp shown(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#evidence-timeline > li[data-state]")
+    |> LazyHTML.attribute("id")
   end
 
   test "K62-AC1 pages keep their order when runs start in the same second" do

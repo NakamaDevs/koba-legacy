@@ -29,7 +29,11 @@ defmodule KobaWeb.Timeline do
 
     socket
     |> assign(:timeline, state)
-    |> Phoenix.LiveView.stream(:results, rows, reset: true, dom_id: &"timeline-#{&1.id}")
+    # A window has the newest first. The page shows the attempts in the order of their time.
+    |> Phoenix.LiveView.stream(:results, Enum.reverse(rows),
+      reset: true,
+      dom_id: &"timeline-#{&1.id}"
+    )
   end
 
   def refresh(socket), do: socket
@@ -185,7 +189,7 @@ defmodule KobaWeb.Timeline do
         <div class="flex flex-wrap items-center justify-between gap-2">
           <.card_title class="text-lg" aria-level="2">Evidence</.card_title>
           <span :if={@page.total > 0} class="text-xs text-muted-foreground">
-            {plural(@page.total, "attempt")} · Latest first
+            {plural(@page.total, "attempt")} · Oldest first
           </span>
         </div>
         <.recording :if={@page.clip} root={@page.media} clip={@page.clip} />
@@ -225,147 +229,132 @@ defmodule KobaWeb.Timeline do
         >
           No checks recorded yet.
         </p>
-        <.link
-          :if={@page.previous}
-          patch={result_path(@page, @page.filter, @page.previous)}
-          id="timeline-previous"
-          class={button_variant(%{variant: "outline", size: "sm"})}
-        >Newer results</.link>
-        <ol id="evidence-timeline" phx-update="stream" class="min-w-0">
-          <li :if={@page.total > 0} id="empty-filter" class="hidden only:block text-muted-foreground">
-            No result matches this filter.
-          </li>
-          <li
-            :for={{id, row} <- @rows}
-            id={id}
-            data-state={row.state}
-            aria-current={row.id == @page.selected && "step"}
-            class="relative ml-2 min-w-0 scroll-mt-20 border-l pl-4 last:border-transparent"
-          >
-            <span class={[
-              "absolute top-3 -left-1.5 size-3 rounded-full border-2 border-card bg-current",
-              tone(row.state)
-            ]} />
-            <.link
-              id={"open-#{row.id}"}
-              patch={result_path(@page, @page.filter, row)}
-              class="group block rounded-md py-2 pr-1 hover:bg-muted/60 focus-visible:outline-ring"
+        <div id="evidence-timeline-box" class="space-y-3">
+          <.link
+            :if={@page.next}
+            patch={result_path(@page, @page.filter, @page.next)}
+            id="timeline-older"
+            class={button_variant(%{variant: "outline", size: "sm"})}
+          >Earlier attempts</.link>
+          <ol id="evidence-timeline" phx-update="stream" class="min-w-0">
+            <li
+              :if={@page.total > 0}
+              id="empty-filter"
+              class="hidden only:block text-muted-foreground"
             >
-              <span class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <span class="font-medium underline-offset-4 group-hover:underline">{row.step}. {row.name}</span>
-                <span class={["text-xs font-medium", tone(row.state)]}>{words(row.state)}</span>
-                <.badge :if={row.old} variant="outline">Replaced</.badge>
-              </span>
-              <span class="mt-0.5 block text-xs leading-5 text-muted-foreground">
-                Run {row.run} · Try {row.attempt} · {source(row.kind)}
-                <span :if={row.turn}>· Turn {row.turn}</span>
-                · {read_time(row.finished_at || row.started_at)}
-              </span>
-              <span
-                :if={row.summary && row.id != @page.outcome.last[:id]}
-                class="mt-1 block leading-5"
-              >{row.summary}</span>
-              <span
-                :if={row.items != [] and row.id != @page.selected}
-                class="mt-1 block text-xs text-muted-foreground"
-              >
-                {row.items |> Enum.map(& &1.kind) |> Enum.uniq() |> Enum.take(5) |> Enum.join(" · ")}
-              </span>
-            </.link>
-            <div
-              :if={row.id == @page.selected}
-              id={"result-#{row.id}"}
-              class="mb-3 rounded-lg border bg-muted/30 p-3"
+              No result matches this filter.
+            </li>
+            <li
+              :for={{id, row} <- @rows}
+              id={id}
+              data-state={row.state}
+              aria-current={row.id == @page.selected && "step"}
+              class="relative ml-2 min-w-0 scroll-mt-20 border-l pl-4 last:border-transparent"
             >
-              <nav
-                :if={@page.tries != []}
-                id="tries"
-                aria-label="Tries of this step"
-                class="mb-2 flex flex-wrap gap-1"
+              <span class={[
+                "absolute top-3 -left-1.5 size-3 rounded-full border-2 border-card bg-current",
+                tone(row.state)
+              ]} />
+              <.link
+                id={"open-#{row.id}"}
+                patch={result_path(@page, @page.filter, row)}
+                class="group block rounded-md py-2 pr-1 hover:bg-muted/60 focus-visible:outline-ring"
               >
-                <.link
-                  :for={other <- @page.tries}
-                  patch={result_path(@page, "all", other)}
-                  aria-current={other.id == row.id && "true"}
-                  class={[
-                    button_variant(%{
-                      variant: if(other.id == row.id, do: "secondary", else: "ghost"),
-                      size: "sm"
-                    }),
-                    "min-h-11 gap-1.5! px-2 text-xs"
-                  ]}
+                <span class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <span class="font-medium underline-offset-4 group-hover:underline">{row.step}. {row.name}</span>
+                  <span class={["text-xs font-medium", tone(row.state)]}>{words(row.state)}</span>
+                  <.badge :if={row.old} variant="outline">Replaced</.badge>
+                </span>
+                <span class="mt-0.5 block text-xs leading-5 text-muted-foreground">
+                  Run {row.run} · Try {row.attempt} · {source(row.kind)}
+                  <span :if={row.turn}>· Turn {row.turn}</span>
+                  · {read_time(row.finished_at || row.started_at)}
+                </span>
+                <span
+                  :if={row.summary && row.id != @page.outcome.last[:id]}
+                  class="mt-1 block leading-5"
+                >{row.summary}</span>
+                <span
+                  :if={row.items != [] and row.id != @page.selected}
+                  class="mt-1 block text-xs text-muted-foreground"
                 >
-                  Try {other.attempt} <span class={tone(other.state)}>{words(other.state)}</span>
-                </.link>
-              </nav>
-              <p :if={row.items == []} class="text-xs text-muted-foreground">No attached result.</p>
-              <ul :if={row.items != []} id="result-items" class="divide-y">
-                <li
-                  :for={item <- row.items}
-                  data-result={item.kind}
-                  data-status={item.status}
-                  class="flex min-w-0 items-start gap-2 py-2 first:pt-0"
-                >
-                  <.lucide
-                    name={item_icon(item.kind)}
-                    class="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                  />
-                  <div class="min-w-0 flex-1">
-                    <p class="text-xs text-muted-foreground first-letter:uppercase">
-                      {item.kind} · <span class={tone(item.status)}>{item.status}</span>
-                    </p>
-                    <a
-                      :if={item.href}
-                      href={item.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="inline-block py-1 underline underline-offset-4"
-                    >
-                      {item.label} <.lucide name="lucide-external-link" class="inline size-3" />
-                    </a>
-                    <span :if={!item.href}>{item.label}</span>
-                    <details
-                      :if={@page.media && is_integer(item[:media])}
-                      id={"media-#{row.id}-#{item.media}"}
-                      class="group mt-1"
-                      phx-mounted={JS.ignore_attributes("open")}
-                    >
-                      <summary class="cursor-pointer py-2 font-medium">
-                        {if item.kind == "demo", do: "Watch demo", else: "View screenshot"}
-                      </summary>
-                      <.media
-                        id={"#{if item.kind == "demo", do: "clip", else: "still"}-#{row.id}-#{item.media}"}
-                        kind={item.kind}
-                        src={"#{@page.media}/#{row.run_id}/#{row.id}/#{item.media}"}
-                        label={item.label}
-                      />
-                    </details>
-                  </div>
-                </li>
-              </ul>
-              <nav aria-label="Adjacent attempts" class="mt-2 flex flex-wrap justify-between gap-1">
-                <.link
-                  :if={@page.newer}
-                  id="evidence-newer"
-                  patch={result_path(@page, @page.filter, @page.newer)}
-                  class={button_variant(%{variant: "outline", size: "sm"})}
-                >Newer</.link>
-                <.link
-                  :if={@page.older}
-                  id="evidence-older"
-                  patch={result_path(@page, @page.filter, @page.older)}
-                  class={button_variant(%{variant: "outline", size: "sm"})}
-                >Older</.link>
-              </nav>
-            </div>
-          </li>
-        </ol>
-        <.link
-          :if={@page.next}
-          patch={result_path(@page, @page.filter, @page.next)}
-          id="timeline-next"
-          class={button_variant(%{variant: "outline", size: "sm"})}
-        >Older results</.link>
+                  {row.items |> Enum.map(& &1.kind) |> Enum.uniq() |> Enum.take(5) |> Enum.join(" · ")}
+                </span>
+              </.link>
+              <div
+                :if={row.id == @page.selected}
+                id={"result-#{row.id}"}
+                class="mb-3 rounded-lg border bg-muted/30 p-3"
+              >
+                <p :if={row.items == []} class="text-xs text-muted-foreground">No attached result.</p>
+                <ul :if={row.items != []} id="result-items" class="divide-y">
+                  <li
+                    :for={item <- row.items}
+                    data-result={item.kind}
+                    data-status={item.status}
+                    class="flex min-w-0 items-start gap-2 py-2 first:pt-0"
+                  >
+                    <.lucide
+                      name={item_icon(item.kind)}
+                      class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                    />
+                    <div class="min-w-0 flex-1">
+                      <p class="text-xs text-muted-foreground first-letter:uppercase">
+                        {item.kind} · <span class={tone(item.status)}>{item.status}</span>
+                      </p>
+                      <a
+                        :if={item.href}
+                        href={item.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-block py-1 underline underline-offset-4"
+                      >
+                        {item.label} <.lucide name="lucide-external-link" class="inline size-3" />
+                      </a>
+                      <span :if={!item.href}>{item.label}</span>
+                      <details
+                        :if={@page.media && is_integer(item[:media])}
+                        id={"media-#{row.id}-#{item.media}"}
+                        class="group mt-1"
+                        phx-mounted={JS.ignore_attributes("open")}
+                      >
+                        <summary class="cursor-pointer py-2 font-medium">
+                          {if item.kind == "demo", do: "Watch demo", else: "View screenshot"}
+                        </summary>
+                        <.media
+                          id={"#{if item.kind == "demo", do: "clip", else: "still"}-#{row.id}-#{item.media}"}
+                          kind={item.kind}
+                          src={"#{@page.media}/#{row.run_id}/#{row.id}/#{item.media}"}
+                          label={item.label}
+                        />
+                      </details>
+                    </div>
+                  </li>
+                </ul>
+                <nav aria-label="Adjacent attempts" class="mt-2 flex flex-wrap justify-between gap-1">
+                  <.link
+                    :if={@page.older}
+                    id="evidence-older"
+                    patch={result_path(@page, @page.filter, @page.older)}
+                    class={button_variant(%{variant: "outline", size: "sm"})}
+                  >Earlier</.link>
+                  <.link
+                    :if={@page.newer}
+                    id="evidence-newer"
+                    patch={result_path(@page, @page.filter, @page.newer)}
+                    class={button_variant(%{variant: "outline", size: "sm"})}
+                  >Later</.link>
+                </nav>
+              </div>
+            </li>
+          </ol>
+          <.link
+            :if={@page.previous}
+            patch={result_path(@page, @page.filter, @page.previous)}
+            id="timeline-newer"
+            class={button_variant(%{variant: "outline", size: "sm"})}
+          >Later attempts</.link>
+        </div>
         <details
           id="tracker-observation"
           class="border-t pt-2"
