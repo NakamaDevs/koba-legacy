@@ -13,12 +13,14 @@
 - When GitHub or Linear does not answer, Home and Tickets say so, and the last good tickets stay.
 - `"first_view": "all"` in `koba.json` shows all open tickets first.
 - Home and Tickets say how many tickets of the current cycle have no repository.
+- The page of a task says which repositories failed in a read, and why.
 
 ### Fixed
 
 - Koba keeps the tickets of a private repository when GitHub refuses only its project board. The page says that the cycle
   is not known.
 - "checks not known" is on each pull request whose checks GitHub refuses. Before, some of them said nothing.
+- On a server, the notice about the missing Linear key names the `.env` file of the server.
 
 ## [0.29.0] - 2026-12-28
 
