@@ -15,12 +15,17 @@ A refused field never hides the other data, and the page says which repositories
    A ticket whose board is refused has no status, no priority, and no date of the board. Its cycle is "not known", so it
    stays on the page, also when other tickets of its repository have a board. The log says how many tickets it is.
    The setup uses the boards that GitHub allows, and says the error when GitHub refuses all of them.
-3. **A fine-grained token cannot read checks.** GitHub names this as a limitation, so `docs/server.md` says it and asks
+3. **The errors decide only if Koba can use the answer.** GitHub gives an error for each refused field, but the index
+   in the error is not reliable: in a real answer with 50 refused boards, the errors named only 2 of the tickets. So
+   each ticket with an empty place (`null`) for its board, and each pull request with one for its checks, is "not
+   known". A ticket with an empty list has no board. A pull request without checks also has a `null`, so it also says
+   "checks not known" in such an answer.
+4. **A fine-grained token cannot read checks.** GitHub names this as a limitation, so `docs/server.md` says it and asks
    for no new right.
-4. **"Read the tickets" and "Read the pull requests" name each repository that failed, with the reason,** on the page of
+5. **"Read the tickets" and "Read the pull requests" name each repository that failed, with the reason,** on the page of
    the task. Repositories with the same reason are together. At most 10 names are in the text, and a reason has at most
    300 characters. The log has the complete reason, as before.
-5. **On a server, the notice about the Linear key names the `.env` file of the server,** and not `mise.local.toml`.
+6. **On a server, the notice about the Linear key names the `.env` file of the server,** and not `mise.local.toml`.
 
 ## Limits
 

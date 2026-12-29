@@ -443,7 +443,7 @@ defmodule Koba.GitHub.ClientTest do
 
     test "only the checks: the pull requests stay, and the checks are not known" do
       assert {:ok, pulls} = refused([refusal("statusCheckRollup")])
-      assert Enum.map(pulls, & &1["checks"]) == ["NOT_KNOWN", "SUCCESS", nil]
+      assert Enum.map(pulls, & &1["checks"]) == ["NOT_KNOWN", "SUCCESS", "NOT_KNOWN"]
       assert Enum.map(pulls, & &1["review"]) == ["APPROVED", "APPROVED", "APPROVED"]
     end
 
@@ -497,7 +497,23 @@ defmodule Koba.GitHub.ClientTest do
         end)
 
       assert log =~ "example/repo"
-      assert log =~ "2 tickets"
+      assert log =~ "some tickets (2)"
+    end
+
+    # Measured on a real answer: 50 refused boards, and the 50 errors name only two of the issues.
+    test "the errors do not name each refused ticket" do
+      nodes = for n <- 1..50, do: Map.put(issue_node(n), :projectItems, %{nodes: [nil]})
+      errors = for n <- 1..50, do: no_board(if(rem(n, 2) == 0, do: 0, else: 5))
+
+      capture_log(fn ->
+        assert {:ok, %{issues: issues}} = answer(nodes, errors)
+        assert length(issues) == 50
+        assert Enum.uniq_by(issues, & &1.cycle) |> Enum.map(& &1.cycle["why"]) == ["no_access"]
+
+        empty = Map.put(issue_node(51), :projectItems, %{nodes: []})
+        assert {:ok, %{issues: [_, none]}} = answer([hd(nodes), empty], [no_board(0)])
+        assert none.cycle["why"] == "no_board"
+      end)
     end
 
     test "another refused field, or another error, is an error" do
