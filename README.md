@@ -168,6 +168,14 @@ always starts by hand. It sends a report through Oshaberi after you confirm it, 
 Koba then asks 1Password at each start, and no file has the token) and [the threads](docs/specs/k15-step-by-hand.md) in
 `koba.json`.
 
+The bell shows what waits for you: a question of an agent, a failed run, a warning, a review that is ready, or a
+computer that disconnected. Koba keeps each one until you act. On the page "Notifications", you can also turn on
+Discord for a repository. Koba then sends each question and each failed run to its thread, with the same token. It is
+off at the start, and a private ticket gives only its number, the kind, and the links. In `discord` in `koba.json`,
+`feed` is the thread for a repository without its own one. `page` is the https address of Koba on your private network.
+With it, a message has a link to the ticket, and one that shows the run in the Rex app. For a click on the notification
+of macOS, install `terminal-notifier`. See [the rules](docs/specs/k49-notifications-and-discord.md).
+
 A repository can add to the instructions of an agent with files such as `.koba/steps/07.md`, and a
 part of it with `apps/web/.koba/steps/07.md`. A ticket names its parts in a line
 `Parts: apps/web`. See [the rules](docs/specs/k19-instruction-files.md).
@@ -380,6 +388,7 @@ mise run git-hooks:install   # run it before each push
 - [K37: run Koba on a server with Docker Compose](docs/specs/k37-run-on-a-server.md)
 - [K38: open the right tab of a step in the Rex app](docs/specs/k38-open-the-tab-of-a-step.md)
 - [K42: ask one time about what no test can prove, in plain words](docs/specs/k42-no-loop.md)
+- [K49: keep each notification, and ask the owner in Discord](docs/specs/k49-notifications-and-discord.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)
 - `lib/koba/tickets/rules.ex` holds the state rules. They do not use Jido.

@@ -44,6 +44,7 @@ earlier one then names it.
 | [K37](k37-run-on-a-server.md) | Run Koba on a server with Docker Compose | [#58](https://github.com/NakamaDevs/koba/issues/58) | part 1: `v0.28.0` |
 | [K38](k38-open-the-tab-of-a-step.md) | Open the right tab of a step in the Rex app | [#76](https://github.com/NakamaDevs/koba/issues/76) | `v0.27.1` |
 | [K42](k42-no-loop.md) | Ask one time about what no test can prove, in plain words | [#97](https://github.com/NakamaDevs/koba/issues/97) | `v0.28.1` |
+| [K49](k49-notifications-and-discord.md) | Keep each notification, and ask the owner in Discord | [#86](https://github.com/NakamaDevs/koba/issues/86), [#104](https://github.com/NakamaDevs/koba/issues/104) | `v0.29.0` |
 
 ## Not written yet
 

@@ -25,7 +25,8 @@ comes to the Discord thread of its project.
 7. **A notification gives no new right.** Its link opens the place that has the action. Only a person who may act can
    mark one as seen or done.
 8. **Koba deletes done ones after 90 days.** An open one stays.
-9. The notification of macOS stays as it is. `KOBA_NOTIFICATIONS=off` turns off only this one.
+9. **The notification of macOS opens its place with a click** when the program `terminal-notifier` is there. Without
+   it, macOS shows the text as before, and a click cannot open Koba. `KOBA_NOTIFICATIONS=off` turns off only this one.
 
 ## Decisions: Discord
 
@@ -39,8 +40,8 @@ comes to the Discord thread of its project.
     this minute sends nothing.
 14. **When a question has its answer, or a failed run goes on,** Koba says so in the same thread. Oshaberi cannot
     change a message, so this is a second message.
-15. **A private ticket gives only its number and the kind.** No name, title, question, or address. A ticket is private
-    when GitHub did not say that its repository is public, and also when it is a Linear ticket.
+15. **A private ticket gives only its number, the kind, and the links of decision 22.** No name, title, or question. A
+    ticket is private when GitHub did not say that its repository is public, and also when it is a Linear ticket.
 16. **A public ticket gives** the repository, the number, the title, the first open question, and a link. Koba removes
     the paths of the computer and the signs that Discord reads as a mention or as a format. The text of an error stays
     in Koba.
@@ -52,6 +53,19 @@ comes to the Discord thread of its project.
     shows the reason and a button to try again.
 20. **When the owner turns a repository off,** Koba sends nothing more for it, also not what waits.
 21. **A server (K36) sends nothing,** because no agent works there.
+
+## Decisions: the way back
+
+The owner asked for this on 2026-12-28.
+
+22. **Each message has a link to its ticket,** `/notifications/<number>`. This address has no name of a repository, so a
+    private ticket can have it too. It marks the notification as seen and opens the ticket, which shows the state now.
+23. **A run on Rex has a second link,** `/notifications/<number>/rex`. Koba shows the newest tab of the run in the Rex app
+    of its computer, and then opens the ticket. The panel and the page have the same link.
+24. **The link is one of Koba, and not of Rex.** In Rex 1.0.3, the only `rex://` addresses that we found pair a device and
+    open the settings. None selects a session.
+25. **Only a person who may act can move the focus of Rex,** as with the button on the ticket. Koba does it when the page
+    is connected, so a preview of the link does nothing. From a phone, Rex changes on the computer and not on the phone.
 
 ## Limits
 
@@ -110,10 +124,25 @@ Scenario: K49-AC10 The answer
   And an answer before the delivery sends nothing
 
 Scenario: K49-AC11 A private ticket
-  Then the message has only the number and the kind
+  Then the message has only the number, the kind, and links without a name
 
 Scenario: K49-AC12 A failed delivery
   Then the page shows the reason, and the owner can try again
+
+Scenario: K49-AC14 The way back to the ticket
+  When the owner opens the link of a message
+  Then the page of the ticket opens, and the notification is seen
+  And the link of a private ticket has no name
+
+Scenario: K49-AC15 The way to Rex
+  Given a run on Rex
+  When the owner opens its second link
+  Then the Rex app shows the tab of the run, and Koba shows the ticket
+  And a person who may not act changes nothing in Rex
+
+Scenario: K49-AC16 A click on the notification of macOS
+  Given the program `terminal-notifier`
+  Then a click opens the notification in Koba
 
 Scenario: K49-AC13 A review, a warning, and a computer
   Then each one gives a notification with its link
