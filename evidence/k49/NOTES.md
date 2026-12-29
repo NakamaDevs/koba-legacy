@@ -8,8 +8,7 @@ Chromium (headless) opened the page, the panel, and the two links, at 1280 and a
 test environment, with its own database and port 4349. Oshaberi and Rex were false programs. No message left the
 computer, and the real Rex app did not move.
 
-The pictures are from before the merge of 0.30.0. After them, two texts changed: a private repository now says "the
-number, the kind, and the links", and the message after the link to Rex says "The Rex app shows this run".
+The check ran again after the merge of 0.30.0, and the pictures are from this second check.
 
 | Check | Result |
 |---|---|
@@ -18,7 +17,12 @@ number, the kind, and the links", and the message after the link to Rex says "Th
 | Escape closes the panel, and the focus is on the bell again | Yes, at both sizes |
 | `/notifications/1` opens the ticket with its question | Yes, at both sizes |
 | `/notifications/1/rex` gives the session of the run to Rex, and then opens the ticket | Yes, at both sizes |
-| Errors in the console | None |
+| Errors in the console | One, in one of the four windows of the second check. See below |
+
+The error came after Escape closed the panel: `TypeError: Cannot read properties of null (reading 'state')`. The panel
+was closed, and the focus was on the bell. The probable cause is in SaladUI: `component.js` sets its state machine to
+null at its end, and a late event still reads it. We did not prove this. The dialogs "Start work" and "Add a computer"
+use the same component in the same way.
 
 - The page: dark [1280](page-1280-dark.png), [375](page-375-dark.png); light [1280](page-1280-light.png), [375](page-375-light.png)
 - The panel: dark [1280](panel-1280-dark.png), [375](panel-375-dark.png); light [1280](panel-1280-light.png), [375](panel-375-light.png)
