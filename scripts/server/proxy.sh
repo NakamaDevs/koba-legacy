@@ -2,11 +2,13 @@
 # this part. K37-AC15 needs 5 minutes, so this is the longest part.
 . scripts/server/lib.sh
 
+# Koba accepts only this address: the proxy has it.
+PEER=172.30.81.2
 settings
 
 # The network of the proxy has no way out in the proof, so Koba sends nothing to GitHub with the invented token.
 docker network rm "$NAME-proxy" >> "$LOG" 2>&1
-docker network create --internal "$NAME-proxy" >> "$LOG" 2>&1
+docker network create --internal --subnet 172.30.81.0/24 "$NAME-proxy" >> "$LOG" 2>&1
 
 # The programs of the proof come from the first target of the Dockerfile, which has Elixir and Koba.
 tool() {
@@ -31,7 +33,7 @@ provider() {
 }
 
 check "K37-AC14 the first deploy is good" deploy
-check "K37-AC14 the proxy starts" tool caddy --network "$NAME-proxy" --network-alias koba.example.test \
+check "K37-AC14 the proxy starts" tool caddy --network "$NAME-proxy" --ip 172.30.81.2 --network-alias koba.example.test \
   --network-alias id.example.test "$IMAGES:caddy"
 until_true 30 docker exec "$NAME-caddy" test -f /data/caddy/pki/authorities/local/root.crt
 docker cp "$NAME-caddy:/data/caddy/pki/authorities/local/root.crt" "$WORK/authority.crt" >> "$LOG" 2>&1

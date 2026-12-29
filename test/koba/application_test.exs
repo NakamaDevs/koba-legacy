@@ -16,8 +16,11 @@ defmodule Koba.ApplicationTest do
     assert position.(Koba.Repo) < position.(Koba.Computers.Connections)
     assert position.(Koba.Computers.Connections) < position.(KobaWeb.Endpoint)
 
-    assert Enum.take(ids, -14) == [
+    assert Enum.take(ids, -17) == [
              Koba.Work.Programs,
+             Koba.Work.Sampler,
+             Koba.Analytics.Collector,
+             Koba.Workflow.Continuation,
              Koba.Tasks.Supervisor,
              Koba.Tasks.Watcher,
              Koba.Work.Server,

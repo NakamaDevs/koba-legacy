@@ -232,7 +232,9 @@ defmodule Koba.Api.Pages.Jobs do
     %{step: name, source: Tasks.source(key), code: code && Checks.clean(code)}
   end
 
-  defp alert(alert), do: Map.take(alert, [:task_id, :run_id, :kind, :subject, :text, :created_at])
+  defp alert(alert),
+    do: Map.take(alert, [:id, :task_id, :run_id, :kind, :subject, :text, :created_at])
+
   defp job(job), do: %{task: job.task["id"], name: job.task["name"], about: job.about}
 
   defp lanes, do: if(status = Lanes.status(), do: status.lanes, else: [])

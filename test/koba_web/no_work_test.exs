@@ -17,7 +17,7 @@ defmodule KobaWeb.NoWorkTest do
 
   # What the owner can do there: look at more, read the tickets, and change the computers.
   @reads ~w(select more log open-span open-all open-item cancel search read_now notices-open notices-close
-           notice-done notices-done)
+           notice-done notices-done toggle-work-panel more-work search-work)
   @computers ~w(open close add read read-folder remove)
   @programs ~w(git gh rex claude codex perl sh bash env iostat vmstat entire mise curl osascript docker
                terminal-notifier open)
@@ -149,6 +149,14 @@ defmodule KobaWeb.NoWorkTest do
       "status" => "todo",
       "target" => "github",
       "q" => "a",
+      "panel" => "filters",
+      "workspace_repository" => %{
+        "id" => id,
+        "version" => "1",
+        "root" => "local",
+        "repository" => "example/repo"
+      },
+      "find" => %{"repo" => "", "q" => "a"},
       "folder" => "work/one",
       "setting" => %{"place" => "rex", "server" => ""},
       "start" => %{"place" => "headless", "kind" => "feat"},

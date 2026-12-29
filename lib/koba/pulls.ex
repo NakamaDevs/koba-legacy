@@ -13,6 +13,8 @@ defmodule Koba.Pulls do
   @days 90
   @quiet_days 14
 
+  def quiet_days, do: @quiet_days
+
   def subscribe, do: Phoenix.PubSub.subscribe(Koba.PubSub, @topic)
 
   @doc "Reads each repository. An error keeps the last good read of that repository."
@@ -75,6 +77,12 @@ defmodule Koba.Pulls do
   @doc "All pull requests, by each key that a ticket can have. See `of/3`."
   def index, do: index(placed())
 
+  @doc "Home needs the index and drafts without a ticket. Read the database only once."
+  def for_home do
+    reads = Repo.all(Read)
+    {index(placed(reads)), Koba.Delivery.drafts(reads, DateTime.utc_now())}
+  end
+
   @doc "The same with only the open ones. It is fast, because they have no place."
   def open_index, do: index(open())
 
@@ -110,11 +118,11 @@ defmodule Koba.Pulls do
     |> Enum.group_by(&String.downcase(&1["repository"]))
   end
 
-  defp placed do
+  defp placed(reads \\ Repo.all(Read)) do
     local = Workspace.local_tickets()
     config = Workspace.config()
 
-    for read <- Repo.all(Read),
+    for read <- reads,
         places = places(read, local[String.downcase(read.repository)], config),
         pull <- read.pulls,
         do: Map.merge(pull, %{"repository" => read.repository, "place" => places[pull["number"]]})

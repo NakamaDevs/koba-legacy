@@ -8,14 +8,11 @@ defmodule Koba.Work.Heavy do
   import Ecto.Query, only: [from: 2]
 
   alias Koba.{Repo, Work}
-  alias Koba.Tasks.Lanes
-  alias Koba.Work.{Attempt, Run}
+  alias Koba.Work.{Attempt, Capacity, Run, Sampler}
 
   @steps [9, 12, 14, 16]
   # A correction by Claude (`fix`) has no place, because the program of its step comes again and asks for one.
   @kinds ~w(program claude)
-  # On macOS the load can be high while much of the processor is free, so both must be high.
-  @busy 80
   # One number for all processes that ask PostgreSQL for a place.
   @lock 1_050_046
 
@@ -28,12 +25,12 @@ defmodule Koba.Work.Heavy do
   """
   def measure do
     case Application.get_env(:koba, :work_measure) do
-      nil -> %{load: load(), processor: Lanes.processor()}
-      measure -> measure
+      nil -> Sampler.read()
+      measure -> Map.put_new(measure, :cores, Capacity.cores())
     end
   end
 
-  @doc "Only the load, for a page."
+  @doc "The load for a local sample."
   def load, do: read(:os.type())
 
   defp read({:unix, :darwin}) do
@@ -59,18 +56,8 @@ defmodule Koba.Work.Heavy do
   end
 
   @doc "The limits: how many heavy steps work at the same time on one computer, and the highest load."
-  def limits do
-    setting = Work.setting()
-    {setting.heavy_steps, setting.load_limit || default_load()}
-  end
-
-  @doc "The highest load without a setting."
-  def default_load do
-    # Erlang can have fewer schedulers than the computer has cores.
-    case :erlang.system_info(:logical_processors) do
-      cores when is_integer(cores) -> 6 * cores
-      :unknown -> 6 * System.schedulers_online()
-    end
+  def limits(setting \\ Work.setting()) do
+    {setting.heavy_steps, setting.load_limit}
   end
 
   @doc "The runs with a heavy step that works now, with this step."
@@ -108,7 +95,7 @@ defmodule Koba.Work.Heavy do
   end
 
   @doc "The same from its parts. Each computer has its own places, and Koba knows only the load of this one."
-  def reason(run, measure, working, waiting, {places, highest}) do
+  def reason(run, measure, working, waiting, {places, _highest} = limits) do
     here = for {other, step} <- working, other.server == run.server, do: {other, step}
 
     before =
@@ -116,28 +103,33 @@ defmodule Koba.Work.Heavy do
       |> Enum.filter(&(&1.server == run.server))
       |> Enum.take_while(&(&1.id != run.id))
 
+    # A remote server has no local observations. Use the owner's limit or one place.
+    budget =
+      if is_nil(run.server),
+        do: Capacity.summary(measure, limits, here, []),
+        else: %{target: places || 1, cause: :remote}
+
     cond do
-      length(here) >= places -> {:places, here}
+      budget.target == 0 and budget.cause == :load -> {:load, budget.load_limit}
+      budget.target == 0 -> {:capacity, budget.cause}
+      length(here) >= budget.target -> full(here, Capacity.limited(budget))
       before != [] -> {:turn, length(before)}
-      run.server == nil and busy?(measure, highest) -> {:load, highest}
       true -> nil
     end
   end
 
-  # Without a number, only the places count.
-  def busy?(%{load: load, processor: processor}, highest),
-    do: load != nil and load >= highest and (processor || 0) >= @busy
+  defp full(here, nil), do: {:places, here}
+  defp full(here, cause), do: {:limited, cause, here}
 
   @doc "What the page says about a step that waits."
   def text(step, {:places, working}) do
-    {names, are} =
-      case Enum.map(working, fn {run, _step} -> name(run) end) do
-        [one] -> {one, "is"}
-        many -> {Enum.join(Enum.drop(many, -1), ", ") <> " and " <> List.last(many), "are"}
-      end
-
     "Step #{step} is in the queue. Koba does only a few heavy steps at the same time, for example tests. " <>
-      "#{names} #{are} first."
+      first(working)
+  end
+
+  def text(step, {:limited, cause, working}) do
+    "Step #{step} is in the queue. The limit is one heavy step, because #{Capacity.limit_text(cause)}. " <>
+      first(working)
   end
 
   def text(step, {:turn, 1}), do: "Step #{step} is in the queue. 1 ticket is before it."
@@ -145,6 +137,26 @@ defmodule Koba.Work.Heavy do
 
   def text(step, {:load, highest}),
     do: "Step #{step} waits until this computer is less busy. Its load is above #{highest}."
+
+  def text(step, {:capacity, :memory}), do: "Step #{step} waits for more free memory."
+
+  def text(step, {:capacity, :disk}),
+    do: "Step #{step} waits for more disk space in the workspace."
+
+  def text(step, {:capacity, :saturated}), do: "Step #{step} waits until the CPU is less busy."
+
+  def text(step, {:capacity, :recovering}),
+    do: "Step #{step} waits for one more CPU reading below 90%."
+
+  defp first(working) do
+    {names, are} =
+      case Enum.map(working, fn {run, _step} -> name(run) end) do
+        [one] -> {one, "is"}
+        many -> {Enum.join(Enum.drop(many, -1), ", ") <> " and " <> List.last(many), "are"}
+      end
+
+    "#{names} #{are} first."
+  end
 
   @doc "The ticket of a run."
   def name(run),

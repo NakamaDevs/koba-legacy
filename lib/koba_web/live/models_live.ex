@@ -3,20 +3,53 @@ defmodule KobaWeb.ModelsLive do
   use KobaWeb, :live_view
 
   alias Koba.Work
-  alias Koba.Work.Models
+  alias Koba.Work.{Models, Profiles}
+  import KobaWeb.ProfileComponents
 
   @select "h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
 
   @impl true
-  def mount(_params, _session, socket) do
-    {:ok,
-     assign(socket,
-       page_title: "Models",
-       setting: Work.setting(),
-       places: Models.places(),
-       rows: Models.report(),
-       select: @select
-     )}
+  def mount(params, _session, socket) do
+    socket =
+      assign(socket,
+        page_title: "Models",
+        repository: params["repo"],
+        setting: Work.setting(),
+        places: Models.places(),
+        rows: Models.report(),
+        select: @select
+      )
+
+    {:ok, if(socket.assigns.work.local?, do: profile_settings(socket), else: socket)}
+  end
+
+  defp profile_settings(socket) do
+    settings = Profiles.settings()
+    repositories = Profiles.repositories()
+    requested = socket.assigns.repository
+
+    repository =
+      case requested do
+        nil ->
+          if length(repositories) == 1, do: hd(repositories)
+
+        name when is_binary(name) ->
+          Enum.find(repositories, &(String.downcase(&1) == String.downcase(name)))
+
+        _ ->
+          nil
+      end
+
+    assign(socket,
+      agent_settings: settings,
+      nodes: Profiles.nodes(),
+      repositories: repositories,
+      selected_repository: repository,
+      unknown_repository?: requested != nil and repository == nil,
+      local_offer: Profiles.local_offer(settings, repository),
+      editing: nil,
+      preview: nil
+    )
   end
 
   @impl true
@@ -33,12 +66,70 @@ defmodule KobaWeb.ModelsLive do
   def handle_event("save", %{"models" => %{} = models} = params, socket) do
     case Models.save(models, params["short_reviews"] == "true") do
       :ok ->
-        {:noreply, socket |> assign(setting: Work.setting()) |> put_flash(:info, "Saved")}
+        {:noreply,
+         socket |> assign(setting: Work.setting(), preview: nil) |> put_flash(:info, "Saved")}
 
       {:error, message} ->
         {:noreply, put_flash(socket, :error, message)}
     end
   end
+
+  def handle_event(_event, _params, %{assigns: %{work: %{local?: false}}} = socket),
+    do: {:noreply, put_flash(socket, :error, "Use the local computer to manage agent profiles.")}
+
+  def handle_event("edit-profile", %{"id" => id}, socket) do
+    {:noreply, assign(socket, editing: socket.assigns.agent_settings.profiles[id])}
+  end
+
+  def handle_event("new-profile", _, socket), do: {:noreply, assign(socket, editing: nil)}
+
+  def handle_event("setup-local", %{"setup" => %{} = values}, socket) do
+    result =
+      Profiles.setup_local(socket.assigns.selected_repository, values["model"], values["budget"])
+
+    saved(socket, result)
+  end
+
+  def handle_event("save-profile", %{"profile" => values}, socket) do
+    result =
+      if editing = socket.assigns.editing,
+        do: Profiles.update(editing["id"], values),
+        else: Profiles.save(values)
+
+    saved(socket, result)
+  end
+
+  def handle_event("save-policy", %{"policy" => %{"scope" => scope} = values}, socket),
+    do: saved(socket, Profiles.policy(scope, Map.delete(values, "scope")))
+
+  def handle_event("disable-policy", %{"scope" => scope}, socket),
+    do: saved(socket, Profiles.disable(scope))
+
+  def handle_event("preview", %{"request" => params}, socket) do
+    with repository when is_binary(repository) <- params["repository"],
+         true <- repository in socket.assigns.repositories,
+         number when is_binary(number) <- params["number"],
+         true <- number =~ ~r/\A(?:[1-9]\d{0,11}|[A-Z][A-Z0-9]{0,15}-[1-9]\d{0,11})\z/,
+         node when is_binary(node) <- params["node"],
+         true <- List.keymember?(socket.assigns.nodes, node, 0),
+         kind when kind in ["claude", "fix", "inspect"] <- params["kind"],
+         value when is_binary(value) <- params["step"],
+         {step, ""} when step in 1..20 <- Integer.parse(value) do
+      request = %{repository: repository, number: number, node: node, kind: kind, step: step}
+      {:noreply, assign(socket, preview: Profiles.preview(request))}
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Choose a repository, ticket, computer and step.")}
+    end
+  end
+
+  def handle_event(_, _, socket),
+    do: {:noreply, put_flash(socket, :error, "Check the profile fields.")}
+
+  defp saved(socket, :ok),
+    do: {:noreply, socket |> profile_settings() |> put_flash(:info, "Saved")}
+
+  defp saved(socket, {:error, message}), do: {:noreply, put_flash(socket, :error, message)}
 
   attr :key, :string, required: true
   attr :label, :string, required: true
@@ -83,6 +174,18 @@ defmodule KobaWeb.ModelsLive do
       </div>
 
       <.no_work_here :if={@work.server?} />
+
+      <.profiles
+        :if={@work.local?}
+        settings={@agent_settings}
+        editing={@editing}
+        nodes={@nodes}
+        preview={@preview}
+        local_offer={@local_offer}
+        selected_repository={@selected_repository}
+        unknown_repository?={@unknown_repository?}
+        repositories={@repositories}
+      />
 
       <.card :if={!@work.server?} id="models">
         <.card_header>

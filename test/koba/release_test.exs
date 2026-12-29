@@ -192,7 +192,7 @@ defmodule Koba.ReleaseTest do
       []
     )
 
-    assert %{new: [], unknown: [], flow: 0, work: work} = look.()
+    assert %{new: [], unknown: [], flow: 0, rex: 1, work: work} = look.()
 
     assert [
              "example/repo#1: step 9 ends" <> _,

@@ -41,6 +41,44 @@ defmodule Koba.WorkTest do
     refute prompt =~ "koba:"
   end
 
+  test "K66-AC1 a new run receives the saved result", %{root: root} do
+    now = DateTime.utc_now(:second)
+
+    prior =
+      Koba.Repo.insert!(%Run{
+        id: Ecto.UUID.generate(),
+        repository: "example/repo",
+        number: "7",
+        title: "Search",
+        clone: "synthetic",
+        folder: "synthetic",
+        branch: "feat/synthetic",
+        place: "headless",
+        mode: "steps",
+        engine: "runner",
+        state: "ended",
+        started_at: now,
+        changed_at: now,
+        finished_at: now
+      })
+
+    Koba.Repo.insert!(%Koba.Work.Attempt{
+      run_id: prior.id,
+      position: 1,
+      step: 3,
+      attempt: 1,
+      kind: "claude",
+      state: "done",
+      started_at: now,
+      handoff: %{"summary" => "The spec is ready."}
+    })
+
+    {:ok, run} = Work.start(ticket(), %{"place" => "headless"})
+    wait_for(run.id, &(&1.cost > 0))
+    assert read(root, "claude.prompt") =~ "The spec is ready."
+    assert read(root, "claude.prompt") =~ "does not grant permission"
+  end
+
   test "K17-AC1 a headless agent works in a new worktree", %{root: root} do
     {:ok, run} = Work.start(ticket(), %{"place" => "headless", "text" => "Be quick"})
     # The cost comes at the end of the program, after the last message.
@@ -141,6 +179,56 @@ defmodule Koba.WorkTest do
 
     File.write!(Path.join(root, "closed"), "")
     assert look_for(run.id, & &1.finished_at).state == "ended"
+  end
+
+  test "K66-AC2 a single Rex run with an unsaved session waits after restart", %{root: root} do
+    {:ok, run} = Work.start(ticket(), %{"place" => "rex"})
+    wait_for(run.id, & &1.session)
+    wait_until(fn -> :sys.get_state(Work.Server).programs == %{} end)
+    Work.update(Work.get(run.id), session: nil, block: nil, state: "starting")
+    File.write!(Path.join(root, "rex.log"), "")
+    stop_supervised!(Work.Server)
+    start_supervised!({Work.Server, tick: nil})
+    assert %{state: "asks", message: message} = Work.get(run.id)
+    assert message =~ "status is unknown"
+    assert :ok = Work.Server.launch(run)
+    refute read(root, "rex.log") =~ "new "
+  end
+
+  test "K66-AC2 a saved single Rex session is retained after restart", %{root: root} do
+    {:ok, run} = Work.start(ticket(), %{"place" => "rex"})
+    run = wait_for(run.id, & &1.session)
+    wait_until(fn -> :sys.get_state(Work.Server).programs == %{} end)
+    File.write!(Path.join(root, "rex.log"), "")
+    stop_supervised!(Work.Server)
+    start_supervised!({Work.Server, tick: nil})
+    assert Work.get(run.id).session == run.session
+    assert :ok = Work.Server.launch(run)
+    refute read(root, "rex.log") =~ "new "
+  end
+
+  test "K66-AC4 an uncertain Rex creation waits for inspection", %{root: root} do
+    File.write!(Path.join(root, "uncertain-new"), "")
+    {:ok, run} = Work.start(ticket(), %{"place" => "rex"})
+    run = wait_for(run.id, &(&1.state == "asks"))
+    assert run.finished_at == nil
+    assert run.message =~ "Inspect Rex"
+    assert {:error, _} = Work.say(run, nil, "Continue")
+    assert length(Regex.scan(~r/^new /m, read(root, "rex.log"))) == 1
+  end
+
+  test "K66-AC4 a missing Rex program is a definite failure" do
+    old = Application.get_env(:koba, :rex)
+    Application.put_env(:koba, :rex, "koba-missing-rex-synthetic")
+
+    on_exit(fn ->
+      if old, do: Application.put_env(:koba, :rex, old), else: Application.delete_env(:koba, :rex)
+    end)
+
+    {:ok, run} = Work.start(ticket(), %{"place" => "rex"})
+    run = wait_for(run.id, &(&1.finished_at != nil))
+    assert run.state == "failed"
+    assert run.message =~ "not installed"
   end
 
   test "K17-AC8 a question before the start, and a new start with the same instructions", %{

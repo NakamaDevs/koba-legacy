@@ -8,9 +8,8 @@ defmodule Koba.Work.Queue do
 
   alias Koba.{Board, Cleanup, Repo, Work}
   alias Koba.Tasks.Schedule
-  alias Koba.Work.{Attempt, Attempts, Heavy, Question, Questions, QueueLine, Run}
+  alias Koba.Work.{Attempt, Attempts, Capacity, Heavy, Question, Questions, QueueLine, Run}
 
-  @places 2
   @failures 3
   # From this step on, a ticket changes files. Step 20 only looks at the result.
   @changes 6..19
@@ -18,7 +17,7 @@ defmodule Koba.Work.Queue do
   # One number for all processes that ask PostgreSQL if a ticket can change its files.
   @lock 1_050_054
 
-  def places, do: @places
+  def places, do: capacity(Work.setting()).target
   def failures, do: @failures
 
   ## What the owner does
@@ -30,7 +29,7 @@ defmodule Koba.Work.Queue do
   def add(ticket, form) do
     due = if form["due"] in @due, do: form["due"], else: "today"
     number = to_string(ticket.number)
-    options = Map.take(form, ~w(place server kind step text))
+    options = Map.take(form, ~w(place server kind step text workspace))
 
     with {:ok, other} <- after_number(form["after"]),
          :ok <- no_circle(ticket.repository, number, other),
@@ -205,6 +204,7 @@ defmodule Koba.Work.Queue do
     %{
       state: setting.queue,
       stop: if(setting.queue == "on", do: facts.stop && text({:stop, facts.stop})),
+      capacity: facts.capacity,
       cost: facts.cost,
       limit: setting.day_cost,
       works:
@@ -235,8 +235,9 @@ defmodule Koba.Work.Queue do
   def text({:stop, {:cost, limit}}),
     do: "Waits, because the cost of today is at its limit of $#{money(limit)}"
 
-  def text({:stop, {:usage, time}}),
-    do: "Waits for the usage limit of Claude, until #{Koba.Tasks.clock(time)}"
+  def text({:failures, repository}),
+    do:
+      "Waits after #{@failures} failures in #{repository}. Review them before you start this queue again."
 
   def text({:problem, text}), do: text
   def text(:later), do: "Is for later, so Koba does not start it"
@@ -245,7 +246,22 @@ defmodule Koba.Work.Queue do
   def text({:repository, run}),
     do: "Waits for #{name(run.number)}, because it works in the same repository"
 
-  def text(:places), do: "Waits for a place. #{@places} tickets work at the same time"
+  def text({:places, target}),
+    do: "Waits for a place. This computer can run #{tickets(target)} now."
+
+  def text({:server, {server, target}}),
+    do: "Waits for a place on #{server}. Its limit is #{tickets(target)}."
+
+  def text({:limited, cause}),
+    do:
+      "Waits until the current work ends. The limit is one ticket, because #{Capacity.limit_text(cause)}."
+
+  def text({:capacity, :disk}), do: "Waits for more free disk space on this computer."
+  def text({:capacity, :memory}), do: "Waits for more free memory on this computer."
+  def text({:capacity, _}), do: "Waits until this computer is less busy."
+
+  defp tickets(1), do: "1 ticket"
+  defp tickets(count), do: "#{count} tickets"
 
   @doc "What the queue does now, from `view/0`."
   def state_text(%{state: "on", stop: nil}), do: "The queue works"
@@ -275,13 +291,14 @@ defmodule Koba.Work.Queue do
 
   @doc """
   Says for each line that waits why it cannot start now, or nil when it starts. The lines are in their order.
-  `facts` has `:stop`, `:busy` (the number of the used places), `:repositories` (a run by repository), and
-  `:done?`, a function for a ticket.
+  Count places on each computer. A waiting account keeps its repository but releases its place.
   """
   def plan(lines, facts) do
     {plan, _} =
       Enum.map_reduce(lines, {facts.busy, facts.repositories}, fn line, {busy, repositories} ->
         key = String.downcase(line.repository)
+        node = node_for(line, facts.setting)
+        target = if node, do: facts.setting.heavy_steps || 1, else: facts.capacity.target
 
         reason =
           cond do
@@ -289,28 +306,61 @@ defmodule Koba.Work.Queue do
             line.due == "later" -> :later
             line.after && not facts.done?.(line.repository, line.after) -> {:after, line.after}
             facts.stop -> {:stop, facts.stop}
+            key in facts.failed -> {:failures, line.repository}
             repositories[key] -> {:repository, repositories[key]}
-            busy >= @places -> :places
+            target == 0 -> {:capacity, facts.capacity.cause}
+            Map.get(busy, node, 0) >= target -> full(node, target, facts.capacity)
             true -> nil
           end
 
         if reason,
           do: {{line, reason}, {busy, repositories}},
-          else: {{line, nil}, {busy + 1, Map.put(repositories, key, line)}}
+          else:
+            {{line, nil},
+             {Map.update(busy, node, 1, &(&1 + 1)), Map.put(repositories, key, line)}}
       end)
 
     plan
   end
 
+  defp full(nil, target, capacity) do
+    if cause = Capacity.limited(capacity), do: {:limited, cause}, else: {:places, target}
+  end
+
+  defp full(server, target, _capacity), do: {:server, {server, target}}
+
+  defp node_for(line, setting) do
+    if Map.get(line.options, "place", setting.place) == "rex" do
+      case String.trim(Map.get(line.options, "server", setting.server) || "") do
+        "" -> nil
+        server -> server
+      end
+    end
+  end
+
+  defp capacity(setting), do: Capacity.summary(Heavy.measure(), Heavy.limits(setting), [], [])
+
   defp facts(setting) do
-    works = Enum.filter(unfinished(), &(Work.phase(&1, []) == :works))
+    works = Enum.filter(unfinished(), &(&1.state in ~w(pending starting working)))
+    resting = resting()
     cost = cost()
+    occupying = Enum.reject(works, &(&1.held != nil or MapSet.member?(resting, &1.id)))
+
+    capacity =
+      Capacity.summary(
+        Heavy.measure(),
+        Heavy.limits(setting),
+        Enum.map(occupying, &{&1, &1.step}),
+        []
+      )
 
     %{
+      setting: setting,
+      capacity: capacity,
+      failed: failed_repositories(setting),
       stop: stop(setting, cost),
       cost: cost,
-      # A ticket that waits for the files of another one has no place.
-      busy: Enum.count(works, &(&1.held != "files")),
+      busy: Enum.frequencies_by(occupying, & &1.server),
       repositories: Map.new(works, &{String.downcase(&1.repository), &1}),
       done?: &done?/2
     }
@@ -320,23 +370,36 @@ defmodule Koba.Work.Queue do
   defp stop(%{queue: "stopped"}, _cost), do: :failures
 
   defp stop(setting, cost) do
-    cond do
-      setting.day_cost && cost >= setting.day_cost -> {:cost, setting.day_cost}
-      time = usage() -> {:usage, time}
-      true -> nil
-    end
+    if setting.day_cost && cost >= setting.day_cost, do: {:cost, setting.day_cost}
   end
 
   defp unfinished,
     do: Repo.all(from(r in Run, where: is_nil(r.finished_at), order_by: r.started_at))
 
-  # When the last usage limit of an open step ends.
-  defp usage do
+  defp resting do
+    Repo.all(
+      from(a in Attempt,
+        where: is_nil(a.finished_at) and a.resume_at > ^DateTime.utc_now(:second),
+        select: a.run_id
+      )
+    )
+    |> MapSet.new()
+  end
+
+  # The current executor uses the default Claude account on each computer.
+  defp usage(server) do
+    runs = from(r in Run, where: is_nil(r.finished_at))
+
+    runs =
+      if server,
+        do: from(r in runs, where: r.server == ^server),
+        else: from(r in runs, where: is_nil(r.server))
+
     Repo.one(
       from(a in Attempt,
-        join: r in Run,
+        join: r in ^runs,
         on: r.id == a.run_id,
-        where: is_nil(r.finished_at) and is_nil(a.finished_at),
+        where: is_nil(a.finished_at) and a.kind in ["claude", "fix"],
         where: a.resume_at > ^DateTime.utc_now(:second),
         select: max(a.resume_at)
       )
@@ -393,7 +456,6 @@ defmodule Koba.Work.Queue do
       |> Enum.map(&record(&1, &1.run_id && runs[&1.run_id]))
       |> Enum.any?()
 
-    changed? = stop_after_failures() or changed?
     if changed?, do: Work.broadcast()
 
     lines = open()
@@ -429,35 +491,27 @@ defmodule Koba.Work.Queue do
   end
 
   # A ticket that failed and then came to its end counts two times, and the end is the later one.
-  defp stop_after_failures do
-    setting = Work.setting()
+  defp failed_repositories(%{queue: "on", queue_since: %DateTime{} = since}) do
+    lines =
+      Repo.all(from(l in QueueLine, where: l.failed_at > ^since or l.done_at > ^since))
 
-    if setting.queue == "on" do
-      since = setting.queue_since
+    groups =
+      for(
+        line <- lines,
+        {result, time} <- [failed: line.failed_at, done: line.done_at],
+        time != nil and DateTime.after?(time, since),
+        do: {String.downcase(line.repository), result, time}
+      )
+      |> Enum.group_by(&elem(&1, 0))
 
-      lines =
-        Repo.all(from(l in QueueLine, where: l.failed_at > ^since or l.done_at > ^since))
-
-      last =
-        for(
-          line <- lines,
-          {result, time} <- [failed: line.failed_at, done: line.done_at],
-          time != nil and DateTime.after?(time, since),
-          do: {result, time}
-        )
-        |> Enum.sort_by(&elem(&1, 1), {:desc, DateTime})
-        |> Enum.take(@failures)
-
-      if length(last) == @failures and Enum.all?(last, &match?({:failed, _}, &1)) do
-        :ok = Work.save_setting(queue: "stopped")
-        true
-      else
-        false
-      end
-    else
-      false
-    end
+    for {repository, events} <- groups,
+        last = events |> Enum.sort_by(&elem(&1, 2), {:desc, DateTime}) |> Enum.take(@failures),
+        length(last) == @failures and Enum.all?(last, &match?({_, :failed, _}, &1)),
+        into: MapSet.new(),
+        do: repository
   end
+
+  defp failed_repositories(_), do: MapSet.new()
 
   defp start_line(line) do
     id = Ecto.UUID.generate()
@@ -501,24 +555,78 @@ defmodule Koba.Work.Queue do
   Why the queue holds this step of a run, or nil. Only for a transaction that also starts the step, because two
   tickets can come to their files at the same time.
   """
-  def hold(run, step, attempts) do
+  def hold(run, step, attempts, kind \\ nil), do: hold(run, step, attempts, kind, 0)
+
+  defp hold(run, step, attempts, kind, pending) do
     mine =
       from(l in QueueLine, where: l.run_id == ^run.id and is_nil(l.ended_at) and not l.by_hand)
 
+    if Repo.exists?(mine) do
+      Repo.query!("select pg_advisory_xact_lock($1)", [@lock])
+      setting = Work.setting()
+
+      cond do
+        setting.queue == "off" ->
+          :paused
+
+        time = if(kind in ["claude", "fix"], do: usage(run.server)) ->
+          {:usage, time}
+
+        step in @changes and not changes?(attempts) ->
+          conflict(run, attempts) || pressure(run, setting, kind, pending)
+
+        true ->
+          pressure(run, setting, kind, pending)
+      end
+    end
+  end
+
+  defp pressure(_run, _setting, nil, _pending), do: nil
+
+  defp pressure(run, setting, _kind, pending) do
+    budget = if run.server, do: %{target: setting.heavy_steps || 1}, else: capacity(setting)
+
     cond do
-      not Repo.exists?(mine) ->
-        nil
+      budget.target == 0 ->
+        {:capacity, budget.cause}
 
-      Work.setting().queue == "off" ->
-        :paused
-
-      step in @changes and not changes?(attempts) ->
-        Repo.query!("select pg_advisory_xact_lock($1)", [@lock])
-        conflict(run, attempts)
+      pending >= budget.target or full?(run, budget.target - pending) ->
+        full(run.server, budget.target, budget)
 
       true ->
         nil
     end
+  end
+
+  defp full?(run, target) do
+    # A pending ticket may be waiting for this same lock. Only count admitted work.
+    active =
+      from(r in Run,
+        where: is_nil(r.finished_at) and r.id != ^run.id,
+        where: r.state in ["pending", "starting", "working"] and is_nil(r.held)
+      )
+
+    active =
+      if run.server,
+        do: from(r in active, where: r.server == ^run.server),
+        else: from(r in active, where: is_nil(r.server))
+
+    count =
+      Repo.one(
+        from(r in active,
+          left_join: a in Attempt,
+          on:
+            a.run_id == r.id and is_nil(a.finished_at) and
+              a.state in ["starting", "working", "waits"],
+          where:
+            r.mode == "single" or
+              (not is_nil(a.id) and
+                 (is_nil(a.resume_at) or a.resume_at <= ^DateTime.utc_now(:second))),
+          select: count(r.id, :distinct)
+        )
+      )
+
+    count >= target
   end
 
   defp changes?(attempts), do: Enum.any?(attempts, &(&1.step in @changes and not &1.old))
@@ -545,9 +653,18 @@ defmodule Koba.Work.Queue do
 
   @doc "The name of a reason in `held` of a run."
   def held(:paused), do: "paused"
+  def held({:usage, _}), do: "quota"
+  def held({:capacity, _}), do: "capacity"
+  def held({cause, _}) when cause in [:places, :server, :limited], do: "capacity"
   def held({:files, _run, _file}), do: "files"
 
   def step_text(step, :paused), do: "Step #{step} waits, because the queue is paused."
+
+  def step_text(step, {:usage, time}),
+    do: "Step #{step} waits for the Claude account until #{Koba.Tasks.clock(time)}."
+
+  def step_text(step, {cause, _} = reason) when cause in [:capacity, :places, :server, :limited],
+    do: "Step #{step} waits. " <> text(reason)
 
   def step_text(step, {:files, run, file}),
     do: "Step #{step} waits for #{Heavy.name(run)}, because both change #{file}."
@@ -555,13 +672,30 @@ defmodule Koba.Work.Queue do
   @doc "Gives the IDs of the held runs that can go on, and tells the others for what they wait."
   def ready do
     held =
-      from(r in Run, where: is_nil(r.finished_at) and not is_nil(r.held), order_by: r.queued_at)
+      from(r in Run,
+        where: is_nil(r.finished_at) and not is_nil(r.held),
+        order_by: [r.queued_at, r.id]
+      )
 
-    for run <- Repo.all(held), ready?(run), do: run.id
+    # The runner checks again under the lock. Count this batch before its attempts exist.
+    {ids, _} =
+      Enum.reduce(Repo.all(held), {[], %{}}, fn run, {ids, counts} ->
+        pending = Map.get(counts, run.server, 0)
+
+        if ready?(run, pending),
+          do: {[run.id | ids], Map.put(counts, run.server, pending + 1)},
+          else: {ids, counts}
+      end)
+
+    Enum.reverse(ids)
   end
 
-  defp ready?(run) do
-    {:ok, reason} = Repo.transaction(fn -> hold(run, run.step, Attempts.list(run)) end)
+  defp ready?(run, pending) do
+    kind = if run.held == "quota", do: "claude", else: "program"
+
+    {:ok, reason} =
+      Repo.transaction(fn -> hold(run, run.step, Attempts.list(run), kind, pending) end)
+
     if reason, do: Heavy.tell(run, step_text(run.step, reason))
     reason == nil
   end

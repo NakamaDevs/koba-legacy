@@ -710,6 +710,15 @@ Scenario: K23-AC60 Programs without a warning
   Given each file `priv/work/*.pl`
   When `perl -wc` reads it
   Then the output has no warning
+
+Scenario: K23-AC61 Independent local checks
+  Given a repository that uses the check wrapper in its verify tasks
+  When the program of step 9 runs `mise run verify`
+  Then Mise keeps its dependency order and runs at most two tasks at a time
+  And Koba records each check and its exit status for this commit
+  And only a temporary failure of a static or asset check allows one retry
+  And a dirty or changed tree prevents the retry
+  And only the result of the full command can pass the step
 ```
 
 After the release, look at the page of a ticket on the real Koba while a program works. It must show

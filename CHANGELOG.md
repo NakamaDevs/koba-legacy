@@ -2,6 +2,45 @@
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-29
+
+### Added
+
+- MCP, the API, and `koba act` do what the buttons of the pages do: the queue of tickets, the settings, the plans, the
+  tasks, the notifications, and the computers. Your yes for the work of an agent stays on the page (#53, #119).
+- The page of a ticket shows the Rex location of its run, the age of the last observation, and why an action is not
+  available. The API and MCP give the same data (#129, #146).
+- A start holds with a reason when the workspace, the clone or the workspace settings changed after the form opened
+  (#122).
+- `local:back` stops when the version before cannot count the headless steps (#124).
+- Check and format Markdown stories offline with Elixir. Link each goal to its acceptance examples (#149).
+- Compare three ways to inspect verified delivery after 48 hours of unattended work in the design proposal (#119).
+- The development preview supports the Tidewave IDE, toolbar and MCP on loopback (#138).
+- Home shows current priorities and old draft pull requests, including drafts without a linked ticket (#128).
+- The menu keeps daily work visible and groups the other pages on a phone and a desktop (#120).
+- `mise run local:check` reports what an update could interrupt. Use `--safe` to refuse a risky update (#124).
+- Computers shows the clones on each named root and the state of each Rex connection (#121).
+- Repositories previews one entry for the local workspace. Choose a clone and copy its settings (#123).
+- Work on a phone keeps search and repository in view, clears each filter by itself, and returns from a ticket to
+  the same list (#120, #128).
+- Play the recording of an exact try in its ticket, retry a file that cannot load, and open the other tries of a step
+  (#137, #139).
+- Each delivery destination shows the last working version, the candidate and an earlier store review (#142).
+- A local workflow keeps independent steps moving after a failed check, a quota hold or a lost worker. It looks for a
+  lost result before it starts a step again (#126, #132, #140).
+- A server accepts only the exact addresses in `KOBA_PRIVATE_SITE_PEERS`. Set it before you update (#135).
+- Recovery examples keep a record after a restart (#144).
+- The queue names the reading that limits new starts, and the server that a ticket waits for (#136).
+
+### Fixed
+
+- A failed capacity check can no longer block every later check. Koba keeps one pending refresh (#133).
+- After a restart, Koba shows uncertain Rex panes as candidates, keeps your answer, and refuses an answer to an old
+  terminal question (#125, #127, #146).
+- A late receipt resolves an operation at its limit (#141). The inbox reads the workspace again before a write (#143).
+- A superseded attempt creates no repair draft. A damaged timing file is no longer reported as busy (#145, #148).
+- The story check reads a comment with a backtick correctly, and counts two spellings of one path as one file (#149).
+
 ## [0.31.1] - 2026-12-29
 
 ### Fixed

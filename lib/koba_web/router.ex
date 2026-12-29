@@ -11,6 +11,12 @@ defmodule KobaWeb.Router do
     plug KobaWeb.Access
   end
 
+  pipeline :evidence do
+    plug :fetch_session
+    plug :put_secure_browser_headers
+    plug KobaWeb.Access
+  end
+
   pipeline :transcripts do
     plug KobaWeb.TranscriptAccess
   end
@@ -45,6 +51,11 @@ defmodule KobaWeb.Router do
       live "/computers", ComputersLive
       live "/computers/:id", ComputerLive
     end
+  end
+
+  scope "/", KobaWeb do
+    pipe_through :evidence
+    get "/tickets/:owner/:name/:number/evidence/:run/:attempt/:index", EvidenceController, :show
   end
 
   # A group of its own, so that a link from another page makes a full request, and the plug checks it.

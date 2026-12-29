@@ -82,7 +82,7 @@ else {
     # finds another way. Without this, the terminal waits for an answer to a strange command.
     my $tool = $data->{tool_name} // '';
     my $steps = -e dirname($0) . '/refused';
-    my $reason = ($data->{hook_event_name} // '') eq 'PreToolUse' && (starts($tool)
+    my $reason = ($data->{hook_event_name} // '') eq 'PreToolUse' && (starts($tool, $input->{command})
         || $steps && ($tool eq 'StructuredOutput' ? wrong($input) : refused($tool, $input->{command})));
     if ($reason) {
         $line{event} = 'refused';
@@ -139,7 +139,12 @@ exit $wrong;
 # The settings of the owner can give the MCP server of Koba to each session of Claude. In auto mode
 # nobody sees a question, so a text of a ticket could start another run. This is for each kind of run.
 sub starts {
-    my ($tool) = @_;
+    my ($tool, $command) = @_;
+    return 'An agent of Koba changes nothing in Koba. Only a person does this. Do not do this in another way. '
+        . 'Go on with your own ticket.'
+        if $tool =~ /\Amcp__.*koba.*__act\z/i
+        || defined $command && !ref $command
+        && $command =~ m!(?:\A|[;&|({`"'\n])\s*(?:(?:env|exec|time|\w+=\S*)\s+)*(?:[^\s;|&"']*/)?koba\s+act(?:\s|\z)!;
     return unless $tool =~ /\Amcp__.*koba.*__start\z/i;
     return 'An agent of Koba does not start a ticket. Only a person starts one. Do not do this in another way. '
         . 'Go on with your own ticket.';
@@ -416,6 +421,19 @@ sub handoff_errors {
                 some($value, 'evidence', 5, sub { text(@_, 200) }, "$at."));
         }),
         some($data, 'files', 100, \&worktree_file),
+        some($data, 'artifacts', 12, sub {
+            my ($value, $at) = @_;
+            return "$at is not an object" unless ref $value eq 'HASH';
+            my $kind = $value->{kind} // '';
+            my $ref = $value->{ref};
+            my @errors = text($ref, "$at.ref", 300);
+            if (!@errors && ($ref !~ m{\A(?:https://[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~+/-]*)?(?:\#[A-Za-z0-9._~-]+)?|(?:docs|evidence)/[A-Za-z0-9._~+/-]+)\z}
+                || $ref =~ m{(?:\A|/)\.\.?(?:/|\z)})) {
+                push @errors, "$at.ref is not a safe reference";
+            }
+            return ((grep { $kind eq $_ } qw(screenshot demo document diagram report monitoring link))
+                ? () : "$at.kind is not supported", text($value->{label}, "$at.label", 100), @errors);
+        }),
         some($data, 'evidence', 40, sub {
             my ($value, $at) = @_;
             return "$at is not an object" unless ref $value eq 'HASH';

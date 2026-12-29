@@ -41,6 +41,7 @@ defmodule Koba.Release do
           unknown: there -- versions(),
           work: if(there == [], do: [], else: work(repo)),
           flow: flow(repo),
+          rex: rex(repo),
           database: config[:database],
           host: config[:hostname],
           port: config[:port] || 5432
@@ -69,6 +70,18 @@ defmodule Koba.Release do
     if table?(repo, "work_runs"),
       do: repo |> rows("SELECT count(*) #{@headless} = 'flow'") |> hd() |> hd(),
       else: 0
+  end
+
+  # An open run can wait for a decision. This counts runs, not live processes.
+  defp rex(repo) do
+    if table?(repo, "work_runs") do
+      [[count]] =
+        rows(repo, "SELECT count(*) FROM work_runs WHERE finished_at IS NULL AND place = 'rex'")
+
+      count
+    else
+      0
+    end
   end
 
   # The same work that Koba.Work.Server, Koba.Tasks, and Koba.Planner end or start again at their start.

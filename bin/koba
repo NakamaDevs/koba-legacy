@@ -1,7 +1,8 @@
 #!/usr/bin/perl
 # Shows the state of the Koba of this computer, and starts, follows, stops, and answers the run of a
 # ticket. It has no logic for the state: it shows what the API says.
-# See docs/specs/k29-use-koba-from-outside.md and docs/specs/k31-act-from-outside.md.
+# See docs/specs/k29-use-koba-from-outside.md, docs/specs/k31-act-from-outside.md, and
+# docs/specs/k84-act-through-mcp.md.
 use strict;
 use warnings;
 
@@ -28,6 +29,9 @@ Usage:
   koba page [NAME] [OPTIONS] [--json]
                            what a page of Koba shows. Without NAME, the names of the pages
                            and their options, such as --repository, --part, and --offset
+  koba act [NAME [TICKET] [--FIELD VALUE ...]] [--json]
+                           does what a button of Koba does, such as queue-add. Without NAME, the
+                           actions and their fields
 
 TICKET is OWNER/NAME#NUMBER, for example 'example/repo#7'. The number of a Linear ticket is a text, such
 as APP-7. KIND is the kind of the change, for example fix. Without it, the kind is feat.
@@ -68,6 +72,11 @@ while (@ARGV) {
     my $word = shift @ARGV;
     if ($word eq '--json') { $json = 1 }
     elsif ($word eq '--help' || $word eq '-h') { print $usage; exit 0 }
+    # Koba checks the fields of an action.
+    elsif (($command // '') eq 'act' && $word =~ /\A--([a-z][a-z_]*)\z/) {
+        wrong() if !@ARGV || exists $option{$1};
+        $option{$1} = shift @ARGV;
+    }
     elsif ($word =~ /\A--/) {
         my ($name) = grep { "--$_" eq $word } @{$values{$command // ''} // []};
         wrong() if !defined $name || !@ARGV || exists $option{$name};
@@ -145,7 +154,40 @@ elsif ($command eq 'page' || $command eq 'errors') {
     $answer = read_json($answer);
     $command eq 'page' ? page($answer) : errors($answer);
 }
+elsif ($command eq 'act') {
+    wrong() if @words > 2 || !@words && %option;
+    if (!@words) {
+        my $list = ask('/api/actions');
+        exit print_raw($list) if $json;
+        actions(read_json($list));
+        exit 0;
+    }
+    my ($name, $ticket) = @words;
+    if (defined $ticket) {
+        wrong() unless $ticket =~ m{\A([^/#\s]+/[^/#\s]+)#([^/#\s]+)\z};
+        @option{qw(repository number)} = ($1, $2);
+    }
+    my $body = {map { $_ => characters($option{$_}) } keys %option};
+    # A tracker can be slow.
+    my $answer = act('/api/actions/' . escape($name), $body, $ticket // $name, 120);
+    exit print_raw($answer) if $json;
+    $answer = read_json($answer);
+    delete $answer->{action};
+    print "Koba did it: $name\n";
+    fields($answer, '  ');
+}
 else { wrong() }
+
+sub actions {
+    my ($list) = @_;
+    for my $action (@{need($list, 'actions', 'ARRAY')}) {
+        print safe($action->{name}) . "\n  " . safe($action->{about}) . "\n";
+        for my $field (@{$action->{fields}}) {
+            print '    --' . safe($field->{name}) . ($field->{needed} ? ' (needed)' : '') . ': ' . safe($field->{about})
+                . (ref $field->{values} ? ': ' . join(', ', map { safe($_) } @{$field->{values}}) : '') . "\n";
+        }
+    }
+}
 
 # The address of a ticket in the API.
 sub address {

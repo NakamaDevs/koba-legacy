@@ -66,7 +66,8 @@ defmodule KobaWeb.ManyRepositoriesTest do
     menu =
       view |> element("header nav") |> render() |> LazyHTML.from_fragment() |> LazyHTML.text()
 
-    assert menu =~ ~r/Home\s+Repositories\s+Tickets\s+Plan\s+Agents\s+Sessions\s+Map/
+    for name <- ~w(Work Tasks Settings Repositories Tickets Plan Queue Sessions Map),
+        do: assert(menu =~ name)
   end
 
   test "K6-AC2 the filter shows only the selected repositories", %{conn: conn} do
@@ -84,7 +85,8 @@ defmodule KobaWeb.ManyRepositoriesTest do
   end
 
   test "K6-AC4 the same number in two repositories", %{conn: conn} do
-    {:ok, _view, html} = live(conn, ~p"/tickets/example/two/2")
+    {:ok, view, html} = live(conn, ~p"/tickets/example/two/2")
+    assert has_element?(view, "#context-nav a[aria-current=page][href='/tickets']")
     assert html =~ "Quiet two"
     assert html =~ "3 changes"
     {:ok, _view, html} = live(conn, ~p"/tickets/example/one/2")

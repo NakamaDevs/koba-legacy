@@ -23,6 +23,7 @@ use Cwd qw(abs_path getcwd);
 use Encode qw(decode encode);
 use File::Basename;
 use File::Path qw(remove_tree);
+use File::Temp qw(tempdir);
 use Text::Wrap ();
 
 use constant { WAITS => 10, REFUSED => 13, CLAUDE => 20, OUTPUT => 6000, REPORT => 20_000 };
@@ -60,12 +61,23 @@ sub run {
 
     my ($before, $clean) = (head(), !changed());
     my ($status, $output, $proof, $gave, @done) = (0, '');
+    my @verification;
     while (!$status && (my ($folder, $text) = splice @words, 0, 2)) {
         my $start = time;
         print "Koba runs: $text\n";
         # Koba sees with this line that a program works, also when it looks again for a person.
         to_koba($ENV{KOBA_AGAIN} ? 'again' : 'note', "Koba runs $text");
+        local $ENV{KOBA_VERIFY_RESULTS};
+        local $ENV{KOBA_VERIFY_REVISION};
+        local $ENV{MISE_JOBS} = $ENV{MISE_JOBS};
+        if ($input->{step} == 9 && $folder eq '.' && $text eq 'mise run verify') {
+            $ENV{MISE_JOBS} = 2;
+            $ENV{KOBA_VERIFY_REVISION} = $clean ? $before : '';
+            $ENV{KOBA_VERIFY_RESULTS} = tempdir('verify-XXXXXXXX', DIR => $attempt, CLEANUP => 1);
+        }
         ($status, my $lines) = start($root, $folder, $text);
+        my @checks = $ENV{KOBA_VERIFY_RESULTS} ? verification($ENV{KOBA_VERIFY_RESULTS}, $before) : ();
+        push @verification, @checks;
         $output .= $lines;
         if (-e "$attempt/proof.json") {
             $proof = decode_json(slurp("$attempt/proof.json"));
@@ -77,7 +89,7 @@ sub run {
             $gave = eval { decode_json($1) } if !$status && $lines =~ /^(\{.*\})\s*\z/m;
         }
         push @done, { folder => $folder, program => decode('UTF-8', $text), status => $status,
-            seconds => time - $start };
+            seconds => time - $start, @checks ? (checks => \@checks) : () };
     }
 
     $output = clean($output);
@@ -90,6 +102,11 @@ sub run {
     if (ref $handoff eq 'HASH') {
         $handoff->{result} = 'failed' if $status;
         $status = 1 if !$status && ($handoff->{result} // '') eq 'failed';
+        if (@verification && ref $handoff->{evidence} eq 'ARRAY') {
+            push @{ $handoff->{evidence} }, map {
+                { text => "$_->{name}, attempt $_->{attempt}, exit $_->{status}." }
+            } @verification;
+        }
     }
 
     my $after = head();
@@ -110,6 +127,26 @@ sub run {
     # This program also checks the handoff, and it tells Koba.
     my $told = system $^X, dirname($self) . '/event.pl', 'program', "$attempt/result.json";
     return $status || ($told ? 1 : 0);
+}
+
+# These records explain the run. Only the exit of the full program can pass the step.
+sub verification {
+    my ($folder, $head) = @_;
+    my @rows;
+    for my $name (qw(check:stories security:secrets verify:assets verify:static verify:test)) {
+        for my $attempt (1, 2) {
+            my $file = "$folder/$name-$attempt.json";
+            next unless -f $file && !-l $file && -s $file < 512;
+            my $row = eval { decode_json(slurp($file)) };
+            next unless ref $row eq 'HASH' && ($row->{name} // '') eq $name
+                && ($row->{attempt} // '') eq $attempt && ($row->{status} // '') =~ /\A[0-9]{1,3}\z/
+                && ($row->{seconds} // '') =~ /\A[0-9]{1,6}\z/;
+            my $commit = ($row->{commit} // '') eq $head ? $head : '';
+            push @rows, { name => $name, attempt => $attempt, status => 0 + $row->{status},
+                seconds => 0 + $row->{seconds}, commit => $commit };
+        }
+    }
+    return @rows;
 }
 
 # Perl has its own `tell`, so this has another name.

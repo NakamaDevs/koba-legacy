@@ -111,6 +111,7 @@ defmodule Koba.AgentFixture do
     [ "$1" = -C ] && [ -e "#{root}/select.error" ] && { cat "#{root}/select.error"; exit 1; }
     case "$1 $2" in
       "window new")
+        [ -e "#{root}/uncertain-tab" ] && { echo "Error: response lost"; exit 1; }
         [ -e "#{root}/nosession" ] && { rm "#{root}/nosession"; echo 'Error: session target "session:1" not found'; exit 1; }
         echo x >> "#{root}/tabs"
         n=$(wc -l < "#{root}/tabs" | tr -d ' ')
@@ -128,6 +129,8 @@ defmodule Koba.AgentFixture do
       "send-key "*) case "$*" in *ctrl+c) touch "#{root}/stopped" ;; esac ;;
       "client ls") cat "#{root}/clients.json" ;;
       "new "*)
+        [ -e "#{root}/malformed-new" ] && { echo "not json"; exit 0; }
+        [ -e "#{root}/uncertain-new" ] && { echo "Error: response lost"; exit 124; }
         [ -e "#{root}/refuse" ] && { echo "Error: no Rex server"; exit 1; }
         while [ "$1" != -- ]; do shift; done; shift
         if [ "$1" = perl ]; then
@@ -155,6 +158,7 @@ defmodule Koba.AgentFixture do
         [ -s "#{root}/terminal.pid" ] && kill -HUP "$(cat "#{root}/terminal.pid")" 2> /dev/null
         exit 0 ;;
       "block ls")
+        [ -e "#{root}/blocks.json" ] && { cat "#{root}/blocks.json"; exit 0; }
         [ -e "#{root}/other" ] && echo '{"blocks":[{"block_id":"block:2"}]}' || echo '{"blocks":[]}' ;;
       "capture "*)
         if [ -e "#{root}/trust" ]; then

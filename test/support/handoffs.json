@@ -1,5 +1,8 @@
 [
   {"name": "small", "step": 7, "change": {}, "errors": []},
+  {"name": "K64-AC2 a demo and a diagram", "step": 7, "change": {"artifacts": [{"kind":"demo","label":"Play","ref":"https://example.test/demo.mp4"},{"kind":"diagram","label":"Flow","ref":"docs/flow.mmd"}]}, "errors":[]},
+  {"name": "K64-AC2 invalid artifact kind", "step": 7, "change": {"artifacts":[{"kind":"raw","label":"Example","ref":"docs/sample.txt"}]}, "errors":["artifacts[0].kind is not supported"]},
+  {"name": "K64-AC2 unsafe artifact link", "step": 7, "change": {"artifacts":[{"kind":"link","label":"Example","ref":"javascript:alert(1)"}]}, "errors":["artifacts[0].ref is not a safe reference"]},
   {"name": "all parts", "step": 7, "change": {
     "decisions": [{"text": "Use CSV", "reason": "The users have it", "options": ["JSON"], "evidence": ["lib/import.ex"]}],
     "files": ["lib/a.ex"], "evidence": [{"criterion": "K1-AC1", "test": "test/a_test.exs"}, {"criterion": "K1-AC2", "command": "mise run check"}, {"text": "I read it"}],

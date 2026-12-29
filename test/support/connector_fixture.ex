@@ -93,6 +93,7 @@ defmodule Koba.ConnectorFixture do
   def stall(network), do: Agent.update(network, fn _ -> :stall end)
   def flow(network), do: Agent.update(network, fn _ -> :flow end)
   def cut(network, text), do: Agent.update(network, fn _ -> {:cut, text} end)
+  def drop_reply(network, text), do: Agent.update(network, fn _ -> {:drop, text} end)
 
   defp accept(listener, port, network) do
     {:ok, socket} = :gen_tcp.accept(listener)
@@ -122,12 +123,21 @@ defmodule Koba.ConnectorFixture do
     receive do
       {:tcp, from, data} ->
         case Agent.get(network, & &1) do
-          :stall -> Process.sleep(:infinity)
-          {:cut, text} when from == two -> if data =~ text, do: exit(cut!(network))
-          _ -> :ok
+          :stall ->
+            Process.sleep(:infinity)
+
+          {:cut, text} when from == two ->
+            if data =~ text, do: exit(cut!(network)), else: :gen_tcp.send(one, data)
+
+          {:drop, text} when from == two ->
+            if data =~ text,
+              do: Agent.update(network, fn _ -> :dropped end),
+              else: :gen_tcp.send(one, data)
+
+          _ ->
+            :gen_tcp.send(if(from == one, do: two, else: one), data)
         end
 
-        :gen_tcp.send(if(from == one, do: two, else: one), data)
         copy(one, two, network)
 
       {:tcp_closed, _} ->

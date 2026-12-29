@@ -5,7 +5,7 @@ defmodule KobaWeb.AgentsLive do
   import KobaWeb.QueueComponents
 
   alias Koba.Work
-  alias Koba.Work.{Heavy, Queue}
+  alias Koba.Work.{Capacity, Heavy, Queue}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -13,9 +13,18 @@ defmodule KobaWeb.AgentsLive do
       assign(socket, page_title: "Agents", last_runs: Work.last(), setting: Work.setting())
 
     socket = places(socket)
-    if connected?(socket) and socket.assigns.heavy, do: send(self(), :load)
-    load? = connected?(socket) and not socket.assigns.work.server?
-    {:ok, if(load?, do: KobaWeb.WorkHook.load_servers(socket), else: socket)}
+    if connected?(socket) and socket.assigns.heavy, do: Process.send_after(self(), :load, 2_000)
+    {:ok, socket}
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    settings? = params["view"] == "settings"
+    work = Map.put(socket.assigns.work, :settings?, settings?)
+    title = if settings?, do: "Execution", else: "Queue & runs"
+    socket = assign(socket, work: work, page_title: title)
+    load? = connected?(socket) and settings? and not work.server? and is_nil(work.servers)
+    {:noreply, if(load?, do: KobaWeb.WorkHook.load_servers(socket), else: socket)}
   end
 
   @impl true
@@ -47,20 +56,22 @@ defmodule KobaWeb.AgentsLive do
     end
   end
 
-  # A number out of its range changes nothing. An empty load has the default value again.
+  # A blank value restores automatic capacity. An invalid value changes nothing.
   def handle_event("save-heavy", %{"heavy" => params}, socket) do
-    load = String.trim(params["load"] || "")
-
-    with {places, ""} when places in 1..20 <- Integer.parse(params["places"] || ""),
-         {load, ""} when load == nil or load in 1..10_000 <-
-           if(load == "", do: {nil, ""}, else: Integer.parse(load)) do
+    with {:ok, places} <- limit(params["places"], Capacity.ceiling()),
+         {:ok, load} <- limit(params["load"], 10_000) do
       :ok = Work.save_setting(heavy_steps: places, load_limit: load)
 
       {:noreply,
        socket |> assign(setting: Work.setting()) |> places() |> put_flash(:info, "Saved")}
     else
       _ ->
-        {:noreply, put_flash(socket, :error, "Write whole numbers: 1 to 20, and 1 to 10,000")}
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Use whole numbers from 1 to 20 and 1 to 10,000. Leave a field empty for automatic limits."
+         )}
     end
   end
 
@@ -114,20 +125,35 @@ defmodule KobaWeb.AgentsLive do
   def places(%{assigns: %{work: %{server?: true}}} = socket),
     do: assign(socket, heavy: nil, queue: nil)
 
-  # The load comes from a program, so a change of an agent does not read it again.
   def places(socket) do
-    load = socket.assigns[:heavy] && socket.assigns.heavy.load
-
-    assign(socket,
-      heavy: %{working: Heavy.working(), waiting: Heavy.waiting(), load: load},
-      queue: Queue.view()
-    )
+    heavy = %{working: Heavy.working(), waiting: Heavy.waiting()}
+    socket |> assign(heavy: heavy, queue: Queue.view()) |> capacity()
   end
 
   @impl true
   def handle_info(:load, socket) do
-    Process.send_after(self(), :load, 15_000)
-    {:noreply, assign(socket, heavy: %{socket.assigns.heavy | load: Heavy.load()})}
+    Process.send_after(self(), :load, 5_000)
+    {:noreply, capacity(socket)}
+  end
+
+  defp capacity(socket) do
+    heavy = socket.assigns.heavy
+    limits = Heavy.limits(socket.assigns.setting)
+    capacity = Capacity.summary(Heavy.measure(), limits, heavy.working, heavy.waiting)
+    assign(socket, heavy: Map.put(heavy, :capacity, capacity))
+  end
+
+  defp limit(text, maximum) do
+    case String.trim(text || "") do
+      "" ->
+        {:ok, nil}
+
+      value ->
+        case Integer.parse(value) do
+          {number, ""} when number >= 1 and number <= maximum -> {:ok, number}
+          _ -> :error
+        end
+    end
   end
 
   defp save_cost(socket, cost) do
@@ -151,6 +177,22 @@ defmodule KobaWeb.AgentsLive do
     if asking && asking.run.id == run.id, do: asking
   end
 
+  defp reason(:ready), do: "Ready"
+  defp reason(:slow), do: "Slow computer readings. One step can run."
+  defp reason(:unknown), do: "CPU reading unavailable. One step can run."
+  defp reason(:memory_warning), do: "Low memory. One step can run."
+  defp reason(:disk_warning), do: "Low disk space. One step can run."
+  defp reason(:memory), do: "Waiting for free memory."
+  defp reason(:disk), do: "Waiting for disk space."
+  defp reason(:load), do: "High load and CPU use. New steps wait."
+  defp reason(:saturated), do: "High CPU use. New steps wait."
+  defp reason(:recovering), do: "Waiting for one more CPU reading below 90%."
+
+  defp pressure(:unknown), do: "Unknown"
+  defp pressure(:normal), do: "Normal"
+  defp pressure(:warning), do: "Low"
+  defp pressure(:critical), do: "Critical"
+
   defp unknown(socket),
     do:
       KobaWeb.WorkHook.refusal(
@@ -164,24 +206,34 @@ defmodule KobaWeb.AgentsLive do
     <Layouts.app flash={@flash} work={@work}>
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 class="text-2xl font-semibold tracking-tight">Agents</h1>
-          <p :if={!@work.server?} class="text-sm text-muted-foreground">
+          <h1 class="text-2xl font-semibold tracking-tight">{@page_title}</h1>
+          <p :if={!@work.server? && !@work.settings?} class="text-sm text-muted-foreground">
             Start one from a ticket, or from a list of tickets.
           </p>
         </div>
-        <div class="flex flex-wrap gap-2">
-          <.link navigate={~p"/steps"} class={button_variant(%{variant: "outline", size: "sm"})}>
-            <.lucide name="lucide-list-checks" class="mr-2" /> Instructions of the steps
+        <div :if={!@work.server?} class="flex flex-wrap gap-2">
+          <.link
+            :if={!@work.settings?}
+            patch={~p"/agents?view=settings"}
+            class={button_variant(%{variant: "outline", size: "sm"})}
+          >
+            <.lucide name="lucide-settings" class="mr-2" /> Execution settings
           </.link>
-          <.link navigate={~p"/models"} class={button_variant(%{variant: "outline", size: "sm"})}>
-            <.lucide name="lucide-bot" class="mr-2" /> Models
+          <.link
+            :if={@work.settings?}
+            patch={~p"/agents"}
+            class={button_variant(%{variant: "outline", size: "sm"})}
+          >
+            <.lucide name="lucide-list-todo" class="mr-2" /> Queue &amp; runs
           </.link>
         </div>
       </div>
 
       <.no_work_here :if={@work.server?} />
 
-      <.card id="agents">
+      <.queue :if={@queue && !@work.settings?} queue={@queue} allowed?={@work.allowed?} />
+
+      <.card :if={!@work.settings?} id="agents">
         <.card_header>
           <.card_title class="text-lg">Last agents ({length(@last_runs)})</.card_title>
           <.card_description :if={@last_runs == []}>
@@ -229,27 +281,76 @@ defmodule KobaWeb.AgentsLive do
         </.card_content>
       </.card>
 
-      <.queue :if={@queue} queue={@queue} allowed?={@work.allowed?} />
-
       <.card :if={@heavy} id="heavy">
         <.card_header>
           <.card_title class="text-lg">Heavy steps</.card_title>
           <.card_description>
-            The checks, the push, the tests on the main branch, and the release need much of the
-            computer. A step without a place waits, and the first one that waits starts first.
+            Koba adjusts starts for checks, pushes, tests on main and releases.
           </.card_description>
         </.card_header>
         <.card_content class="space-y-4">
-          <p class="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">
-            <span id="heavy-places">
-              {length(@heavy.working)} work now, for {@setting.heavy_steps} places on each computer
-            </span>
-            <span :if={@heavy.load} id="heavy-load">
-              Load of this computer {round(@heavy.load)}, limit {@setting.load_limit ||
-                Heavy.default_load()}
-            </span>
+          <p id="capacity-state" data-cause={@heavy.capacity.cause} class="text-sm font-medium">
+            This computer · {reason(@heavy.capacity.cause)}
           </p>
-          <ul :if={@heavy.working ++ @heavy.waiting != []} class="space-y-2 text-sm">
+          <div class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+            <span id="heavy-places">
+              {@heavy.capacity.running} running · {@heavy.capacity.waiting} waiting
+            </span>
+            <span id="capacity-target">
+              {@heavy.capacity.target} places now · {@heavy.capacity.available} free
+            </span>
+            <span id="capacity-ceiling">
+              Maximum {@heavy.capacity.maximum} {if @heavy.capacity.automatic, do: "(automatic)"}
+            </span>
+          </div>
+          <dl class="grid grid-cols-2 gap-3 text-sm sm:grid-cols-5">
+            <div>
+              <dt class="text-muted-foreground">CPU</dt>
+              <dd id="capacity-cpu">
+                {if @heavy.capacity.processor, do: "#{@heavy.capacity.processor}%", else: "Unknown"}
+                <span :if={@heavy.capacity.cores}>· {@heavy.capacity.cores} cores</span>
+              </dd>
+            </div>
+            <div>
+              <dt class="text-muted-foreground">Load / limit</dt>
+              <dd id="heavy-load">
+                {if @heavy.capacity.load,
+                  do: Float.round(@heavy.capacity.load * 1.0, 1),
+                  else: "Unknown"} / {@heavy.capacity.load_limit}
+              </dd>
+            </div>
+            <div>
+              <dt class="text-muted-foreground">Free memory</dt>
+              <dd id="capacity-memory">{pressure(@heavy.capacity.memory)}</dd>
+            </div>
+            <div>
+              <dt class="text-muted-foreground">Free disk space</dt>
+              <dd id="capacity-disk">{pressure(@heavy.capacity.disk)}</dd>
+            </div>
+            <div>
+              <dt class="text-muted-foreground">Last reading</dt>
+              <dd id="capacity-age">
+                {if @heavy.capacity.age, do: "#{@heavy.capacity.age} s ago", else: "Unknown"}
+                <span :if={@heavy.capacity.duration_ms}>· {@heavy.capacity.duration_ms} ms</span>
+              </dd>
+            </div>
+          </dl>
+          <ul :if={@heavy.capacity.remote != []} class="divide-y text-sm wrap-anywhere">
+            <li
+              :for={item <- @heavy.capacity.remote}
+              data-capacity-server={item.server}
+              class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2"
+            >
+              <span class="font-medium">{item.server}</span>
+              <span>{item.running} running · {item.waiting} waiting</span>
+              <span>{item.target} places · {item.available} free</span>
+              <span class="text-muted-foreground">No readings</span>
+            </li>
+          </ul>
+          <ul
+            :if={!@work.settings? && (@heavy.working != [] || @heavy.waiting != [])}
+            class="space-y-2 text-sm wrap-anywhere"
+          >
             <li :for={{run, step} <- @heavy.working} data-heavy="works">
               <.link
                 navigate={"/tickets/#{run.repository}/#{run.number}"}
@@ -258,6 +359,7 @@ defmodule KobaWeb.AgentsLive do
                 {Heavy.name(run)}
               </.link>
               <span>works on step {step}</span>
+              <span :if={run.server}>on {run.server}</span>
             </li>
             <li :for={run <- @heavy.waiting} data-heavy="waits">
               <.link
@@ -266,40 +368,54 @@ defmodule KobaWeb.AgentsLive do
               >
                 {Heavy.name(run)}
               </.link>
+              <span :if={run.server}>on {run.server}</span>
               <span class="block text-muted-foreground">{run.message}</span>
             </li>
           </ul>
-          <form id="heavy-form" phx-submit="save-heavy" class="flex flex-wrap items-end gap-4">
-            <label class="space-y-1 text-sm">
-              <span class="block font-medium">Heavy steps at the same time</span>
-              <.input
-                type="number"
-                min="1"
-                max="20"
-                name="heavy[places]"
-                value={@setting.heavy_steps}
-              />
-            </label>
-            <label class="space-y-1 text-sm">
-              <span class="block font-medium">Highest load</span>
-              <.input
-                type="number"
-                min="1"
-                max="10000"
-                name="heavy[load]"
-                value={@setting.load_limit}
-                placeholder={Heavy.default_load()}
-              />
-            </label>
-            <.button :if={@work.allowed?} type="submit" size="sm">Save</.button>
-          </form>
-          <p class="text-xs text-muted-foreground">
-            Above the highest load, a new heavy step waits when more than 80% of the processor is busy too.
-          </p>
+          <details :if={@work.settings? && @work.allowed?} id="capacity-settings" class="space-y-3">
+            <summary class="cursor-pointer text-sm font-medium">Set limits</summary>
+            <p class="text-sm text-muted-foreground">
+              Leave fields empty for automatic limits. Each remote server gets one place unless you set a maximum.
+              High load stops new steps only when CPU use reaches 80%.
+            </p>
+            <p :if={!@setting.load_limit} id="capacity-profile" class="text-sm text-muted-foreground">
+              {if @heavy.capacity.samples < 3,
+                do: "Koba uses six per logical processor until it has three calm readings.",
+                else:
+                  "Koba uses the median of #{@heavy.capacity.samples} calm readings plus one per logical processor."}
+            </p>
+            <form id="heavy-form" phx-submit="save-heavy" class="flex flex-wrap items-end gap-4">
+              <label class="space-y-1 text-sm">
+                <span class="block font-medium">Maximum per computer</span>
+                <.input
+                  type="number"
+                  min="1"
+                  max={Capacity.ceiling()}
+                  name="heavy[places]"
+                  value={@setting.heavy_steps}
+                  placeholder="Automatic"
+                />
+              </label>
+              <label class="space-y-1 text-sm">
+                <span class="block font-medium">Highest load</span>
+                <.input
+                  type="number"
+                  min="1"
+                  max="10000"
+                  name="heavy[load]"
+                  value={@setting.load_limit}
+                  placeholder={@heavy.capacity.load_limit}
+                />
+              </label>
+              <.button :if={@work.allowed?} type="submit" size="sm">Save</.button>
+            </form>
+          </details>
         </.card_content>
       </.card>
 
-      <.card :if={!@work.server?} id="places">
+      <.queue_limit :if={@queue && @work.settings?} queue={@queue} allowed?={@work.allowed?} />
+
+      <.card :if={!@work.server? && @work.settings?} id="places">
         <.card_header>
           <.card_title class="text-lg">Where an agent works</.card_title>
           <.card_description>

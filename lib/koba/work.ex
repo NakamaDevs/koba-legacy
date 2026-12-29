@@ -9,11 +9,13 @@ defmodule Koba.Work do
 
   alias Koba.Work.{
     Attempts,
+    Continuation,
     Evidence,
     Handoff,
     Outcome,
     Questions,
     Rex,
+    RexScope,
     Run,
     Runner,
     Schema,
@@ -21,6 +23,8 @@ defmodule Koba.Work do
     Setting,
     Steps
   }
+
+  alias Koba.Workspaces.Identity
 
   @topic "work"
   @kinds ~w(feat fix docs refactor test build ci chore perf)
@@ -115,26 +119,58 @@ defmodule Koba.Work do
     do: start(ticket, form() |> Map.merge(fields) |> Map.put("mode", "steps"), id)
 
   @doc """
+  The workspace, its settings version and the clone for a start with these options. It changes
+  nothing. Give the result to `start/3` as `workspace`, and a change after this preview holds the start.
+  """
+  def preview(ticket, options) do
+    setting = setting()
+    {_place, server} = target(options, setting)
+
+    with {:ok, clone} <- clone(ticket.repository, server, setting),
+         do: Identity.read(ticket.repository, server, root(), clone)
+  end
+
+  defp target(options, setting) do
+    place = options["place"] || setting.place
+    server = blank(options["server"])
+    {place, if(place == "rex", do: server)}
+  end
+
+  # A program outside can start a ticket without a preview.
+  defp same_workspace(ticket, server, clone, %{"workspace" => seen}) do
+    with {:ok, now} <- Identity.read(ticket.repository, server, root(), clone),
+         do: Identity.compare(seen, now)
+  end
+
+  defp same_workspace(_ticket, _server, _clone, _options), do: :ok
+
+  # The registry can change between the comparison and the scope of the run.
+  defp same_scope(%{rex_scope: %{} = scope}, %{"workspace" => seen}),
+    do: Identity.compare(seen, Map.merge(seen, Map.take(scope, ~w(workspace_id version node))))
+
+  defp same_scope(_run, _options), do: :ok
+
+  @doc """
   Starts an agent for a ticket of `Koba.Board`. The options are the fields of the form: `place`,
   `server`, `kind`, `step`, `text`, and `may_push`. With `mode` as "steps", each step is a program
-  or a small session (K23), and only a program of Koba pushes.
+  or a small session (K23), and only a program of Koba pushes. With `workspace` from `preview/2`,
+  the start holds when the workspace, its settings or the clone changed.
   """
   def start(ticket, options, id \\ Ecto.UUID.generate()) do
     setting = setting()
-    place = options["place"] || setting.place
-    server = blank(options["server"])
-    server = if place == "rex", do: server
+    {place, server} = target(options, setting)
     kind = if options["kind"] in @kinds, do: options["kind"], else: "feat"
     steps? = options["mode"] == "steps"
     now = now()
 
     with true <- place in ~w(headless rex) || {:error, "Koba does not know this place"},
          {:ok, clone} <- clone(ticket.repository, server, setting),
-         {:ok, instructions} <- Instructions.read(ticket.repository) do
+         {:ok, instructions} <- Instructions.read(ticket.repository),
+         :ok <- same_workspace(ticket, server, clone, options) do
       {folder, branch} = worktree(ticket, kind)
       parts = Instructions.parts(instructions.children, ticket.parts)
 
-      %Run{
+      run = %Run{
         id: id,
         repository: ticket.repository,
         number: to_string(ticket.number),
@@ -154,21 +190,44 @@ defmodule Koba.Work do
           ),
         parts: Enum.map(parts, & &1.name),
         may_push: options["may_push"] == "true" and not steps?,
+        state: if(place == "rex" and not steps?, do: "pending", else: "starting"),
         started_at: now,
         changed_at: now
       }
-      |> Ecto.Changeset.change()
-      |> Ecto.Changeset.unique_constraint(:number, name: :work_runs_active)
-      |> Repo.insert()
-      |> case do
-        {:ok, run} ->
-          Questions.close_ticket(run.repository, run.number, "agent")
-          Server.launch(run, if(steps?, do: step(options["step"])))
-          {:ok, run}
 
-        {:error, _} ->
-          {:error, "An agent already works on this ticket"}
+      with {:ok, run} <- RexScope.pin(run), :ok <- same_scope(run, options) do
+        run = if steps?, do: run, else: %{run | prompt: join([run.prompt, previous_context(run)])}
+        insert(run, if(steps?, do: step(options["step"])))
       end
+    end
+  end
+
+  defp insert(run, step) do
+    run
+    |> Ecto.Changeset.change()
+    |> Ecto.Changeset.unique_constraint(:number, name: :work_runs_active)
+    |> Repo.insert()
+    |> case do
+      {:ok, run} ->
+        Questions.close_ticket(run.repository, run.number, "agent")
+        Server.launch(run, step)
+        {:ok, run}
+
+      {:error, _} ->
+        {:error, "An agent already works on this ticket"}
+    end
+  end
+
+  defp previous_context(run) do
+    prior =
+      Enum.find(runs(run.repository, run.number), fn previous ->
+        previous.id != run.id and previous.finished_at != nil and
+          previous.rex_scope["workspace_id"] == run.rex_scope["workspace_id"]
+      end)
+
+    case prior do
+      nil -> nil
+      previous -> Continuation.prompt(previous, Attempts.list(previous))
     end
   end
 
@@ -185,9 +244,14 @@ defmodule Koba.Work do
   end
 
   @doc "Sends a message, a step, or both to the agent. An agent that ended continues its conversation."
-  def say(%{mode: "steps"} = run, step, text), do: Server.guide(run, step(step), blank(text))
-
   def say(run, step, text) do
+    with :ok <- RexScope.check(run), do: say_checked(run, step, text)
+  end
+
+  defp say_checked(%{mode: "steps"} = run, step, text),
+    do: Server.guide(run, step(step), blank(text))
+
+  defp say_checked(run, step, text) do
     step = step(step)
     text = blank(text)
 
@@ -294,7 +358,8 @@ defmodule Koba.Work do
   gives this answer by itself, because files of a repository can run code.
   """
   def trust(run) do
-    with {:ok, screen} <- Rex.screen(run),
+    with :ok <- RexScope.check(run),
+         {:ok, screen} <- Rex.screen(run),
          true <- trust?(screen) || {:error, "The terminal does not ask this now"},
          :ok <- if(screen =~ ~r/❯\s*(\d\.\s*)?Yes, I trust/u, do: :ok, else: key(run, "down")),
          {:ok, screen} <- Rex.screen(run),
@@ -307,8 +372,10 @@ defmodule Koba.Work do
   defdelegate stop(run), to: Server
 
   def allow_push(run, may_push?) do
-    update(run, may_push: may_push?)
-    :ok
+    with :ok <- if(may_push?, do: RexScope.permit(run, "push"), else: :ok) do
+      update(run, may_push: may_push?)
+      :ok
+    end
   end
 
   @doc false
@@ -599,6 +666,8 @@ defmodule Koba.Work do
        join([
          "Do only step #{number} of 20, #{step.name}, for #{subject(run)}",
          place_text(run),
+         previous_context(run),
+         if(attempts != [], do: Continuation.prompt(run, attempts)),
          number in 1..3 && "Read the ticket and its comments first.",
          "What you do in this step:\n\n#{work}",
          earlier(number, Evidence.handoffs(run, attempts)),

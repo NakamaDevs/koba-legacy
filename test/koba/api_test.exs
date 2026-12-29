@@ -41,7 +41,7 @@ defmodule Koba.ApiTest do
 
   test "K31-AC18 K33-AC2 the domain has the actions of the API and of the tools" do
     assert Application.get_env(:koba, :ash_domains) == [Koba.Api]
-    assert Enum.sort(Ash.Domain.Info.resources(Koba.Api)) == [State, Tools]
+    assert Enum.sort(Ash.Domain.Info.resources(Koba.Api)) == [Koba.Api.Actions, State, Tools]
 
     names = fn resource -> Enum.sort(Enum.map(Ash.Resource.Info.actions(resource), & &1.name)) end
 
@@ -56,7 +56,7 @@ defmodule Koba.ApiTest do
              :tickets
            ]
 
-    assert names.(Tools) == [:page, :questions, :start, :status, :ticket, :tickets]
+    assert names.(Tools) == [:act, :page, :questions, :start, :status, :ticket, :tickets]
 
     for resource <- [State, Tools] do
       actions = Ash.Resource.Info.actions(resource)

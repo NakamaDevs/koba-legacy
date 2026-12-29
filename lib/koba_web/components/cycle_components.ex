@@ -38,6 +38,7 @@ defmodule KobaWeb.CycleComponents do
   attr :page, :string, required: true
   attr :choice, :map, required: true
   attr :repositories, :list, default: []
+  attr :more, :list, default: []
   attr :tickets, :list, required: true, doc: "all tickets of the page, from `Koba.Cycle.mark/1`"
 
   def cycle_filter(assigns) do
@@ -54,7 +55,7 @@ defmodule KobaWeb.CycleComponents do
           <.chip
             :for={{show, text} <- [current: "Current cycle", all: "All open"]}
             on={@choice.show == show}
-            to={choice_path(@page, %{@choice | show: show}, @repositories)}
+            to={choice_path(@page, %{@choice | show: show}, @repositories, @more)}
           >
             {text}
           </.chip>
@@ -63,7 +64,7 @@ defmodule KobaWeb.CycleComponents do
           <.chip
             :for={{order, text} <- [priority: "Priority first", date: "Date first"]}
             on={@choice.order == order}
-            to={choice_path(@page, %{@choice | order: order}, @repositories)}
+            to={choice_path(@page, %{@choice | order: order}, @repositories, @more)}
           >
             {text}
           </.chip>

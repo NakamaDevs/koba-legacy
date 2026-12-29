@@ -181,10 +181,101 @@ defmodule Koba.Flow.EngineTest do
     assert List.last(steps(run)) == {17, "program", "done"}
   end
 
+  for engine <- ~w(runner flow) do
+    test "K66-AC6 #{engine} holds a lost external effect after instructions change", %{root: root} do
+      run = acts!(root) |> Work.update(engine: unquote(engine))
+      launch!(run)
+      inside!(root)
+      attempt = List.last(Attempts.list(run))
+      launch = attempt.proof["program_launch"]
+      assert launch["operation_id"] == attempt.id
+      assert launch["effect"] == "unknown"
+      assert Enum.any?(launch["programs"], &String.contains?(&1["command"], "released"))
+      if unquote(engine) == "flow", do: power_off!(run), else: off!()
+      instructions!(root, %{".koba/steps/17.md" => "Program: koba:report"})
+      File.rm!(Path.join(root, "wait"))
+      on!()
+      wait_for(run.id, &(&1.state == "waits"))
+      assert [%{reason: "koba:unsure"}] = Questions.open(run)
+      assert lines(root, "acts") == ["released"]
+      assert length(Enum.filter(Attempts.list(run), &(&1.step == 17))) == 1
+      assert List.last(Attempts.list(run)).proof["program_launch"] == launch
+    end
+  end
+
+  test "K66-AC6 a live runner survives a work-server restart without a second effect", %{
+    root: root
+  } do
+    run = acts!(root) |> Work.update(engine: "runner")
+    launch!(run)
+    inside!(root)
+    stop_supervised!(Server)
+    start_supervised!({Server, tick: nil})
+    assert :ok = Runner.resume(run)
+    assert Questions.open(run) == []
+    assert lines(root, "acts") == ["released"]
+    File.rm!(Path.join(root, "wait"))
+    ended(run)
+    assert lines(root, "acts") == ["released"]
+    assert Enum.count(Attempts.list(run), &(&1.step == 17)) == 1
+  end
+
+  test "K66-AC6 a pinned read with the same source can retry without a question", %{root: root} do
+    run = middle!(root) |> Work.update(engine: "runner", folder: ".")
+    source = Koba.GitFixture.git!(run.clone, ["rev-parse", "HEAD"]) |> String.trim()
+    id = Ecto.UUID.generate()
+    programs = [{".", "koba:report"}]
+    provisional = %Koba.Work.Attempt{id: id, step: 20}
+    [_, _, script | _] = Work.program_command(run, provisional, "main", %{}, programs)
+    digest = :crypto.hash(:sha256, script) |> Base.encode16(case: :lower)
+
+    descriptor = %{
+      "operation_id" => id,
+      "state" => "claimed",
+      "effect" => "read",
+      "programs" => [%{"part" => ".", "command" => "koba:report"}],
+      "acting" => [],
+      "source" => %{
+        "repository" => run.repository,
+        "branch" => run.branch,
+        "clone" => run.clone,
+        "folder" => run.folder,
+        "server" => nil,
+        "revision" => source,
+        "default_branch" => "main"
+      },
+      "implementation" => digest,
+      "input" =>
+        :crypto.hash(
+          :sha256,
+          :erlang.term_to_binary(
+            Koba.Work.Evidence.input(run, 20, Attempts.list(run), "main", []),
+            [:deterministic]
+          )
+        )
+        |> Base.encode16(case: :lower)
+    }
+
+    {:ok, attempt} =
+      Attempts.start(run, Attempts.list(run), 20, "program",
+        id: id,
+        state: "working",
+        proof: %{"program_launch" => descriptor}
+      )
+
+    assert :ok = Runner.resume(run)
+
+    assert %Koba.Work.Attempt{finished_at: %DateTime{}, state: "done"} =
+             Repo.get!(Koba.Work.Attempt, attempt.id)
+
+    assert Questions.open(run) == []
+  end
+
   test "K48-AC4 the owner starts the action again", %{root: root} do
     run = acts!(root)
     launch!(run)
     inside!(root)
+    launch = List.last(Attempts.list(run)).proof["program_launch"]
     power_off!(run)
     on!()
     wait_for(run.id, &(&1.state == "waits"))
@@ -194,6 +285,7 @@ defmodule Koba.Flow.EngineTest do
     ended(run)
     assert lines(root, "acts") == ["released", "released"]
     assert Enum.take(steps(run), -2) == [{17, "program", "failed"}, {17, "program", "done"}]
+    assert Enum.at(Attempts.list(run), -2).proof["program_launch"] == launch
   end
 
   test "K48-AC3 a stop of the computer in the middle of a push gives one push", %{root: root} do
@@ -218,8 +310,63 @@ defmodule Koba.Flow.EngineTest do
     assert [_] = lines(root, "pushes")
     assert List.last(steps(run)) == {12, "program", "done"}
     assert count(run, 12) == 1
-    # The attempt started its program a second time, and this one found the commit on the server.
-    assert [_, _] = processes(run)
+    # Koba reads the destination and does not start a second program.
+    assert [_] = processes(run)
+    assert List.last(Attempts.list(run)).proof["reconciled"] == true
+  end
+
+  test "a destination without the original commit does not prove a push", %{root: root} do
+    run = middle!(root)
+    source = Path.join(root, "source")
+    previous = Koba.GitFixture.git!(source, ["rev-parse", "refs/heads/main"]) |> String.trim()
+    touch!(root, "wait")
+    hook = Path.join(source, ".git/hooks/post-receive")
+    File.mkdir_p!(Path.dirname(hook))
+
+    File.write!(
+      hook,
+      "#!/bin/sh\ncat >> \"#{root}/pushes\"\ntouch \"#{root}/in\"; while [ -e \"#{root}/wait\" ]; do sleep 0.05; done\n"
+    )
+
+    File.chmod!(hook, 0o755)
+    launch!(run)
+    inside!(root)
+    power_off!(run)
+    File.rm!(Path.join(root, "wait"))
+    Koba.GitFixture.git!(source, ["update-ref", "refs/heads/main", previous])
+    on!()
+    wait_for(run.id, &(&1.state == "waits"))
+    assert [%{reason: "koba:unsure"}] = Questions.open(run)
+    assert [_] = lines(root, "pushes")
+    assert [_] = processes(run)
+    refute List.last(Attempts.list(run)).proof["reconciled"]
+  end
+
+  test "a matching destination without the original gate is not proof", %{root: root} do
+    run = middle!(root)
+    source = Path.join(root, "source")
+    touch!(root, "wait")
+    hook = Path.join(source, ".git/hooks/post-receive")
+    File.mkdir_p!(Path.dirname(hook))
+
+    File.write!(
+      hook,
+      "#!/bin/sh\ncat >> \"#{root}/pushes\"\ntouch \"#{root}/in\"; while [ -e \"#{root}/wait\" ]; do sleep 0.05; done\n"
+    )
+
+    File.chmod!(hook, 0o755)
+    launch!(run)
+    inside!(root)
+    attempt = List.last(Attempts.list(run))
+    power_off!(run)
+    File.rm!(Path.join(root, "wait"))
+    File.rm!(Path.join([Work.home(), ".koba/runs", run.id, attempt.id, "proof.json"]))
+    on!()
+    wait_for(run.id, &(&1.state == "waits"))
+    assert [%{reason: "koba:unsure"}] = Questions.open(run)
+    assert [_] = lines(root, "pushes")
+    assert [_] = processes(run)
+    refute List.last(Attempts.list(run)).proof["reconciled"]
   end
 
   test "K48-AC5 a question waits through a new start, and two answers start one step", context do

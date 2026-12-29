@@ -34,8 +34,8 @@ rule about the yes of the owner of [K31](k31-act-from-outside.md).
 
 **The tools**
 
-7. **There are exactly six tools.** This spec made five, and [K52](k52-read-everything-through-mcp.md) added
-   `page`. An explicit list names them, so a new action of the domain is not a tool by itself.
+7. **There are exactly seven tools.** This spec made five, [K52](k52-read-everything-through-mcp.md) added `page`,
+   and [K84](k84-act-through-mcp.md) added `act`. An explicit list names them, so a new action of the domain is not a tool by itself.
 
    | Tool | Arguments | Answer |
    |---|---|---|
@@ -45,11 +45,12 @@ rule about the yes of the owner of [K31](k31-act-from-outside.md).
    | `questions` | None | As `GET /api/questions` |
    | `page` | `name`, and the filters of the page (K52) | As `GET /api/pages/NAME` |
    | `start` | `repository`, `number`, and optional `kind`, `place`, `step`, `message` | As `POST .../start` |
+   | `act` | `name` and `fields` (K84) | As `POST /api/actions/NAME` |
 
    `repository` is `OWNER/NAME`, and `number` is `7` or `APP-7`. A JSON number is also good for `number`, because
    the answers have one. The arguments are in the object `input`, as `ash_ai` describes them to the application.
-8. **No tool answers a question, permits an action, stops a run, changes a setting, reads "now", or sends to
-   Discord.** A call of such a name, or of the name of another action, gives the error "Tool not found", and
+8. **No tool has the name of one of these actions:** to answer a question, stop a run, change a setting, read "now", or
+   send to Discord. The tool `act` does them (K84), and no tool permits an action of an agent. A call of such a name, or of the name of another action, gives the error "Tool not found", and
    nothing runs.
 9. **A wrong argument is an error, and never a default value.** This is true for an unknown field, a blank
    repository, a wrong value, and an argument outside `input`. `start` uses the check of K31 (`Act.check/2`) on
@@ -126,10 +127,10 @@ Scenario: K33-AC1 A real client
   Then the status is that of the API, and one run starts
   And this is true for the revision 2026-07-28 and for one with initialize
 
-Scenario: K33-AC2 Exactly six tools
+Scenario: K33-AC2 Exactly seven tools
   When a client lists the tools
-  Then they are status, tickets, ticket, questions, page, and start
-  And start has the hints of an action that can be final, and the others have the hint that they only read
+  Then they are status, tickets, ticket, questions, page, start, and act
+  And start and act have the hints of an action that can be final, and the others have the hint that they only read
   And each action that a tool uses has no data layer, policy, attribute, or relationship
 
 Scenario: K33-AC3 A tool that is not in the list

@@ -11,6 +11,10 @@ defmodule Koba.QueueTest do
   @moduletag timeout: 180_000
 
   setup do
+    measure = Application.get_env(:koba, :work_measure)
+    on_exit(fn -> Application.put_env(:koba, :work_measure, measure) end)
+    Application.put_env(:koba, :work_measure, %{cores: 4, load: 0.0, processor: 0})
+
     # With durable steps, `agents!/0` starts it.
     if not Application.get_env(:koba, :durable_steps), do: start_supervised!(Koba.Jido)
     root = agents!()
@@ -88,7 +92,12 @@ defmodule Koba.QueueTest do
     run.id |> Work.get() |> Work.update(state: "waits", step: 20, finished_at: nil)
   end
 
-  defp fail!(line), do: line |> run_of() |> Work.update(state: "failed", finished_at: now())
+  defp fail!(line) do
+    run = run_of(line)
+    :ok = Work.stop(run)
+    Work.update(Work.get(run.id), state: "failed", finished_at: now())
+  end
+
   defp now, do: DateTime.utc_now(:second)
 
   # A run with these steps, that no process works on.
@@ -147,7 +156,7 @@ defmodule Koba.QueueTest do
     assert started() == ["repo#1", "three#1"]
     assert started() == []
     assert text(b) =~ "Waits for #1, because it works in the same repository"
-    assert text(week) == "Waits for a place. 2 tickets work at the same time"
+    assert text(week) == "Waits for a place. This computer can run 2 tickets now."
 
     done!(a)
     assert started() == ["repo#2"]
@@ -280,7 +289,7 @@ defmodule Koba.QueueTest do
     Work.save_setting(day_cost: 5.0)
     assert started() == ["one#1"]
     # The settings of the page stay.
-    assert %{queue: "on", heavy_steps: 2} = Work.setting()
+    assert %{queue: "on", heavy_steps: nil} = Work.setting()
   end
 
   test "K54-AC4 the cost of yesterday does not count" do
@@ -347,27 +356,22 @@ defmodule Koba.QueueTest do
     end
   end
 
-  test "K54-AC7 three failures one after the other stop the queue" do
-    lines = for name <- ~w(one two three four), do: add!(name, 1)
-    [a, b, c, d] = lines
+  test "Three failures isolate one repository and leave other work eligible" do
+    lines = for number <- 1..4, do: add!("one", number)
     Queue.start()
-    started()
-    fail!(a)
-    started()
-    done!(b)
-    assert started() == ["four#1"]
-    fail!(c)
-    fail!(d)
-    more = for number <- 2..3, do: add!("one", number)
-    assert started() == ["one#2"]
-    fail!(hd(more))
-    assert started() == []
-    assert %{state: "stopped"} = Queue.view()
-    assert text(List.last(more)) =~ "stopped after 3 failures"
-    # Only the owner starts it, and the old failures do not count then.
+
+    for {line, number} <- Enum.with_index(Enum.take(lines, 3), 1) do
+      assert started() == ["one##{number}"]
+      fail!(line)
+    end
+
+    add!("two", 1)
+    assert started() == ["two#1"]
+    assert %{state: "on"} = Queue.view()
+    assert text(List.last(lines)) =~ "3 failures"
     assert started() == []
     Queue.start()
-    assert started() == ["one#3"]
+    assert started() == ["one#4"]
   end
 
   test "K54-AC8 a ticket waits for another one, and a circle is refused" do
@@ -397,16 +401,119 @@ defmodule Koba.QueueTest do
     assert line(a).run_id
   end
 
-  test "K54-AC9 a usage limit of Claude stops new tickets" do
+  test "A usage limit holds only the affected account and leaves programs free" do
     run = run!(5, [], [])
     later = DateTime.add(now(), 600)
     {:ok, attempt} = Attempts.start(run, [], 1, "claude", state: "waits", resume_at: later)
-    a = add!("one", 1)
+    add!("one", 1)
+    waiting = run!(4, [], [], repository: "example/two")
+    line!(waiting)
     Queue.start()
-    assert started() == []
-    assert text(a) =~ "Waits for the usage limit of Claude, until "
-    Attempts.update(attempt, state: "working", resume_at: nil)
+    assert Queue.hold(waiting, 2, [], "claude") == {:usage, later}
+    assert Queue.hold(waiting, 2, [], "fix") == {:usage, later}
+    assert Queue.hold(waiting, 2, [], "program") == nil
+    assert Queue.hold(%{waiting | server: "other"}, 2, [], "claude") == nil
     assert started() == ["one#1"]
+    Attempts.update(attempt, state: "working", resume_at: nil)
+    assert Queue.hold(waiting, 2, [], "claude") == nil
+  end
+
+  test "The queue uses measured capacity and honors a smaller explicit cap" do
+    for name <- ~w(one two three four), do: add!(name, 1)
+    Application.put_env(:koba, :work_measure, %{cores: 8, load: 1.0, processor: 0})
+    Queue.start()
+    assert Queue.places() == 4
+    Work.save_setting(heavy_steps: 3)
+    assert started() == ["one#1", "two#1", "three#1"]
+    assert %{capacity: %{target: 3, running: 3, available: 0}} = Queue.view()
+    assert started() == []
+    Work.save_setting(heavy_steps: nil)
+    assert started() == ["four#1"]
+  end
+
+  test "A full local disk holds local work and a stale sample admits only one ticket" do
+    a = add!("one", 1)
+    add!("two", 1)
+    Queue.start()
+    Application.put_env(:koba, :work_measure, %{cores: 8, processor: 0, disk: :critical})
+    assert started() == []
+    assert %{capacity: %{target: 0, cause: :disk}} = Queue.view()
+    assert text(a) =~ "disk"
+    Application.put_env(:koba, :work_measure, %{cores: 8, processor: 0, stale: true})
+    assert started() == ["one#1"]
+    assert started() == []
+  end
+
+  test "An account wait frees a slot without allowing another writer in the same repository" do
+    run = run!(5, [], [])
+
+    {:ok, _} =
+      Attempts.start(run, [], 2, "claude", state: "waits", resume_at: DateTime.add(now(), 600))
+
+    add!("repo", 1)
+    add!("one", 1)
+    add!("two", 1)
+    Queue.start()
+    assert started() == ["one#1", "two#1"]
+    assert waits() == ["repo#1"]
+  end
+
+  test "An unexpected runner exit recovers once under supervision" do
+    run = run!(1, [], [])
+    pid = self()
+
+    :sys.replace_state(Server, fn state ->
+      %{state | runners: Map.put(state.runners, pid, {run.id, 1, now()})}
+    end)
+
+    send(Server, {:DOWN, make_ref(), :process, pid, :unexpected_exit})
+    _ = :sys.get_state(Server)
+    assert Work.get(run.id).finished_at == nil
+    settled!(run)
+    assert [%{step: 1}] = Attempts.list(run)
+    assert Work.get(run.id).finished_at == nil
+    assert :ok = Work.stop(run)
+  end
+
+  test "K61-AC9 each free place wakes only one held ticket on the same node" do
+    Queue.start()
+    Application.put_env(:koba, :work_measure, %{cores: 4, processor: 0})
+    Work.save_setting(heavy_steps: 1)
+
+    [first, _second, remote, _other] =
+      for {number, server} <- [{1, nil}, {2, nil}, {3, "remote"}, {4, "remote"}] do
+        run =
+          run!(number, [], [],
+            server: server,
+            held: "capacity",
+            step: 2,
+            queued_at: DateTime.add(DateTime.utc_now(), number)
+          )
+
+        line!(run)
+        run
+      end
+
+    assert Queue.ready() == [first.id, remote.id]
+    assert Queue.ready() == [first.id, remote.id]
+    Work.update(first, held: nil, queued_at: nil)
+    assert {:ok, _} = Attempts.start(first, [], 2, "program", state: "working")
+    assert Queue.ready() == [remote.id]
+  end
+
+  test "A queued step rechecks local pressure before starting and after a wait" do
+    run = run!(1, [], [])
+    line!(run)
+    Queue.start()
+    Application.put_env(:koba, :work_measure, %{cores: 8, processor: 0, disk: :critical})
+    assert Queue.hold(run, 2, [], "program") == {:capacity, :disk}
+    assert Queue.hold(%{run | server: "remote"}, 2, [], "program") == nil
+    Work.update(run, held: "capacity", queued_at: DateTime.utc_now(), step: 2)
+    assert Queue.ready() == []
+    Application.put_env(:koba, :work_measure, %{cores: 4, processor: 0})
+    assert Queue.ready() == [run.id]
+    Queue.pause()
+    assert Queue.ready() == []
   end
 
   test "K54-AC10 a ticket that cannot start has a text, and the next one starts" do

@@ -12,7 +12,15 @@ defmodule Koba.Api.Act do
   @longest 4_000
   @fields %{"start" => ~w(kind place step message), "stop" => [], "answer" => ["answer"]}
   # Each field of the API with its name in the form of the page.
-  @form %{"kind" => "kind", "place" => "place", "step" => "step", "message" => "text"}
+  @form %{
+    "kind" => "kind",
+    "place" => "place",
+    "server" => "server",
+    "step" => "step",
+    "message" => "text",
+    "due" => "due",
+    "after" => "after"
+  }
 
   @doc "The body of a request, as `{:ok, fields}` or `{:error, text}`. A wrong value never becomes a default."
   def check(action, body) when is_map(body) do
@@ -60,17 +68,11 @@ defmodule Koba.Api.Act do
     do: if(ServerMode.on?(), do: error("no_work_here", ServerMode.text()), else: action.())
 
   defp start_here(repository, number, fields) do
-    number = Answer.number(number)
-
-    with nil <- active(repository, [number]),
-         {:ok, name} <- known(repository),
-         {:ok, ticket} <- ticket(name, number),
-         numbers = [ticket.number | ticket.aliases],
+    with nil <- active(repository, [Answer.number(number)]),
+         {:ok, name, ticket, numbers} <- find(repository, number),
          nil <- active(name, numbers),
          :ok <- permitted(name, numbers) do
-      form = for {field, value} <- fields, into: %{}, do: {@form[field], to_string(value)}
-
-      case Work.start_steps(ticket, form) do
+      case Work.start_steps(ticket, form(fields)) do
         {:ok, run} -> {:ok, started(run, true)}
         # Another request can be first.
         {:error, text} -> given(active(name, numbers) || error("not_started", Answer.clean(text)))
@@ -78,6 +80,17 @@ defmodule Koba.Api.Act do
     else
       found -> given(found)
     end
+  end
+
+  @doc "The fields of a program with the names of the form of the page."
+  def form(fields),
+    do: for({field, value} <- fields, into: %{}, do: {@form[field], to_string(value)})
+
+  @doc "The open ticket, as `{:ok, repository, ticket, numbers}` or an error. All its numbers are in the last one."
+  def find(repository, number) do
+    with {:ok, name} <- known(repository),
+         {:ok, ticket} <- ticket(name, Answer.number(number)),
+         do: {:ok, name, ticket, [ticket.number | ticket.aliases]}
   end
 
   defp given(%Work.Run{} = run), do: {:ok, started(run, false)}
@@ -195,7 +208,8 @@ defmodule Koba.Api.Act do
     )
   end
 
-  defp permitted(repository, numbers) do
+  @doc "`:ok` when a program can start this ticket. See decision 11 of the spec."
+  def permitted(repository, numbers) do
     newest =
       numbers
       |> Enum.flat_map(&Work.runs(repository, &1))

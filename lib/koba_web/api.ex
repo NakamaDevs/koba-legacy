@@ -4,7 +4,8 @@ defmodule KobaWeb.Api do
   development and the parser of a body never get such a request, which has the key. See
   `docs/specs/k29-use-koba-from-outside.md`, and `docs/specs/k31-act-from-outside.md` for the addresses
   that act. `/api/mcp` is for an AI application, see `docs/specs/k33-use-koba-through-mcp.md`, and
-  `/api/pages` has what the pages show, see `docs/specs/k52-read-everything-through-mcp.md`.
+  `/api/pages` has what the pages show, see `docs/specs/k52-read-everything-through-mcp.md`. `/api/actions` has
+  what the pages do, see `docs/specs/k84-act-through-mcp.md`.
 
   The order is: where the request comes from, its key, its method, its body, and then `Koba.Api`. On a server,
   the session of the owner is in place of the first two. See `docs/specs/k36-sign-in-to-the-server.md`.
@@ -13,7 +14,7 @@ defmodule KobaWeb.Api do
 
   require Logger
 
-  alias Koba.Api.{Act, Fault, Key, Pages, State}
+  alias Koba.Api.{Act, Actions, Fault, Key, Pages, State}
   alias Koba.ServerMode
   alias KobaWeb.{Access, ApiRouter, Guard, Mcp}
 
@@ -73,6 +74,7 @@ defmodule KobaWeb.Api do
 
   defp action(["questions", _id, "answer"]), do: "answer"
   defp action(["mcp"]), do: "mcp"
+  defp action(["actions", _name]), do: "act"
   defp action(_path), do: nil
 
   defp act(%{method: "POST"} = conn, path, action) do
@@ -100,6 +102,8 @@ defmodule KobaWeb.Api do
   # `ash_ai` reads this field as a list of messages, and one request has one message.
   defp check("mcp", %{"_json" => _}), do: {:error, "The body must be one message."}
   defp check("mcp", %{} = message), do: {:ok, message}
+  # Ash checks these fields.
+  defp check("act", %{} = fields), do: {:ok, fields}
   defp check(action, body), do: Act.check(action, body)
 
   defp mcp(conn, message) do
@@ -117,19 +121,33 @@ defmodule KobaWeb.Api do
   defp input("stop", ["tickets", owner, name, number, _], _fields),
     do: {:stop, %{repository: "#{owner}/#{name}", number: number}}
 
-  defp run(conn, {action, arguments}) do
-    answer = State |> Ash.ActionInput.for_action(action, arguments) |> Ash.run_action!()
+  defp input("act", ["actions", name], fields), do: {:act, name, fields}
 
+  defp run(conn, {action, arguments}) do
+    State |> Ash.ActionInput.for_action(action, arguments) |> Ash.run_action!() |> done(conn)
+  catch
+    kind, reason -> broken(conn, kind, reason, __STACKTRACE__)
+  end
+
+  defp run(conn, {:act, name, fields}) do
+    case Actions.run(name, fields) do
+      {:ok, answer} -> done(answer, conn)
+      {:error, code, text} -> done(%{error: %{code: code, text: text}}, conn)
+    end
+  catch
+    kind, reason -> broken(conn, kind, reason, __STACKTRACE__)
+  end
+
+  defp done(answer, conn) do
     status =
       case answer do
         %{error: %{code: code}} when code in @missing -> 404
+        %{error: %{code: "wrong_arguments"}} -> 400
         %{error: _} -> 409
         _ -> 200
       end
 
     conn |> put_status(status) |> answer(answer)
-  catch
-    kind, reason -> broken(conn, kind, reason, __STACKTRACE__)
   end
 
   defp json?(conn) do
@@ -175,6 +193,8 @@ defmodule KobaWeb.Api do
     # The query is not a text that Koba can read.
     _ in [Plug.Conn.InvalidQueryError, ArgumentError] -> error(conn, 400, "wrong_address")
   end
+
+  defp read(conn, ["actions"]), do: run(conn, {:act, nil, %{}})
 
   defp read(conn, path) do
     with {:path, true} <- {:path, Enum.all?(path, &readable?/1)},

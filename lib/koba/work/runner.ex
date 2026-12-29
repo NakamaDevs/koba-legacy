@@ -24,9 +24,11 @@ defmodule Koba.Work.Runner do
     Next,
     Notice,
     Outcome,
+    Profiles,
     Questions,
     Queue,
     Rex,
+    RexScope,
     Run,
     Server,
     Steps
@@ -269,6 +271,12 @@ defmodule Koba.Work.Runner do
       if kind != "program", do: Models.choose(Work.setting().models, attempts, step, kind)
 
     fields = [state: state, prompt: prompt || "", limit: limit, asked_model: model]
+
+    fields =
+      if run.place == "rex",
+        do: Keyword.put(fields, :proof, %{"rex_launch" => "pending"}),
+        else: fields
+
     # Before the transaction, because this can take a second.
     measure = if Heavy.heavy?(step, kind), do: Heavy.measure()
 
@@ -276,6 +284,9 @@ defmodule Koba.Work.Runner do
       # Jido saves this first, and then `work/1` starts the program.
       {:ok, _attempt} when run.engine == "flow" ->
         :ok
+
+      {:ok, attempt} when run.place == "rex" ->
+        initial_rex(run, attempts ++ [attempt], attempt, instructions)
 
       {:ok, attempt} ->
         launch(run, attempts ++ [attempt], attempt, "start", attempt.prompt, instructions)
@@ -285,6 +296,9 @@ defmodule Koba.Work.Runner do
 
       {:error, {:wait, reason}} ->
         queue(run, step, reason, nil)
+
+      {:error, {:profile, message}} ->
+        stop(run, "failed", message)
 
       # Another process was first, or the owner stopped the run.
       {:error, _} ->
@@ -324,21 +338,32 @@ defmodule Koba.Work.Runner do
 
   # With a measure of the computer, the step also needs a place.
   defp insert(run, attempts, step, kind, fields, measure \\ nil) do
-    Repo.transaction(fn ->
-      with %Run{} = now <- lock(run.id),
-           # A step of the owner is not work of Koba, so nothing holds it.
-           hold = if(kind != "owner", do: Queue.hold(run, step, attempts)),
-           if(hold, do: Repo.rollback({:hold, hold})),
-           reason = measure && Heavy.refusal(run, measure),
-           if(reason, do: Repo.rollback({:wait, reason})),
-           {:ok, attempt} <-
-             Attempts.start(run, attempts, step, kind, [turn: run.turn] ++ fields) do
-        if now.queued_at, do: Work.save(now, queued_at: nil, queued_step: nil, held: nil)
-        attempt
-      else
-        _ -> Repo.rollback(:exists)
-      end
-    end)
+    result =
+      Repo.transaction(fn ->
+        with %Run{} = now <- lock(run.id),
+             # A step of the owner is not work of Koba, so nothing holds it.
+             hold = if(kind != "owner", do: Queue.hold(run, step, attempts, kind)),
+             if(hold, do: Repo.rollback({:hold, hold})),
+             reason = measure && Heavy.refusal(run, measure),
+             if(reason, do: Repo.rollback({:wait, reason})),
+             {:ok, attempt} <-
+               Profiles.start(run, attempts, step, kind, [turn: run.turn] ++ fields) do
+          if now.queued_at, do: Work.save(now, queued_at: nil, queued_step: nil, held: nil)
+          {attempt, now.queued_at}
+        else
+          {:error, {:profile, _} = reason} -> Repo.rollback(reason)
+          _ -> Repo.rollback(:exists)
+        end
+      end)
+
+    case result do
+      {:ok, {attempt, queued_at}} ->
+        Koba.Analytics.Collector.admitted(run, attempt, queued_at)
+        {:ok, attempt}
+
+      error ->
+        error
+    end
   end
 
   defp lock(id),
@@ -674,6 +699,32 @@ defmodule Koba.Work.Runner do
   ## One attempt
 
   defp launch(run, attempts, attempt, how, prompt, instructions \\ nil) do
+    if run.place == "headless" do
+      with_attempt_lock(attempt, fn ->
+        do_launch(run, attempts, attempt, how, prompt, instructions)
+      end)
+    else
+      do_launch(run, attempts, attempt, how, prompt, instructions)
+    end
+  end
+
+  # A server restart can leave its supervised task alive. The lock belongs to
+  # that task and is released when it exits. It is only a local live-work guard.
+  defp with_attempt_lock(attempt, work) do
+    lock = {{__MODULE__, attempt.id}, self()}
+
+    if :global.set_lock(lock, [node()], 0) do
+      try do
+        work.()
+      after
+        :global.del_lock(lock, [node()])
+      end
+    else
+      :ok
+    end
+  end
+
+  defp do_launch(run, attempts, attempt, how, prompt, instructions) do
     label = Attempts.label(attempts, attempt)
     attempt = Attempts.update(attempt, watched_at: nil, quiet: 0)
 
@@ -683,15 +734,30 @@ defmodule Koba.Work.Runner do
         step: attempt.step,
         step_text: label,
         message: nil,
-        block: nil,
+        block: if(run.rex_scope, do: run.block),
         events: []
       )
 
-    case command(run, attempts, attempt, how, prompt, instructions) do
-      {:ok, command} when run.place == "rex" -> tab(run, attempt, label, command)
-      {:ok, command} when run.engine == "flow" -> detached(run, attempt, how, prompt, command)
-      {:ok, command} -> headless(run, attempt, command)
-      {:error, message} -> broken(run, attempt, message)
+    result =
+      with :ok <- RexScope.check(run), :ok <- Profiles.check(run, attempt, how) do
+        command(run, attempts, attempt, how, prompt, instructions)
+      end
+
+    case result do
+      {:ok, command} when run.place == "rex" ->
+        tab(run, attempt, rex_label(label, attempt), command)
+
+      {:ok, command} when run.engine == "flow" ->
+        detached(run, attempt, how, prompt, command)
+
+      {:ok, command} ->
+        headless(run, attempt, command)
+
+      {:error, message} ->
+        broken(run, attempt, message)
+
+      :already_claimed ->
+        :ok
     end
   end
 
@@ -710,23 +776,263 @@ defmodule Koba.Work.Runner do
       branch = Workspace.default_branch(run.repository, folder)
       input = Evidence.input(run, attempt.step, before, branch, Work.acting(instructions))
       programs = programs(run, attempt.step, instructions)
-      {:ok, Work.program_command(run, attempt, branch, input, programs)}
+      command = Work.program_command(run, attempt, branch, input, programs)
+
+      descriptor =
+        program_descriptor(run, attempt, branch, instructions, programs, command, input)
+
+      with :ok <- RexScope.permit_program(run, attempt.step, programs) do
+        case claim_program(attempt, descriptor) do
+          :ok -> {:ok, command}
+          :claimed -> :already_claimed
+        end
+      end
     end
   end
 
   defp command(run, _attempts, attempt, how, prompt, instructions),
     do: Work.step_command(run, attempt, how, prompt, instructions: instructions)
 
+  # The checkpoint describes the command before it can have an effect. A changed
+  # instruction cannot turn an unknown old effect into a safe new read.
+  defp program_descriptor(run, attempt, branch, instructions, programs, command, input) do
+    implementation =
+      case command do
+        [_, _, script | _] when is_binary(script) ->
+          :crypto.hash(:sha256, script) |> Base.encode16(case: :lower)
+
+        _ ->
+          nil
+      end
+
+    %{
+      "operation_id" => attempt.id,
+      "state" => "claimed",
+      "effect" => if(programs == [{".", "koba:report"}], do: "read", else: "unknown"),
+      "programs" =>
+        Enum.map(programs, fn {part, program} -> %{"part" => part, "command" => program} end),
+      "acting" => Work.acting(instructions),
+      "source" => %{
+        "repository" => run.repository,
+        "branch" => run.branch,
+        "clone" => run.clone,
+        "folder" => run.folder,
+        "server" => run.server,
+        "revision" => commit(run),
+        "default_branch" => branch
+      },
+      "implementation" => implementation,
+      "input" =>
+        :crypto.hash(:sha256, :erlang.term_to_binary(input, [:deterministic]))
+        |> Base.encode16(case: :lower)
+    }
+  end
+
+  defp claim_program(attempt, descriptor) do
+    current = Repo.get!(Attempt, attempt.id)
+    proof = current.proof || %{}
+
+    if proof["program_launch"] do
+      :claimed
+    else
+      query =
+        from(a in Attempt,
+          join: r in Run,
+          on: r.id == a.run_id,
+          where: a.id == ^attempt.id and is_nil(a.finished_at) and is_nil(r.finished_at),
+          where: a.state in ["starting", "working"]
+        )
+
+      query =
+        if is_nil(current.proof),
+          do: from(a in query, where: is_nil(a.proof)),
+          else: from(a in query, where: a.proof == ^current.proof)
+
+      {count, _} =
+        Repo.update_all(query, set: [proof: Map.put(proof, "program_launch", descriptor)])
+
+      if count == 1, do: :ok, else: :claimed
+    end
+  end
+
+  defp recover_program(run, attempts, attempt) do
+    with_attempt_lock(attempt, fn -> recover_program_locked(run, attempts, attempt) end)
+  end
+
+  defp recover_program_locked(run, attempts, attempt, interruption \\ nil) do
+    descriptor = (attempt.proof || %{})["program_launch"]
+
+    case reconcile_push(run, attempt, descriptor) do
+      :observed ->
+        next(run)
+
+      :stale ->
+        :ok
+
+      :unknown ->
+        cond do
+          descriptor["effect"] == "read" ->
+            recover_read(run, attempts, attempt, descriptor)
+
+          interruption ->
+            hold_program(run, attempt, "#{interruption} The program result is unknown.")
+
+          asks?(run, attempt) ->
+            :ok
+
+          true ->
+            unsure(run, attempt)
+        end
+    end
+  end
+
+  # Read the original gate and the exact destination. Neither an absent ref nor
+  # a failed read proves that an earlier push cannot still finish.
+  defp reconcile_push(%{server: nil} = run, attempt, %{
+         "operation_id" => id,
+         "programs" => [%{"part" => ".", "command" => "koba:push-main"}],
+         "source" => %{"revision" => revision, "default_branch" => branch}
+       })
+       when id == attempt.id and is_binary(revision) and is_binary(branch) do
+    path = ".koba/runs/#{run.id}/#{attempt.id}/proof.json"
+    ref = "refs/heads/#{branch}"
+
+    with true <- revision =~ ~r/\A[0-9a-f]{40,64}\z/,
+         {:ok, text} <- Work.file(run, path),
+         {:ok,
+          %{
+            "action" => "koba:push-main",
+            "commit" => ^revision,
+            "result" => result,
+            "missing" => []
+          } = gate}
+         when result in ["started", "done"] <- Jason.decode(text),
+         {output, 0} <-
+           Command.run(
+             [
+               "git",
+               "-C",
+               Path.join(run.clone, run.folder),
+               "ls-remote",
+               "--heads",
+               "--",
+               "origin",
+               ref
+             ],
+             timeout: 30,
+             env:
+               Work.environment() ++
+                 [{"GIT_TERMINAL_PROMPT", "0"}, {"SSH_ASKPASS_REQUIRE", "never"}]
+           ),
+         true <- String.trim(output) == revision <> "\t" <> ref do
+      summary = "Koba observed the original commit on the destination."
+
+      proof =
+        gate
+        |> Map.put("result", "observed")
+        |> Map.put("reconciled", true)
+        |> Map.put("program_launch", attempt.proof["program_launch"])
+
+      handoff = %{"result" => "done", "summary" => summary, "commit" => revision}
+
+      {:ok, result} =
+        Repo.transaction(fn ->
+          current_run = lock(run.id)
+          current = Repo.get(Attempt, attempt.id)
+
+          if current_run && is_nil(current_run.finished_at) && current &&
+               Attempts.open?(current) && current.proof == attempt.proof do
+            Attempts.update(current,
+              state: "done",
+              message: summary,
+              handoff: handoff,
+              proof: proof,
+              finished_at: DateTime.utc_now(:second)
+            )
+
+            :observed
+          else
+            :stale
+          end
+        end)
+
+      result
+    else
+      _ -> :unknown
+    end
+  end
+
+  defp reconcile_push(_, _, _), do: :unknown
+
+  defp recover_read(run, attempts, attempt, descriptor) do
+    with %{"effect" => "read", "source" => %{"revision" => revision}} when is_binary(revision) <-
+           descriptor,
+         true <- run.place == "headless" and is_nil(attempt.proof["read_retry"]),
+         :ok <- Profiles.check(run, attempt, "start"),
+         {:ok, folder} <- Work.folder(run.repository),
+         {:ok, instructions} <- Instructions.read(run.repository),
+         branch = Workspace.default_branch(run.repository, folder),
+         programs = programs(run, attempt.step, instructions),
+         before = Enum.reject(attempts, &(&1.id == attempt.id)),
+         input = Evidence.input(run, attempt.step, before, branch, Work.acting(instructions)),
+         command = Work.program_command(run, attempt, branch, input, programs),
+         ^descriptor <-
+           program_descriptor(run, attempt, branch, instructions, programs, command, input),
+         {:ok, attempt} <- claim_read_retry(attempt) do
+      # A proven read has no external effect. Run the exact pinned implementation.
+      if run.engine == "flow",
+        do: detached(run, attempt, "start", "", command),
+        else: headless(run, attempt, command)
+    else
+      {:error, :stale} ->
+        :ok
+
+      _ ->
+        hold_program(
+          run,
+          attempt,
+          "Koba cannot repeat this read. Its inputs changed or its retry was used."
+        )
+    end
+  end
+
+  # Save the one retry before the program can start. A restart cannot restore the budget.
+  defp claim_read_retry(attempt) do
+    proof = Map.put(attempt.proof, "read_retry", 1)
+
+    query =
+      from(a in Attempt,
+        join: r in Run,
+        on: r.id == a.run_id,
+        where: a.id == ^attempt.id and is_nil(a.finished_at) and is_nil(r.finished_at),
+        where: a.proof == ^attempt.proof and a.state in ["working", "starting"]
+      )
+
+    case Repo.update_all(query, set: [proof: proof, quiet: 0, watched_at: nil]) do
+      {1, _} -> {:ok, Repo.get!(Attempt, attempt.id)}
+      _ -> {:error, :stale}
+    end
+  end
+
   # The first step can end before Rex gives the ID of its tab. So nobody reads the attempt before its
   # tab is in the database, and this looks at it directly after that.
   defp tab(run, attempt, label, command) do
     case Rex.tab(run, Work.label(run), label, command) do
-      {:ok, session, window, block} -> opened(run, attempt, session, window, block)
-      {:error, message} -> broken(run, attempt, message)
+      {:ok, session, window, block} ->
+        opened(run, attempt, session, window, block)
+
+      {:error, message} ->
+        broken(run, attempt, message)
+
+      {:unknown, message} ->
+        recovery_wait(
+          run,
+          "Rex did not confirm the tab. Inspect Rex before you start again. #{message}"
+        )
     end
   end
 
-  defp opened(run, attempt, session, window, block) do
+  defp opened(run, attempt, session, window, block, found? \\ false) do
     # In an outage this waits, because Koba would not know the tab.
     opened =
       Database.wait(fn ->
@@ -740,13 +1046,19 @@ defmodule Koba.Work.Runner do
 
           nil
         else
-          Work.update(run, session: session, block: block)
+          Work.update(
+            run,
+            found(run, attempt) ++ RexScope.location(run, session, window, block, attempt.id)
+          )
         end
       end)
 
-    if opened,
-      do: see(opened, false),
-      else: Rex.close(%{run | session: session, block: block})
+    cond do
+      opened -> see(opened, false)
+      # Only the reply to a launch proves that Koba opened this pane. A search by name does not.
+      found? -> :ok
+      true -> Rex.close(%{run | session: session, block: block})
+    end
 
     :ok
   end
@@ -771,13 +1083,30 @@ defmodule Koba.Work.Runner do
     attempts = Database.wait(fn -> Attempts.list(run) end)
 
     cond do
-      attempt.finished_at -> next(run)
-      now == :remind or remind? -> launch(Work.get(run.id), attempts, attempt, "resume", @remind)
-      attempt.resume_at -> rest(run, attempts, attempt)
+      attempt.finished_at ->
+        next(run)
+
+      now == :remind or remind? ->
+        launch(Work.get(run.id), attempts, attempt, "resume", @remind)
+
+      attempt.resume_at ->
+        rest(run, attempts, attempt)
+
       # The program still waits for a person.
-      attempt.state == "waits" -> launch(Work.get(run.id), attempts, attempt, "start", "")
-      status == 124 -> fail(run, attempt, too_long(whole(attempt)), true)
-      true -> fail(run, attempt, last_words(output))
+      attempt.state == "waits" and attempt.kind == "program" ->
+        recover_program(Work.get(run.id), attempts, attempt)
+
+      attempt.state == "waits" ->
+        launch(Work.get(run.id), attempts, attempt, "start", "")
+
+      status == 124 and attempt.kind == "program" ->
+        recover_program_locked(run, attempts, attempt, "The program timed out.")
+
+      status == 124 ->
+        fail(run, attempt, too_long(whole(attempt)), true)
+
+      true ->
+        fail(run, attempt, last_words(output))
     end
   end
 
@@ -883,6 +1212,20 @@ defmodule Koba.Work.Runner do
 
   # First the state, because the end of the program also writes lines. The next step starts only when
   # the old program ended, because both use the same worktree.
+  defp stuck(run, %{kind: "program"} = attempt, reason) do
+    # A timed-out action can already have changed its destination. Ending the
+    # process does not prove that the effect failed or permit a second start.
+    result = Rex.finish(run)
+    message = "#{reason} The program result is unknown."
+
+    message =
+      if match?({:error, _}, result),
+        do: message <> " Rex could not confirm its stop.",
+        else: message
+
+    hold_program(run, attempt, message)
+  end
+
   defp stuck(run, attempt, reason) do
     message = "#{reason} Koba ended it."
     proof = Map.put(attempt.proof || %{}, "stuck", true)
@@ -898,13 +1241,38 @@ defmodule Koba.Work.Runner do
     end
   end
 
+  defp hold_program(run, attempt, message) do
+    proof = Map.put(attempt.proof || %{}, "recovery_hold", true)
+    Attempts.update(attempt, state: "waits", message: message, watched_at: nil, proof: proof)
+    Work.update(run, state: "waits", message: message)
+    :ok
+  end
+
   @doc "A headless attempt did not end, and its process is gone. Its program needs 2 seconds to end."
   def ended(run, id, reason) do
     attempt = Repo.get(Attempt, id)
-    if run.engine == "flow", do: Detached.stop(run, attempt), else: Process.sleep(2_500)
+    stopped = if run.engine == "flow", do: Detached.stop(run, attempt), else: Process.sleep(2_500)
     attempt = Repo.get(Attempt, id)
-    if Attempts.open?(attempt), do: fail(run, attempt, "#{reason} Koba ended it.", true)
-    if run.engine == "flow", do: Engine.go(run), else: :ok
+
+    cond do
+      not Attempts.open?(attempt) ->
+        :ok
+
+      attempt.kind != "program" ->
+        fail(run, attempt, "#{reason} Koba ended it.", true)
+
+      stopped != :ok ->
+        hold_program(run, attempt, "#{reason} Koba could not confirm the stop.")
+
+      true ->
+        with_attempt_lock(attempt, fn ->
+          recover_program_locked(run, Attempts.list(run), attempt, reason)
+        end)
+    end
+
+    if run.engine == "flow" and Repo.get!(Attempt, id).finished_at != nil,
+      do: Engine.go(run),
+      else: :ok
   end
 
   # Another person must act, and nothing is wrong. The owner gets one notification.
@@ -948,13 +1316,17 @@ defmodule Koba.Work.Runner do
       # Koba stopped between two steps, or another process starts the next one now.
       !attempt -> if run.place == "rex" and run.state != "waits", do: next(run), else: :ok
       attempt.kind == "owner" -> :ok
+      attempt.state == "waits" and (attempt.proof || %{})["recovery_hold"] == true -> :ok
       run.place == "headless" -> show(run, attempt, check?)
-      attempt.block == nil -> :ok
+      error = scope_error(run, attempt) -> recovery_wait(run, error)
+      attempt.block == nil -> if check?, do: find(run, Attempts.list(run), attempt), else: :ok
       true -> follow(run, attempt, check?)
     end
   end
 
   defp follow(run, attempt, check?) do
+    # The attempt owns the block. The run can still name an older block.
+    run = %{run | block: attempt.block}
     {attempt, now} = read(run, attempt)
 
     cond do
@@ -1043,9 +1415,15 @@ defmodule Koba.Work.Runner do
   # Claude had a limit, and it is over now. `claude.pl` waits for this text in the tab.
   defp turn(run, attempt) do
     if DateTime.compare(DateTime.utc_now(), attempt.resume_at) != :lt do
-      with :ok <- Rex.send_text(run, @go_on) do
-        Attempts.update(attempt, state: "working", resume_at: nil, watched_at: nil, quiet: 0)
-        Work.update(run, message: nil)
+      case Profiles.check(run, attempt, "resume") do
+        :ok ->
+          with :ok <- Rex.send_text(run, @go_on) do
+            Attempts.update(attempt, state: "working", resume_at: nil, watched_at: nil, quiet: 0)
+            Work.update(run, message: nil)
+          end
+
+        {:error, message} ->
+          Work.update(run, state: "waits", message: message)
       end
     end
   end
@@ -1087,6 +1465,9 @@ defmodule Koba.Work.Runner do
     with {:ok, text} <- Work.file(run, path(run, attempt)),
          {:ok, {%Attempt{} = attempt, now, slow}} <-
            Repo.transaction(fn -> save(run.id, attempt.id, text) end) do
+      if attempt.step == 9 and attempt.kind == "program" and attempt.finished_at != nil,
+        do: Koba.Workflow.record_checks(run, attempt)
+
       Work.broadcast()
       for text <- slow, do: Notice.show(run, "Step #{attempt.step}: #{text}", "slow")
       # After the transaction, because this can start a program.
@@ -1106,6 +1487,17 @@ defmodule Koba.Work.Runner do
          {changes, now} <- Outcome.read(text, attempt) do
       cost = (changes[:cost] || attempt.cost) - attempt.cost
       slow = Events.slow(text, attempt.seen)
+
+      changes =
+        if changes[:proof] && attempt.proof && attempt.proof["program_launch"],
+          do:
+            Map.update!(
+              changes,
+              :proof,
+              &Map.merge(&1, Map.take(attempt.proof, ~w(program_launch read_retry)))
+            ),
+          else: changes
+
       attempt = Attempts.update(attempt, changes)
       if attempt.finished_at && attempt.handoff, do: keep(run, attempt)
 
@@ -1164,9 +1556,15 @@ defmodule Koba.Work.Runner do
 
     result =
       cond do
-        (run.place == "rex" and attempt) && attempt.block -> Rex.close(run)
-        attempt && detached?(run) -> Detached.stop(run, attempt)
-        true -> :ok
+        (run.place == "rex" and attempt) && attempt.block ->
+          with :ok <- RexScope.check(run, attempt),
+               do: Rex.close(%{run | block: attempt.block})
+
+        attempt && detached?(run) ->
+          Detached.stop(run, attempt)
+
+        true ->
+          :ok
       end
 
     gone? = match?({:error, _}, result) and elem(result, 1) =~ "not found"
@@ -1195,7 +1593,12 @@ defmodule Koba.Work.Runner do
   Goes on after a new start of Koba. A headless program ended with Koba, so its attempt starts again:
   a session continues its conversation, and an action first looks if it is already done.
   """
-  def resume(%{engine: "flow"} = run), do: Engine.resume(run)
+  def resume(%{engine: "flow"} = run) do
+    case RexScope.check(run) do
+      :ok -> Engine.resume(run)
+      {:error, message} -> recovery_wait(run, message)
+    end
+  end
 
   def resume(run) do
     run = Work.get(run.id)
@@ -1207,7 +1610,8 @@ defmodule Koba.Work.Runner do
       attempt == nil and run.queued_at != nil -> :ok
       attempt == nil -> if run.state != "waits", do: next(run), else: :ok
       attempt.kind == "owner" -> :ok
-      run.place == "rex" and attempt.block != nil -> :ok
+      error = scope_error(run, attempt) -> recovery_wait(run, error)
+      run.place == "rex" and attempt.block != nil -> verify_resume(run, attempt)
       run.place == "rex" -> find(run, attempts, attempt)
       true -> again(run, attempts, attempt)
     end
@@ -1222,13 +1626,35 @@ defmodule Koba.Work.Runner do
     attempt = Attempts.open(attempts)
 
     cond do
-      run.finished_at != nil or attempt == nil or attempt.kind == "owner" -> :ok
-      run.place == "rex" and attempt.block != nil -> :ok
-      run.place == "rex" -> find(run, attempts, attempt)
-      asks?(run, attempt) -> :ok
-      folder = Detached.last(run, attempt) -> attach(run, attempt, folder)
-      attempt.resume_at -> rest(run, attempts, attempt)
-      true -> launch(run, attempts, attempt, "start", attempt.prompt)
+      run.finished_at != nil or attempt == nil or attempt.kind == "owner" ->
+        :ok
+
+      error = scope_error(run, attempt) ->
+        recovery_wait(run, error)
+
+      run.place == "rex" and attempt.block != nil ->
+        verify_resume(run, attempt)
+
+      run.place == "rex" and attempt.proof == %{"rex_launch" => "pending"} ->
+        initial_rex(run, attempts, attempt, nil)
+
+      run.place == "rex" ->
+        find(run, attempts, attempt)
+
+      asks?(run, attempt) ->
+        :ok
+
+      folder = Detached.last(run, attempt) ->
+        attach(run, attempt, folder)
+
+      attempt.resume_at ->
+        rest(run, attempts, attempt)
+
+      attempt.kind == "program" and (attempt.proof || %{})["program_launch"] != nil ->
+        recover_program(run, attempts, attempt)
+
+      true ->
+        launch(run, attempts, attempt, "start", attempt.prompt)
     end
   end
 
@@ -1251,28 +1677,12 @@ defmodule Koba.Work.Runner do
 
     cond do
       attempt.finished_at -> next(run)
-      attempt.kind == "program" and own?(run, attempt) -> unsure(run, attempt)
-      attempt.kind == "program" -> launch(run, attempts, attempt, "start", "")
+      attempt.kind == "program" -> recover_program(run, attempts, attempt)
       attempt.resume_at -> rest(run, attempts, attempt)
       Work.talked?(attempt) -> launch(run, attempts, attempt, "resume", @again)
       true -> launch(run, attempts, attempt, "start", attempt.prompt)
     end
   end
-
-  # When Koba cannot read the files, it must not think that the action is safe.
-  defp own?(run, %{step: step}) when step in [12, 16, 17] do
-    case Instructions.read(run.repository) do
-      {:ok, %{note: nil} = instructions} ->
-        Enum.any?(programs(run, step, instructions), fn {_, program} ->
-          not String.starts_with?(program, "koba:")
-        end)
-
-      _ ->
-        true
-    end
-  end
-
-  defp own?(_run, _attempt), do: false
 
   defp asks?(run, attempt),
     do:
@@ -1332,7 +1742,8 @@ defmodule Koba.Work.Runner do
 
   defp sure(_run, attempt, "Do it again") do
     changes = Outcome.failed("The owner said that the program must start again.")
-    Attempts.update(attempt, Map.put(changes, :proof, %{"stuck" => true}))
+    proof = Map.put(attempt.proof || %{}, "stuck", true)
+    Attempts.update(attempt, Map.put(changes, :proof, proof))
     :go
   end
 
@@ -1353,36 +1764,175 @@ defmodule Koba.Work.Runner do
     end
   end
 
-  # Koba ended between the start of the tab and the note about it.
-  defp find(run, attempts, attempt) do
-    case Rex.find_tab(run, Attempts.label(attempts, attempt)) do
-      {window, block} -> opened(run, attempt, run.session, window, block)
-      nil -> launch(run, attempts, attempt, "start", attempt.prompt)
+  # Claim the launch before calling Rex. A crash after this point needs a person to inspect Rex.
+  defp initial_rex(run, attempts, attempt, instructions) do
+    pending = %{"rex_launch" => "pending"}
+
+    {claimed, _} =
+      Repo.update_all(
+        from(a in Attempt,
+          join: r in Run,
+          on: r.id == a.run_id,
+          where: a.id == ^attempt.id and a.proof == ^pending and is_nil(r.finished_at),
+          where: a.state in ["starting", "working"]
+        ),
+        set: [proof: %{"rex_launch" => "claimed"}]
+      )
+
+    if claimed == 1 do
+      launch(
+        run,
+        attempts,
+        %{attempt | proof: %{"rex_launch" => "claimed"}},
+        "start",
+        attempt.prompt,
+        instructions
+      )
     end
   end
 
-  defp again(run, attempts, attempt) do
+  # A title alone can name another tab. New attempts carry their durable ID.
+  defp rex_label(label, attempt), do: "#{label} [#{attempt.id}]"
+
+  # Koba ended between the start of the tab and the note about it.
+  defp find(run, attempts, attempt) do
+    label = rex_label(Attempts.label(attempts, attempt), attempt)
+
+    case Rex.locate(run, label) do
+      {"" <> window, block} ->
+        opened(run, attempt, run.session, window, block, true)
+
+      :missing ->
+        launch_wait(
+          run,
+          attempt,
+          "The Rex tab is missing. Inspect the session before you restart this attempt."
+        )
+
+      {:candidates, tabs} ->
+        launch_wait(run, attempt, candidates(tabs))
+
+      :unknown ->
+        launch_wait(run, attempt, unknown_tab(run))
+    end
+  end
+
+  defp unknown_tab(%{session: nil}),
+    do: "Koba has no saved session for this step. Inspect Rex before you start again."
+
+  defp unknown_tab(_run),
+    do: "The Rex session status is unknown. Inspect it before you restart this attempt."
+
+  defp candidates(tabs) do
+    list =
+      tabs
+      |> Enum.take(5)
+      |> Enum.map_join("; ", fn
+        {window, []} -> "tab #{window}"
+        {window, blocks} -> "tab #{window}, panes #{Enum.join(Enum.take(blocks, 5), ", ")}"
+      end)
+
+    "Koba cannot identify the pane of this step. Inspect these candidates in Rex: #{list}."
+  end
+
+  # The search goes on after the time limit, but the owner sees it as a decision.
+  defp launch_wait(run, attempt, message) do
+    attempt =
+      if attempt.unanswered_at,
+        do: attempt,
+        else: Attempts.update(attempt, unanswered_at: DateTime.utc_now(:second))
+
+    state = if unanswered?(attempt), do: [state: "asks"], else: []
+
+    # The owner can stop the run, or another look can find the tab, during the search.
+    {:ok, changed?} =
+      Repo.transaction(fn ->
+        now = lock(run.id)
+        current = Repo.get(Attempt, attempt.id)
+
+        if now && Attempts.open?(current) && current.block == nil &&
+             (now.message != message or (state != [] and now.state != "asks")) do
+          Work.save(now, [message: message] ++ state)
+          true
+        end
+      end)
+
+    if changed?, do: Work.broadcast()
+    :ok
+  end
+
+  # The search for this tab had no result until now, and it can have a message on the run.
+  defp found(_run, %{unanswered_at: nil}), do: []
+
+  defp found(_run, attempt) do
+    Attempts.update(attempt, unanswered_at: nil)
+    state = if attempt.state == "starting", do: "starting", else: "working"
+    [state: state, message: nil]
+  end
+
+  defp recovery_wait(run, message) do
+    if run.message != message, do: Work.update(run, message: message)
+    :ok
+  end
+
+  defp scope_error(run, attempt) do
+    case RexScope.check(run, attempt) do
+      :ok -> nil
+      {:error, message} -> message
+    end
+  end
+
+  defp verify_resume(%{rex_scope: nil}, _attempt), do: :ok
+
+  defp verify_resume(run, attempt) do
+    case Rex.confirm_pane(run, attempt.window, attempt.block) do
+      :ok -> :ok
+      {:error, message} -> recovery_wait(run, message)
+    end
+  end
+
+  defp again(run, attempts, %{kind: "program"} = attempt),
+    do: again_locked(run, attempts, attempt)
+
+  defp again(run, attempts, attempt),
+    do: with_attempt_lock(attempt, fn -> again_locked(run, attempts, attempt) end)
+
+  defp again_locked(run, attempts, attempt) do
     {attempt, _} = read(run, attempt)
 
     cond do
       attempt.finished_at -> next(run)
-      attempt.kind == "program" -> launch(run, attempts, attempt, "start", "")
+      attempt.kind == "program" -> recover_program(run, attempts, attempt)
       attempt.resume_at -> rest(run, attempts, attempt)
       Work.talked?(attempt) -> launch(run, attempts, attempt, "resume", @again)
       true -> launch(run, attempts, attempt, "start", attempt.prompt)
     end
   end
 
-  @doc "An error of Koba itself. The attempt on Rex goes on, and the page shows the error."
+  @doc "Keeps an uncertain program after repeated recovery failures."
   def crashed(run) do
     run = Work.get(run.id)
     attempt = run |> Attempts.list() |> Attempts.open()
 
-    if run.finished_at == nil and (run.place == "headless" or attempt == nil) do
-      message = "Koba could not go on with this ticket. Send a message to try again."
-      if attempt && detached?(run), do: Detached.stop(run, attempt)
-      if attempt, do: Attempts.update(attempt, Outcome.failed(message))
-      stop(run, "failed", message)
+    cond do
+      run.finished_at != nil ->
+        :ok
+
+      attempt && attempt.kind == "program" ->
+        message = "Koba could not recover this program. Its result is unknown."
+        proof = Map.put(attempt.proof || %{}, "recovery_hold", true)
+        Attempts.update(attempt, state: "waits", message: message, proof: proof)
+        Work.update(run, state: "waits", message: message)
+        :ok
+
+      run.place == "headless" or attempt == nil ->
+        message = "Koba could not go on with this ticket. Send a message to try again."
+        if attempt && detached?(run), do: Detached.stop(run, attempt)
+        if attempt, do: Attempts.update(attempt, Outcome.failed(message))
+        stop(run, "failed", message)
+
+      true ->
+        :ok
     end
   end
 end

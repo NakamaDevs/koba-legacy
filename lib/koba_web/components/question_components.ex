@@ -415,11 +415,17 @@ defmodule KobaWeb.QuestionComponents do
           Claude Code asks this one time for each repository. Say yes only if you trust its files,
           because they can run code.
         </p>
-        <.button :if={@work.allowed?} size="sm" phx-click="work-trust" phx-value-id={@run.id}>
+        <.button
+          :if={@work.allowed?}
+          size="sm"
+          phx-click="work-trust"
+          phx-value-id={@run.id}
+          phx-value-prompt={get_in(@work, [:prompts, @run.id, :id])}
+        >
           Yes, I trust this repository
         </.button>
       </div>
-      <p :if={!@trust?} class="text-sm">
+      <p :if={!@trust? and @run.block != nil} class="text-sm">
         The question is in the terminal. Show it, and answer with a key.
       </p>
     </div>

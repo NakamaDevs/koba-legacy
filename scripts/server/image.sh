@@ -70,8 +70,8 @@ start() {
   docker network create --internal "$NAME-proxy"
   trap clean EXIT
   deploy
-  # As the reverse proxy asks it.
-  answer=$(docker run --rm --network "$NAME-proxy" --entrypoint wget "$IMAGES:db" -q -O - http://koba:4000/health)
+  # As the health check of the container asks it. Another container gets 403.
+  answer=$(compose exec -T app wget -q -O - http://127.0.0.1:4000/health)
   [ "$answer" = ok ] || stop "GET /health did not give ok."
   echo "Both images start, and GET /health gives ok."
 }

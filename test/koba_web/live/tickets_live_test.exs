@@ -48,9 +48,14 @@ defmodule KobaWeb.TicketsLiveTest do
     refute waiting =~ "Synthetic 2"
   end
 
-  test "K1-AC2 an unknown ticket is shown as unknown", %{conn: conn} do
+  test "K1-AC2 a board status does not prove that an agent is active", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/tickets")
-    assert view |> element("#ticket-example-repo-2") |> render() =~ "unknown"
+
+    assert has_element?(
+             view,
+             "#ticket-example-repo-2 [data-evidence-state=unknown]",
+             "In Progress"
+           )
   end
 
   test "K1-AC6 a ticket shows the rule, the quote, and the source", %{conn: conn} do
@@ -191,7 +196,14 @@ defmodule KobaWeb.TicketsLiveTest do
 
     # It is no draft and no evidence any more: the next read does not have it.
     Koba.Pulls.observe(["example/repo"], fn _, _ -> {:ok, []} end)
-    assert has_element?(list, row <> " [data-state-badge]", "unknown")
+
+    assert has_element?(
+             list,
+             row <> " [data-state-badge][data-evidence-state=unknown]",
+             "In Progress"
+           )
+
+    refute has_element?(list, row <> " [data-state-badge]", "verifying")
   end
 
   test "worktrees with nothing new share one line", %{conn: conn} do

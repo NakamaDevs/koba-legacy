@@ -141,6 +141,7 @@ days old on 2027-01-02. This spec changes K29 only where it says so.
 
 12. **No other way exists.** The API cannot accept all recommendations, send a message to a run, send it to
     another step, permit a push, press a key in a terminal, or trust a repository.
+    [K84](k84-act-through-mcp.md) changes this for a message and a step, with the rule of decision 11.
 
 **Answer**
 

@@ -24,11 +24,15 @@ defmodule Koba.Api.Pages do
       address: "/",
       read: {Boards, :home},
       about:
-        "What is pressing in all repositories: the questions of the agents, the tickets that wait for the " <>
-          "person, the projects with their cycles, and the work on this computer",
-      parts: ~w(questions waiting projects quiet in_work closed_with_pulls cycles failed_reads),
-      fields: ~w(cycle order),
+        "Work by priority, date, repository and status, with recent results, draft reviews and active questions.",
+      parts:
+        ~w(work recent priorities old_drafts questions waiting projects quiet in_work closed_with_pulls cycles failed_reads),
+      fields: ~w(cycle order repository q view),
       shows: %{
+        "work-ticket" => "work",
+        "recent-results" => "recent",
+        ".decision" => "questions",
+        "draft-overview" => "old_drafts",
         ".config_notice" => "summary",
         ".no_linear_key" => "summary",
         ".no_answer" => "failed_reads",
@@ -148,18 +152,20 @@ defmodule Koba.Api.Pages do
       read: {Places, :ticket},
       about:
         "One ticket (repository and number): its state with the rule and the evidence, its questions, the " <>
-          "steps of its newest run, its pull requests, and its work on this computer",
-      parts: ~w(questions steps pulls earlier_runs local_work),
+          "steps of its newest run and its saved Rex location, results of earlier attempts, pull requests and " <>
+          "work on this computer",
+      parts:
+        ~w(questions steps pulls earlier_runs local_work history artifacts checks destinations),
       fields: ~w(repository number),
       needs: ~w(repository number),
       shows: %{
         ".closed_with_pulls" => "pulls",
         ".decision" => "questions",
         "agent" => "summary",
+        ".run_location" => "summary",
         ".story_run" => "steps",
         ".work_run" => "summary",
         "step" => "summary",
-        "evidence" => "summary",
         "pull-requests" => "pulls",
         ".pull_state" => "pulls",
         ".pull_signs" => "pulls",
@@ -178,6 +184,9 @@ defmodule Koba.Api.Pages do
         ".config_notice" => "summary",
         "@id" => "summary",
         "repositories" => "repositories"
+      },
+      without: %{
+        "workspace-import-preview" => "Unsaved local input stays in the browser session."
       }
     },
     %{
@@ -225,6 +234,7 @@ defmodule Koba.Api.Pages do
         "agents" => "agents",
         ".question_line" => "agents",
         ".queue" => "queue",
+        ".queue_limit" => "summary",
         "heavy" => "heavy_steps",
         "places" => "summary"
       }
@@ -265,17 +275,21 @@ defmodule Koba.Api.Pages do
           "dollars at API prices",
       parts: ~w(models costs),
       fields: [],
-      shows: %{"models" => "models", "models-report" => "costs"}
+      shows: %{"models" => "models", "models-report" => "costs"},
+      without: %{
+        ".profiles" => "Only the local settings page can read agent profiles and grants."
+      }
     },
     %{
       name: "computers",
       address: "/computers",
       read: {Places, :computers},
-      about: "The other computers that Koba reads, with their connection",
-      parts: ["computers"],
+      about: "The computers, their connections and the clones in each named root. Inventory only",
+      parts: ["computers", "targets"],
       fields: [],
       shows: %{
         "computer-*" => "computers",
+        "target-inventory" => "targets",
         ".computer_connection" => "computers",
         ".computer_rex" => "computers"
       },
@@ -417,6 +431,7 @@ defmodule Koba.Api.Pages do
   defp good?("part", value, page), do: value in page.parts
   defp good?("state", value, page), do: value in page.states
   defp good?("cycle", value, _page), do: value in ~w(current all)
+  defp good?("view", value, _page), do: Koba.Delivery.view?(value)
   defp good?("order", value, _page), do: value in ~w(priority date)
   defp good?("offset", value, _page), do: is_integer(value) and value in 0..10_000_000
 
@@ -431,6 +446,7 @@ defmodule Koba.Api.Pages do
   defp help("part", page), do: "one of #{Enum.join(page.parts, ", ")}"
   defp help("state", page), do: "one of #{Enum.join(page.states, ", ")}"
   defp help("cycle", _page), do: "current or all"
+  defp help("view", _page), do: "one of " <> Enum.join(Koba.Delivery.views(), ", ")
   defp help("order", _page), do: "priority or date"
   defp help("offset", _page), do: "a number that is not negative"
   defp help(name, _page) when name in ~w(run item), do: "the number of an ID"

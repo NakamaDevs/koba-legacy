@@ -376,6 +376,7 @@ defmodule Koba.GitHub.ClientTest do
 
       open = %{
         mergedAt: nil,
+        assignees: %{nodes: [%{login: "example"}]},
         mergeCommit: nil,
         mergeable: "CONFLICTING",
         reviewDecision: "CHANGES_REQUESTED",
@@ -400,6 +401,7 @@ defmodule Koba.GitHub.ClientTest do
     assert {:ok, [open, merged]} = Client.pulls("example/repo", ~U[2026-12-10 08:00:00Z], options)
 
     assert %{"number" => 1, "conflict" => true, "checks" => "FAILURE", "merged_at" => nil} = open
+    assert open["assignee"] == "example"
     assert %{"review" => "CHANGES_REQUESTED", "closes" => ["example/repo#7"]} = open
     assert %{"number" => 2, "conflict" => false, "checks" => nil} = merged
     assert %{"head" => "abc", "merge_commit" => "def", "fork" => false} = merged

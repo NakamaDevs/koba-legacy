@@ -680,6 +680,19 @@ defmodule Koba.StepSessionTest do
       assert answer["permissionDecisionReason"] =~ "An agent of Koba does not start a ticket."
     end
 
+    for {tool, input} <- [
+          {"mcp__koba__act", %{input: %{name: "queue_add"}}},
+          {"Bash", %{command: "koba act queue_start"}},
+          {"Bash", %{command: "cd /tmp && KOBA_PORT=1 ./bin/koba act"}}
+        ] do
+      answer = hook(folder, "PreToolUse", tool, input)
+      assert answer["permissionDecision"] == "deny", inspect(input)
+      assert answer["permissionDecisionReason"] =~ "changes nothing in Koba"
+    end
+
+    for command <- ["koba page agents", "git commit -m 'docs: say what koba act does'"],
+        do: refute(hook(folder, "PreToolUse", "Bash", %{command: command}), command)
+
     for tool <- ~w(mcp__koba__status mcp__koba__tickets mcp__koba__ticket mcp__koba__questions
                    mcp__other__start),
         do: refute(hook(folder, "PreToolUse", tool, %{}), tool)

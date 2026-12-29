@@ -9,9 +9,9 @@ defmodule KobaWeb.ApiTest do
   alias Koba.{Repo, Trackers}
 
   @addresses ~w(/api/status /api/tickets /api/tickets/example/repo/1 /api/questions) ++
-               ~w(/api/pages /api/pages/home /api/pages/errors?state=all)
+               ~w(/api/actions /api/pages /api/pages/home /api/pages/errors?state=all)
   @acts ~w(/api/tickets/example/repo/1/start /api/tickets/example/repo/1/stop /api/questions/1/answer) ++
-          ~w(/api/mcp)
+          ~w(/api/mcp /api/actions/queue_pause)
   @no_key %{
     "error" => %{"code" => "no_key", "text" => "This request does not have the key of Koba."}
   }

@@ -70,6 +70,7 @@ Each setting is necessary, except `LINEAR_API_KEY`. If one is missing or empty, 
 |---|---|
 | `KOBA_IMAGE` | The image of Koba with its digest: `ghcr.io/nakamadevs/koba@sha256:...` |
 | `KOBA_DB_IMAGE` | The image of the database with its digest: `ghcr.io/nakamadevs/koba-db@sha256:...` |
+| `KOBA_PRIVATE_SITE_PEERS` | The exact IP address of the proxy on its network, such as `172.20.0.2`. Put a comma between two addresses. Koba refuses each other client. Set it before the update |
 | `KOBA_PROXY_NETWORK` | The Docker network of your proxy. It must exist. `docker network ls` shows it |
 | `KOBA_DB_PASSWORD` | The password of the database, only with letters and digits: `openssl rand -hex 32` |
 | `SECRET_KEY_BASE` | A random text of at least 64 bytes: `openssl rand -hex 64` |

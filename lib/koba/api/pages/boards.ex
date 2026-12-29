@@ -2,23 +2,46 @@ defmodule Koba.Api.Pages.Boards do
   @moduledoc "Home and Tickets for `Koba.Api.Pages`, from the same functions as the pages."
 
   alias Koba.Api.{Answer, Size}
-  alias Koba.{Board, Cleanup, Cycle, Flow, Observer, Tasks, Trackers, Unplaced, Work, Workspace}
+
+  alias Koba.{
+    Board,
+    Cleanup,
+    Cycle,
+    Delivery,
+    Flow,
+    Observer,
+    Tasks,
+    Trackers,
+    Unplaced,
+    Work,
+    Workspace
+  }
 
   @priorities %{1 => "urgent", 2 => "high", 3 => "medium", 4 => "low"}
 
   def home(fields) do
     choice = choice(fields)
     work = Answer.work()
-    report = Board.report()
+    repo = fields["repository"]
+    only = List.wrap(repo)
+    report = Board.home_report() |> Board.scope(repo)
     board = Board.with_agents(report, work)
     home = Board.home(board, choice)
-    closed = Cleanup.open_pulls([], report.tickets)
-    unplaced = Unplaced.report(report.tickets)
+    filters = Map.put(fields, "repo", repo)
+    latest = Delivery.last_steps(Enum.filter(report.names, &Board.selected?(&1, only)))
+    results = Delivery.work(board.tickets, work.asking, choice, filters, Date.utc_today(), latest)
+    closed = Cleanup.open_pulls(only, report.tickets)
+    questions = Delivery.scoped(Answer.questions().questions, repo)
+    unplaced = if only == [], do: Unplaced.report(report.tickets), else: %{count: 0, in_cycle: 0}
     workspace = Workspace.report()
 
     summary = %{
+      current_cycle: home.delivery.counts,
+      view: results.filters["view"],
+      matching: results.count,
+      drafts: board.drafts.counts,
       read_at: board.read_at,
-      questions: map_size(work.asking),
+      questions: Enum.count(work.asking, fn {{name, _}, _} -> Board.selected?(name, only) end),
       waiting: length(home.waiting),
       in_work: length(home.in_work),
       projects: length(home.projects),
@@ -34,15 +57,27 @@ defmodule Koba.Api.Pages.Boards do
 
     {:ok, summary,
      [
-       {"questions", Size.part(Answer.questions().questions)},
+       {"work", Size.part(results.rows, &result/1)},
+       {"recent", Size.part(Delivery.recent(latest, filters))},
+       {"priorities", Size.part(home.delivery.priorities)},
+       {"old_drafts", Size.part(board.drafts.items)},
+       {"questions", Size.part(questions)},
        {"waiting", Size.part(home.waiting, &waiting(&1, work))},
        {"projects", Size.part(home.projects, &project/1)},
        {"quiet", Size.part(home.quiet, &project/1)},
        {"in_work", Size.part(home.in_work, &ticket(&1, work))},
        {"closed_with_pulls", Size.part(closed, &closed/1)},
        {"cycles", Size.part(Cycle.sources(board.tickets), &cycle/1)},
-       {"failed_reads", failed_reads([])}
+       {"failed_reads", failed_reads(only)}
      ]}
+  end
+
+  defp result(row) do
+    row
+    |> Map.drop([:ticket])
+    |> Map.merge(
+      Map.take(row.ticket, [:title, :number, :repository, :board_status, :url, :in_cycle])
+    )
   end
 
   def tickets(fields) do

@@ -242,12 +242,12 @@ defmodule Koba.RunnerTest do
     new = Enum.filter(lines, &(&1 =~ ~r/^new /))
     tabs = Enum.filter(lines, &(&1 =~ ~r/^window new /))
     assert [first] = new
-    assert first =~ "new GH-7-search --window 01 Backlog --keep-open"
+    assert first =~ ~r/new GH-7-search --window 01 Backlog \[[-0-9a-f]+\] --keep-open/
 
     names =
       for tab <- tabs,
           [_, name] <- [Regex.run(~r/-s session:1 (.*?) --focus=false/, tab)],
-          do: name
+          do: String.replace(name, ~r/ \[[-0-9a-f]+\]$/, "")
 
     assert names == [
              "02 Triage",
@@ -283,8 +283,9 @@ defmodule Koba.RunnerTest do
 
     lines = root |> read("rex.log") |> String.split("\n", trim: true)
     tabs = Enum.filter(lines, &(&1 =~ ~r/^window new /))
-    assert Enum.any?(tabs, &(&1 =~ "07 Tests and code --focus=false"))
-    assert Enum.any?(tabs, &(&1 =~ "07 Tests and code (2) --focus=false"))
+    [first, retry] = Enum.filter(Attempts.list(run), &(&1.step == 7))
+    assert Enum.any?(tabs, &(&1 =~ "07 Tests and code [#{first.id}] --focus=false"))
+    assert Enum.any?(tabs, &(&1 =~ "07 Tests and code (2) [#{retry.id}] --focus=false"))
     assert Enum.all?(tabs, &(&1 =~ " --focus=false "))
     refute Enum.any?(lines, &(&1 =~ ~r/^(new|open) |block focus|session\.select/))
   end
@@ -310,8 +311,8 @@ defmodule Koba.RunnerTest do
     launch!(run)
     wait_for(run.id, &(&1.step == 7 and &1.block != nil))
     log = read(root, "rex.log")
-    assert log =~ "window new -s session:1 06 Started --focus=false"
-    assert log =~ "new GH-7-search --window 06 Started"
+    assert log =~ ~r/window new -s session:1 06 Started \[[-0-9a-f]+\] --focus=false/
+    assert log =~ "new GH-7-search --window 06 Started ["
   end
 
   test "Koba asks one time for a handoff that is missing", %{root: root} do
@@ -866,13 +867,20 @@ defmodule Koba.RunnerTest do
     run = wait_for(run.id, &(&1.state == "failed"))
     assert run.message =~ "sign-in"
     for name <- ~w(break stream.2), do: File.rm!(Path.join(root, name))
+    # Let the next prompt finish and wait for an answer before stopping the run.
+    handoff!(root, 3, %{
+      questions: [Map.merge(question(), %{"reason" => "product_choice", "needed_step" => 5})]
+    })
+
     :ok = Work.say(run, nil, "")
-    wait_for(run.id, &(&1.step > 2))
+    run = wait_for(run.id, &(&1.state == "waits"))
+    assert run.step == 3
+    assert File.exists?(Path.join(root, "prompt.3"))
 
     assert [{"stopped", "haiku"}, {"done", "haiku"}] =
              for(%{step: 2} = a <- Attempts.list(run), do: {a.state, a.asked_model})
 
-    Work.stop(Work.get(run.id))
+    assert :ok = Work.stop(run)
   end
 
   test "K23-AC17 a question stops only the step that needs its answer", %{root: root} do
@@ -961,6 +969,23 @@ defmodule Koba.RunnerTest do
     assert read(root, "prompt.7") =~ "Koba started again"
   end
 
+  test "a live headless agent survives a work server restart without a duplicate", %{root: root} do
+    run = middle!(root, "headless")
+    File.write!(Path.join(root, "hold"), "")
+    launch!(run)
+    wait_until(fn -> File.exists?(Path.join(root, "claude.steps")) end)
+    stop_supervised!(Server)
+    start_supervised!({Server, tick: nil})
+    assert :ok = Runner.resume(run)
+    assert Enum.count(steps(run), &(elem(&1, 0) == 7)) == 1
+    File.rm!(Path.join(root, "hold"))
+    ended(run)
+    assert Enum.count(steps(run), &(elem(&1, 0) == 7)) == 1
+
+    assert Enum.count(String.split(read(root, "claude.steps"), "\n", trim: true), &(&1 == "7")) ==
+             1
+  end
+
   test "K23-AC25 a step on Rex that ended without Koba starts the next one", %{root: root} do
     run = middle!(root, "rex")
     File.write!(Path.join(root, "silent"), "")
@@ -976,12 +1001,136 @@ defmodule Koba.RunnerTest do
     run = middle!(root, "rex")
     Work.update(run, session: "session:1")
     {:ok, attempt} = Attempts.start(run, Attempts.list(run), 6, "program", state: "working")
-    windows = [%{window_id: "w9", label: "06 Started", focused_block_id: "block:t9"}]
+
+    windows = [
+      %{window_id: "w9", label: "06 Started [#{attempt.id}]", focused_block_id: "block:t9"}
+    ]
+
     File.write!(Path.join(root, "windows.json"), Jason.encode!(%{windows: windows}))
+
+    File.write!(
+      Path.join(root, "blocks.json"),
+      Jason.encode!(%{blocks: [%{block_id: "block:t9"}]})
+    )
+
     Runner.resume(run)
     assert %{window: "w9", block: "block:t9"} = Repo.get(Attempt, attempt.id)
     assert Work.get(run.id).block == "block:t9"
     refute read(root, "rex.log") =~ "window new"
+  end
+
+  test "K66-AC2 an unknown Rex session does not start a second tab", %{root: root} do
+    run = middle!(root, "rex")
+    run = Work.update(run, session: "session:1")
+    {:ok, _attempt} = Attempts.start(run, Attempts.list(run), 6, "program", state: "working")
+    File.write!(Path.join(root, "windows.json"), "not json")
+    File.write!(Path.join(root, "rex.log"), "")
+    Runner.resume(run)
+    Runner.work(run)
+    assert Work.get(run.id).message =~ "status is unknown"
+    refute read(root, "rex.log") =~ "window new"
+    refute read(root, "rex.log") =~ "new --"
+  end
+
+  test "a recovered Rex response reattaches the original attempt without a second start", %{
+    root: root
+  } do
+    run = middle!(root, "rex") |> Work.update(session: "session:1")
+    {:ok, attempt} = Attempts.start(run, Attempts.list(run), 6, "program", state: "working")
+    File.write!(Path.join(root, "windows.json"), "not json")
+    File.write!(Path.join(root, "rex.log"), "")
+    Runner.resume(run)
+
+    wrong = [
+      %{window_id: "wrong", label: "06 Started [another]", focused_block_id: "block:wrong"}
+    ]
+
+    File.write!(Path.join(root, "windows.json"), Jason.encode!(%{windows: wrong}))
+    Runner.look(run, true)
+    assert Repo.get!(Attempt, attempt.id).block == nil
+
+    windows = [
+      %{window_id: "w9", label: "06 Started [#{attempt.id}]", focused_block_id: "block:t9"}
+    ]
+
+    File.write!(Path.join(root, "windows.json"), Jason.encode!(%{windows: windows}))
+
+    File.write!(
+      Path.join(root, "blocks.json"),
+      Jason.encode!(%{blocks: [%{block_id: "block:t9"}]})
+    )
+
+    Runner.look(run, true)
+    assert %{window: "w9", block: "block:t9"} = Repo.get!(Attempt, attempt.id)
+    refute read(root, "rex.log") =~ "window new"
+  end
+
+  test "a saved legacy attempt reads its own block, not a stale run block", %{root: root} do
+    run = middle!(root, "rex") |> Work.update(session: "session:1", block: "block:old")
+
+    {:ok, _attempt} =
+      Attempts.start(run, Attempts.list(run), 6, "program",
+        state: "working",
+        window: "w9",
+        block: "block:actual"
+      )
+
+    File.write!(Path.join(root, "rex.log"), "")
+    Runner.look(run, true)
+    assert read(root, "rex.log") =~ "block call -s session:1 -b block:actual process"
+    refute read(root, "rex.log") =~ "-b block:old"
+  end
+
+  test "a stalled Rex program keeps its unknown effect and does not restart", %{root: root} do
+    run = middle!(root, "rex") |> Work.update(session: "session:1", block: "block:t9")
+    proof = %{"program_launch" => %{"effect" => "unknown"}}
+
+    {:ok, attempt} =
+      Attempts.start(run, Attempts.list(run), 17, "program",
+        state: "working",
+        window: "w9",
+        block: "block:t9",
+        proof: proof,
+        watched_at: DateTime.add(DateTime.utc_now(:second), -60),
+        quiet: 3_600
+      )
+
+    File.write!(Path.join(root, "rex.log"), "")
+    Runner.look(run, true)
+    assert %{state: "waits", finished_at: nil, proof: held} = Repo.get!(Attempt, attempt.id)
+    assert held == Map.put(proof, "recovery_hold", true)
+    assert Work.get(run.id).message =~ "result is unknown"
+    before = read(root, "rex.log")
+    Runner.look(run, true)
+    assert read(root, "rex.log") == before
+    refute before =~ "window new"
+    assert Enum.count(Attempts.list(run), &(&1.step == 17)) == 1
+  end
+
+  test "a headless program that ends without a result keeps its unknown effect", %{root: root} do
+    run = middle!(root, "headless")
+    {:ok, attempt} = Attempts.start(run, Attempts.list(run), 17, "program", state: "working")
+    assert :ok = Runner.ended(run, attempt.id, "The process ended.")
+
+    assert %{state: "waits", finished_at: nil, proof: %{"recovery_hold" => true}} =
+             Repo.get!(Attempt, attempt.id)
+
+    assert Work.get(run.id).message =~ "result is unknown"
+    assert Enum.count(Attempts.list(run), &(&1.step == 17)) == 1
+  end
+
+  test "a repeated recovery error preserves an unknown program", %{root: root} do
+    run = middle!(root, "headless")
+    proof = %{"program_launch" => %{"operation_id" => "synthetic", "effect" => "unknown"}}
+
+    {:ok, attempt} =
+      Attempts.start(run, Attempts.list(run), 17, "program", state: "working", proof: proof)
+
+    assert :ok = Runner.crashed(run)
+    assert %{state: "waits", finished_at: nil, proof: held} = Repo.get!(Attempt, attempt.id)
+    assert held == Map.put(proof, "recovery_hold", true)
+    assert %{state: "waits", finished_at: nil, message: message} = Work.get(run.id)
+    assert message =~ "result is unknown"
   end
 
   test "a closed tab stops the run, and an ended program fails its step", %{root: root} do
@@ -1015,11 +1164,31 @@ defmodule Koba.RunnerTest do
     refute log =~ ~r/^kill/m
   end
 
-  test "an error of Rex stops the run with its text", %{root: root} do
+  test "K66-AC4 an uncertain tab creation stays open", %{root: root} do
     run = middle!(root, "rex")
-    File.write!(Path.join(root, "refuse"), "")
+    run = Work.update(run, session: "session:1")
+    File.write!(Path.join(root, "uncertain-tab"), "")
+    launch!(run)
+    run = wait_for(run.id, &(&1.message && &1.message =~ "Inspect Rex"))
+    assert run.finished_at == nil
+    assert Attempts.open(Attempts.list(run)) != nil
+    before = read(root, "rex.log")
+    Runner.resume(run)
+    assert read(root, "rex.log") == before <> "window ls -s session:1 --json\n"
+  end
+
+  test "a missing Rex program stops the run with its text", %{root: root} do
+    run = middle!(root, "rex")
+    old = Application.get_env(:koba, :rex)
+    Application.put_env(:koba, :rex, "koba-missing-rex-synthetic")
+
+    on_exit(fn ->
+      if old, do: Application.put_env(:koba, :rex, old), else: Application.delete_env(:koba, :rex)
+    end)
+
     run = run |> launch!() |> ended()
-    assert {run.state, run.message} == {"failed", "Error: no Rex server"}
+    assert run.state == "failed"
+    assert run.message =~ "not installed"
     assert List.last(steps(run)) == {6, "program", "failed"}
   end
 

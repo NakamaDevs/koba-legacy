@@ -16,7 +16,7 @@ defmodule Koba.ServerGuideTest do
     in_guide =
       for [_, name] <- Regex.scan(~r/^\| `([A-Z_]+)` \|/m, File.read!(@guide)), do: name
 
-    assert length(used) == 13
+    assert length(used) == 14
     assert Enum.sort(in_guide) == Enum.sort(used)
   end
 

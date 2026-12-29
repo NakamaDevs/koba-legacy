@@ -24,6 +24,8 @@ defmodule Koba.Work.Run do
     field :told, :string
     # The label of the Rex server. Nil is the server of this computer.
     field :server, :string
+    # A fingerprint of the original workspace, node and executable. Old runs have no scope.
+    field :rex_scope, :map
     field :session, :string
     field :block, :string
     field :clone, :string

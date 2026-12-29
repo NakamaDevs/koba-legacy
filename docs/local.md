@@ -31,13 +31,23 @@ command first makes a backup and shows its path.
 Use another terminal than the one of Koba:
 
 ```sh
+mise run local:check             # report restart risks without a build
+mise run local:update -- --safe  # stop before the build or the switch if work is at risk
 mise run local:update            # the newest release
 mise run local:update v0.29.0    # one version
 ```
 
-The command builds the version, and Koba works during this time. Then it shows the work that a restart ends, and asks
-you. Agents in Rex always go on. A headless step starts again after the restart. At the end, the command shows how
-long Koba gave no answer. `--yes` gives the yes before.
+The check reads the running release. It does not build, migrate or restart Koba.
+Older releases can report an unknown number of Rex runs.
+With `--safe`, the updater checks risk before the build and again before the switch.
+It refuses a missing response or known interruptions. Do not combine it with `--yes`.
+The two checks are snapshots. Work can start after the second one.
+
+An ordinary update builds while Koba works. It asks before a known interruption.
+With `--yes` you accept that interruption in advance.
+Rex owns its processes across a restart of Koba. Check the session and the latest result after the switch.
+An ordinary headless step can start again. A durable step can reconnect to its detached program.
+The command shows how long Koba gave no answer.
 
 If the build fails, nothing changed. If the new version does not work and it has no migration, the version before
 starts again by itself. If a migration ran, Koba stays stopped, and you decide.

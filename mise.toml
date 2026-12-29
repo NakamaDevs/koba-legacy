@@ -2,6 +2,7 @@
 elixir = "1.19.5-otp-28"
 erlang = "28.4.1"
 gitleaks = "8.30.0"
+"github:duckdb/duckdb" = {version = "2.0.1", asset_pattern = 'duckdb-cli-{{ os(macos="osx") }}-{{ arch(x64="amd64") }}.tar.gz'}
 prek = "0.4.11"
 
 [env]
@@ -15,6 +16,20 @@ run = "docker compose up -d --wait"
 description = "Start Koba on http://127.0.0.1:4150"
 depends = ["db:start"]
 run = "sh scripts/server.sh"
+
+[tasks."preview:tidewave"]
+description = "Start an isolated Koba preview with Tidewave on http://localhost:4198"
+raw = true
+run = """
+set -eu
+docker compose up -d --wait postgres-test
+mix deps.get --only dev
+export KOBA_SESSION_PREFIX=test-
+export KOBA_TEST_DATABASE=koba_test_gh119_tidewave
+MIX_ENV=test mix ecto.create
+MIX_ENV=test mix ecto.migrate
+KOBA_PREVIEW=1 KOBA_TIDEWAVE=1 MIX_ENV=dev mix run --no-start evidence/gh119/preview.exs
+"""
 
 # The Koba of the owner, as a built release. See docs/local.md.
 [tasks."local:update"]
@@ -44,17 +59,34 @@ run = "perl scripts/local.pl back"
 description = "Show the version of the built release that works"
 run = "perl scripts/local.pl status"
 
+[tasks."local:check"]
+description = "Show what a restart can interrupt without changing the running release"
+run = "perl scripts/local.pl check"
+
+[tasks."lint:stories"]
+description = "Check the stories and their references to acceptance examples"
+run = "elixir scripts/stories.exs lint"
+
+[tasks."format:stories"]
+description = "Format the story blocks in valid Markdown files"
+run = "elixir scripts/stories.exs format --write"
+
+[tasks."check:stories"]
+description = "Check stories, references and formatting without writing files"
+run = "perl scripts/verify_check.pl check:stories"
+
 [tasks."verify:static"]
-run = "mix format --check-formatted && MIX_ENV=test mix compile --warnings-as-errors"
+depends = ["check:stories"]
+run = "perl scripts/verify_check.pl verify:static"
 
 [tasks."verify:assets"]
 description = "Build the stylesheet and the script. A failed build stops the check"
 wait_for = ["verify:static"]
-run = "MIX_ENV=test mix do tailwind koba + esbuild koba"
+run = "perl scripts/verify_check.pl verify:assets"
 
 [tasks."security:secrets"]
 description = "Look for secrets in the full Git history"
-run = "gitleaks git --no-banner --redact=100 ."
+run = "perl scripts/verify_check.pl security:secrets"
 
 [tasks."git-hooks:install"]
 description = "Run mise run verify before each push"
@@ -67,7 +99,7 @@ run = "prek install"
 description = "Run all tests with the local PostgreSQL, in new databases"
 depends = ["db:start"]
 wait_for = ["verify:static", "verify:assets"]
-run = "perl scripts/test_run.pl 3"
+run = "perl scripts/verify_check.pl verify:test"
 
 [tasks.verify]
 description = "Run every local check"

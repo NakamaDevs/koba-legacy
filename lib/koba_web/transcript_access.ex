@@ -33,7 +33,8 @@ defmodule KobaWeb.TranscriptAccess do
       else: {:halt, Phoenix.LiveView.redirect(socket, to: ~p"/")}
   end
 
-  defp allowed?("local"), do: true
-  defp allowed?("person"), do: Application.get_env(:koba, :transcript_access) == "person"
-  defp allowed?(_origin), do: false
+  @doc "Apply the same access rule to recorded media and transcripts."
+  def allowed?("local"), do: true
+  def allowed?("person"), do: Application.get_env(:koba, :transcript_access) == "person"
+  def allowed?(_origin), do: false
 end

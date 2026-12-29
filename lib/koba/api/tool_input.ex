@@ -36,6 +36,15 @@ defmodule Koba.Api.ToolInput do
          do: {:ok, input}
   end
 
+  # `Koba.Api.Actions` checks the fields of the action.
+  defp fields(:act, input) do
+    if Map.keys(input) -- ~w(name fields) == [] and is_binary(Map.get(input, "name", "")) and
+         is_map(Map.get(input, "fields", %{})),
+       do: {:ok, input},
+       else:
+         {:error, "The field input can have name, which is a text, and fields, a JSON object."}
+  end
+
   defp fields(_tool, input), do: known(input, [], [])
 
   defp known(input, needed, optional) do

@@ -21,9 +21,15 @@ defmodule Koba.Command do
   `:progress` is a function that gets the output so far, at most every 2 seconds.
 
   Options: `:cd`, `:timeout` in seconds, `:env` with more variables (its `PATH` also finds the program),
-  `:input` with the path of a file, and `:longest` with the bytes that a long output keeps at least.
+  `:input` with the path of a file, `:chunk` with a function for each output chunk, and `:longest` with the bytes that a long output keeps at least.
   """
   def run([program | arguments], options \\ []) do
+    {output, status} = bytes([program | arguments], options)
+    {String.replace_invalid(output), status}
+  end
+
+  @doc "Read binary output without text conversion. The caller must first check the size."
+  def bytes([program | arguments], options) do
     executable = find(program, options[:env] || [])
 
     if executable && !ServerMode.on?() do
@@ -42,7 +48,7 @@ defmodule Koba.Command do
           env: environment(options[:env] || [])
         ])
 
-      collect(port, "", options[:progress], now(), options[:longest] || @limit)
+      collect(port, "", options[:progress], options[:chunk], now(), options[:longest] || @limit)
     else
       if ServerMode.on?(),
         do: {ServerMode.text(), 126},
@@ -72,9 +78,10 @@ defmodule Koba.Command do
   defp now, do: System.monotonic_time(:millisecond)
 
   # The end of the output has the result, so a long output loses its start.
-  defp collect(port, output, progress, last, longest) do
+  defp collect(port, output, progress, chunk, last, longest) do
     receive do
       {^port, {:data, data}} ->
+        if chunk, do: chunk.(String.replace_invalid(data))
         output = output <> data
         size = byte_size(output)
 
@@ -85,13 +92,13 @@ defmodule Koba.Command do
 
         if progress && now() - last >= 2_000 do
           progress.(String.replace_invalid(output))
-          collect(port, output, progress, now(), longest)
+          collect(port, output, progress, chunk, now(), longest)
         else
-          collect(port, output, progress, last, longest)
+          collect(port, output, progress, chunk, last, longest)
         end
 
       {^port, {:exit_status, status}} ->
-        {String.replace_invalid(output), status}
+        {output, status}
     end
   end
 end

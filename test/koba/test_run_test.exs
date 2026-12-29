@@ -88,6 +88,16 @@ defmodule Koba.TestRunTest do
       assert Enum.sort(removed(root)) == Enum.sort(names)
     end
 
+    test "K83-AC5 verify refuses stories that need changes before it runs tests", %{root: root} do
+      tasks!(root)
+      write!(root, "fail.stories", "")
+      program!(root, "scripts/test_part.sh", "touch unexpected")
+      assert {output, status} = mise(root, "verify")
+      assert status != 0
+      assert output =~ "Stories need formatting"
+      refute File.exists?(Path.join(root, "unexpected"))
+    end
+
     test "K32-AC4 verify and checks:test run all parts, and a failed part stops them", %{
       root: root
     } do
@@ -296,9 +306,17 @@ defmodule Koba.TestRunTest do
 
   defp tasks, do: File.read!("mise.toml")
 
-  # The number of parts in the real mise.toml.
+  # Read the real command that Mise delegates to the check recorder.
   defp parts do
-    assert [[_, parts]] = Regex.scan(~r/^run = "perl scripts\/test_run\.pl (\d+)"$/m, tasks())
+    assert tasks() =~ ~s(run = "perl scripts/verify_check.pl verify:test")
+    script = File.read!("scripts/verify_check.pl")
+
+    assert [[_, parts]] =
+             Regex.scan(
+               ~r/'verify:test'\s*=>\s*\[\[qw\(perl scripts\/test_run\.pl (\d+)\)/,
+               script
+             )
+
     String.to_integer(parts)
   end
 
@@ -338,6 +356,11 @@ defmodule Koba.TestRunTest do
     docker!(root)
     program!(root, "bin/mix", "exit 0")
     program!(root, "bin/gitleaks", "exit 0")
+
+    program!(root, "bin/elixir", """
+    [ "$*" = "scripts/stories.exs format --check" ] || exit 2
+    [ ! -f fail.stories ] || { echo 'Stories need formatting'; exit 1; }
+    """)
   end
 
   # This false Mix writes its database and its arguments.

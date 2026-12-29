@@ -83,16 +83,26 @@ defmodule KobaWeb.CoreComponents do
   @doc "Shows the state of a ticket. Each state has its own color, and always its name."
   attr :finding, :map, required: true
 
+  attr :board_status, :string, default: nil
+
   def state_badge(assigns) do
     assigns = assign(assigns, :color, Map.fetch!(@state_colors, assigns.finding.state))
 
     ~H"""
     <.badge
       data-state-badge
+      data-evidence-state={@finding.state}
+      title={
+        @finding.state == :unknown && @board_status == "In Progress" &&
+          "Project status · Activity unknown"
+      }
       variant="outline"
       class={"whitespace-nowrap border-transparent " <> @color}
     >
-      {words(@finding.state)}
+      {if @finding.state == :unknown && @board_status == "In Progress",
+        do: @board_status,
+        else: words(@finding.state)}
+      <span :if={@finding.state == :unknown && @board_status == "In Progress"} class="sr-only">Activity unknown</span>
     </.badge>
     """
   end
@@ -278,6 +288,27 @@ defmodule KobaWeb.CoreComponents do
   end
 
   def ticket_path(ticket), do: "/tickets/#{ticket.repository}/#{ticket.number}"
+
+  @doc "The address of a ticket that knows the list to return to. See `return_path/1`."
+  def ticket_path(ticket, back, more \\ %{}) do
+    query = more |> Enum.sort() |> Kernel.++(if(back, do: [{"back", back}], else: []))
+    path = ticket_path(ticket)
+    if query == [], do: path, else: path <> "?" <> URI.encode_query(query)
+  end
+
+  @doc "A list of tickets in Koba, from the address. Any other target is nil."
+  def return_path(value) when is_binary(value) and byte_size(value) <= 8_000 do
+    case URI.new(value) do
+      {:ok, %URI{scheme: nil, host: nil, userinfo: nil, port: nil, path: path, query: query}}
+      when path in ["/", "/tickets"] ->
+        if query in [nil, ""], do: path, else: path <> "?" <> query
+
+      _ ->
+        nil
+    end
+  end
+
+  def return_path(_value), do: nil
 
   @doc "A part of a DOM id for a repository."
   def slug(repository), do: String.replace(repository, ~r/[^\w-]/, "-")

@@ -227,6 +227,110 @@ defmodule Koba.ConnectorTest do
     assert Connections.list() == [id] and Process.alive?(connector)
   end
 
+  test "K78-AC4 a lost client cancels the old read and confirms a new inventory", context do
+    one = computer!(context.tmp_dir, "one", context.port)
+    id = add!(one)
+    connector = connect!(one, id, times: %{beat: 60_000, answer: 1_000, waits: [30]})
+    Computers.subscribe()
+    settle(connector, id)
+    old = client(connector)
+    before = Computers.get(id).state.read_at
+
+    %{reading: {task, nil}} =
+      :sys.replace_state(connector, fn state ->
+        task = Task.async(fn -> receive do: (:end -> :ok) end)
+        %{state | reading: {task, nil}}
+      end)
+
+    monitor = Process.monitor(task.pid)
+    File.write!(Path.join(one.clone, "new.txt"), "x")
+
+    capture_log(fn ->
+      Process.exit(old, :kill)
+      assert_receive {:DOWN, ^monitor, :process, _, _}, 1_000
+      wait(fn -> client(connector) not in [nil, old] and clone(id)["changes"] == 1 end, 150)
+      settle(connector, id)
+    end)
+
+    assert DateTime.after?(Computers.get(id).state.read_at, before)
+    assert %{kind: :connection, failures: 1, at: %DateTime{}} = state(connector).last_recovery
+    new = client(connector)
+    send(connector, {:closed, old})
+    send(connector, {:check, old, 1})
+    send(connector, {task.ref, {:error, "read_failed"}})
+    assert client(connector) == new
+    assert state(connector).tries == 0
+  end
+
+  test "K78-AC4 a missing inventory reply is detected even with a working heartbeat", context do
+    {port, network} = network!(context.port)
+    one = computer!(context.tmp_dir, "one", port)
+    id = add!(one)
+    connector = connect!(one, id, times: %{beat: 100, answer: 2_000, waits: [30]})
+    Computers.subscribe()
+    settle(connector, id)
+    old = client(connector)
+    wait(fn -> Enum.all?(state(connector).sent, fn {_, kind} -> kind == :beat end) end)
+    drop_reply(network, ~s("computer","phx_reply"))
+    send(connector, :tick)
+    wait(fn -> Agent.get(network, & &1) == :dropped end)
+
+    {ref, :state} =
+      wait(fn -> Enum.find(state(connector).sent, fn {_, kind} -> kind == :state end) end)
+
+    wait(
+      fn ->
+        now = state(connector)
+
+        now.client == old and now.sent[ref] == :state and now.ref > String.to_integer(ref) and
+          not Map.has_key?(now.sent, to_string(String.to_integer(ref) + 1))
+      end,
+      70
+    )
+
+    wait(fn -> client(connector) not in [old, nil] and state(connector).tries == 0 end, 250)
+    assert id in Connections.list()
+  end
+
+  test "K78-AC4 a missing join reply cannot leave a silent connector online", context do
+    {port, network} = network!(context.port)
+    one = computer!(context.tmp_dir, "one", port)
+    id = add!(one)
+    drop_reply(network, ~s("computer","phx_reply"))
+    connector = connect!(one, id, times: %{beat: 100, answer: 400, waits: [30]})
+    wait(fn -> state(connector).last_recovery end)
+    assert Agent.get(network, & &1) == :dropped
+    assert state(connector).last_recovery.kind == :connection
+    assert state(connector).joined
+    assert File.read!(Path.join(one.home, "starts")) == "server status --autostart=false\n"
+  end
+
+  test "K78-AC5 two failed local reads allow only one retry before the next tick", context do
+    one = computer!(context.tmp_dir, "one", context.port)
+    id = add!(one)
+    connector = connect!(one, id, times: %{beat: 60_000, answer: 1_000, waits: [40]})
+    Computers.subscribe()
+    settle(connector, id)
+    before = Computers.get(id).state.read_at
+    starts = Path.join(one.home, "starts")
+    File.write!(one.program, "#!/bin/sh\necho read >> #{starts}\nexec sleep 5\n")
+    File.write!(starts, "")
+    send(connector, :tick)
+
+    for read <- 1..2 do
+      wait(fn -> length(String.split(File.read!(starts), "\n", trim: true)) == read end)
+      {task, nil} = state(connector).reading
+      send(connector, {:limit, task.ref})
+      assert_receive {:computer_refused, ^id, "read_failed"}, 2_000
+    end
+
+    refute_receive {:computer_refused, ^id, "read_failed"}, 350
+    assert state(connector).read_retry == :spent
+    assert File.read!(starts) == "read\nread\n"
+    assert Computers.get(id).state.read_at == before
+    assert id in Connections.list()
+  end
+
   test "K34-AC6 the computer refuses each other message, and stays connected", context do
     one = computer!(context.tmp_dir, "one", context.port)
     id = add!(one)

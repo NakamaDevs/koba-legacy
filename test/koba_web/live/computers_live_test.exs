@@ -39,6 +39,26 @@ defmodule KobaWeb.ComputersLiveTest do
     )
   end
 
+  test "K57-AC1 K57-AC2 K57-AC3 compare and filter clones without starting a step", %{conn: conn} do
+    first = saved!("One", [clone(%{}), clone(%{"folder" => "lab/app"})])
+    second = saved!("Two", [clone(%{})])
+    {:ok, view, _} = live(conn, ~p"/computers")
+    assert has_element?(view, "#target-inventory [data-node='#{first}']", "3 copies")
+    assert has_element?(view, "#target-inventory [data-node='#{second}']", "Offline")
+    refute has_element?(view, "#target-rows button")
+
+    view |> form("#target-filter", target: %{root: "lab", q: "APP"}) |> render_change()
+    assert has_element?(view, "#target-rows [data-node='#{first}']", "lab/app")
+    refute has_element?(view, "#target-rows [data-node='#{second}']")
+    view |> form("#target-filter", target: %{q: "no-match"}) |> render_change()
+    assert has_element?(view, "#targets-empty")
+    view |> element("#targets-reset") |> render_click()
+    assert has_element?(view, "#target-rows [data-node='#{second}']")
+    assert :ok = Connections.enter(second)
+    wait(fn -> has_element?(view, "#target-rows [data-node='#{second}']", "Old inventory") end)
+    refute_received {:ask, _, _}
+  end
+
   test "K34-AC1 K34-AC2 K34-AC4 add, look, read again, and remove", context do
     {:ok, view, _html} = live(context.conn, ~p"/computers")
     assert has_element?(view, "header nav a", "Computers")

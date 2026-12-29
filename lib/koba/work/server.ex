@@ -25,12 +25,14 @@ defmodule Koba.Work.Server do
     Questions,
     Queue,
     Rex,
+    RexScope,
     Run,
     Runner
   }
 
   @tasks Koba.Work.Programs
   @tick :timer.seconds(3)
+  @places_limit :timer.seconds(30)
   @end_of_program :timer.seconds(15)
   # Each question to a Rex server starts a program, so it is not in each tick.
   @slow 5
@@ -67,8 +69,18 @@ defmodule Koba.Work.Server do
   def answer_from_api(question_id, answer),
     do: ask({:answer_from_api, question_id, answer}, {:error, "unavailable", @busy})
 
+  @doc """
+  Sends a message of a program, or sends the run to a step. This process checks directly before it that no
+  question is open, and that a program can start the ticket. See `docs/specs/k84-act-through-mcp.md`.
+  """
+  def say_from_api(run_id, step, text),
+    do: ask({:say_from_api, run_id, step, text}, {:error, "unavailable", @busy})
+
   @doc "Sends a key to the terminal of an agent on Rex."
-  def key(%Run{place: "rex", block: "" <> _} = run, key), do: Rex.send_key(run, key)
+  def key(%Run{place: "rex", block: "" <> _} = run, key) do
+    with :ok <- RexScope.check(run), do: Rex.send_key(run, key)
+  end
+
   def key(_run, _key), do: {:error, "This agent has no terminal"}
 
   @doc "Looks now which of the steps that wait can start."
@@ -108,10 +120,17 @@ defmodule Koba.Work.Server do
       programs: %{},
       # The processes that take a run with steps to its next step: the ID, the step, and the start.
       runners: %{},
+      # The supervisor owns recovery, not the request that triggered the step.
+      recovering: %{},
       reads: MapSet.new(),
       again: MapSet.new(),
-      # If a process looks for a place for the heavy steps now.
-      placing?: false
+      # One worker checks the queue. A change during the check needs one more look.
+      check_places: Keyword.get(options, :check_places, fn -> Queue.ready() ++ Heavy.ready() end),
+      retry_places_ms: Keyword.get(options, :retry_places_ms, 1_000),
+      probe: nil,
+      probe_timer: nil,
+      refresh?: false,
+      retry: nil
     }
 
     if state.tick, do: Process.send_after(self(), :tick, state.tick)
@@ -141,6 +160,19 @@ defmodule Koba.Work.Server do
           where: r.id != ^(new || Ecto.UUID.generate())
         )
         |> Repo.update_all(set: [state: "interrupted", finished_at: DateTime.utc_now(:second)])
+
+        # A Rex start can have succeeded before its ID was saved. Do not start it again.
+        from(r in Run,
+          where: is_nil(r.finished_at) and r.place == "rex" and r.mode == "single",
+          where: is_nil(r.session) and r.state in ["pending", "starting"],
+          where: r.id != ^(new || Ecto.UUID.generate())
+        )
+        |> Repo.update_all(
+          set: [
+            state: "asks",
+            message: "The Rex session status is unknown. Inspect Rex before you start again."
+          ]
+        )
 
         Koba.Planner.recover()
         Repo.all(from(r in Run, where: is_nil(r.finished_at) and r.mode == "steps"))
@@ -179,6 +211,9 @@ defmodule Koba.Work.Server do
         {:answer_from_api, _, _} ->
           {:reply, {:error, "unavailable", Database.text()}, state}
 
+        {:say_from_api, _, _, _} ->
+          {:reply, {:error, "unavailable", Database.text()}, state}
+
         _ ->
           {:reply, {:error, Database.text()}, state}
       end
@@ -192,6 +227,39 @@ defmodule Koba.Work.Server do
   end
 
   @impl true
+  def handle_info({ref, result}, %{probe: %{ref: ref}} = state) when is_reference(ref) do
+    Process.demonitor(ref, [:flush])
+    state = stop_probe(state)
+
+    case result do
+      {:ok, ids} ->
+        # A separate message lets the usual outage handler retry the database read.
+        send(self(), {:places, Enum.uniq(ids)})
+        state = %{state | retry: nil}
+        {:noreply, if(state.refresh?, do: places(state), else: state)}
+
+      {:error, :outage} ->
+        {:noreply, retry_probe(state, :database)}
+    end
+  end
+
+  def handle_info({:DOWN, ref, :process, _, _}, %{probe: %{ref: ref}} = state),
+    do: {:noreply, state |> stop_probe() |> retry_probe(:crash)}
+
+  def handle_info({:places_timeout, ref}, %{probe: %{ref: ref}} = state) do
+    Task.shutdown(state.probe, :brutal_kill)
+    {:noreply, state |> stop_probe() |> retry_probe(:timeout)}
+  end
+
+  def handle_info({:retry_places, token}, %{retry: token} = state) when is_reference(token),
+    do: {:noreply, places(%{state | retry: :running})}
+
+  # A reply or a timer can arrive after the worker has ended.
+  def handle_info({ref, _}, state) when is_reference(ref), do: {:noreply, state}
+
+  def handle_info({kind, _}, state) when kind in [:places_timeout, :retry_places],
+    do: {:noreply, state}
+
   def handle_info(message, state) do
     with {:outage, state} <- safely(state, message, &info(message, &1)) do
       Database.answers(false)
@@ -206,6 +274,18 @@ defmodule Koba.Work.Server do
 
   defp call({:launch, %{mode: "steps"} = run, step}, _from, state),
     do: {:reply, :ok, runner(state, run, step, fn -> Runner.go(run, step: step) end)}
+
+  defp call({:launch, %{place: "rex"} = run, _step}, _from, state) do
+    {count, _} =
+      Repo.update_all(
+        from(r in Run, where: r.id == ^run.id and r.state == "pending" and is_nil(r.finished_at)),
+        set: [state: "starting"]
+      )
+
+    if count == 1,
+      do: {:reply, :ok, program(state, Work.get(run.id), "", [])},
+      else: {:reply, :ok, state}
+  end
 
   defp call({:launch, run, _step}, _from, state),
     do: {:reply, :ok, program(state, run, "", [])}
@@ -223,9 +303,7 @@ defmodule Koba.Work.Server do
 
         with :ok <- Runner.halt(run), {:ok, run} <- reopen(run) do
           Attempts.go_back(run, step)
-          Questions.close(questions, "message", text)
-          run = Runner.words(run, text || "")
-          Work.update(run, state: "starting", message: nil)
+          run = guided(run, questions, text)
           {:reply, :ok, runner(state, run, step, fn -> Runner.go(run, step: step) end)}
         else
           error -> {:reply, error, state}
@@ -246,9 +324,7 @@ defmodule Koba.Work.Server do
       true ->
         case reopen(run) do
           {:ok, run} ->
-            Questions.close(questions, "message", text)
-            run = Runner.words(run, text || "")
-            Work.update(run, state: "starting", message: nil)
+            run = guided(run, questions, text)
             last = List.last(attempts)
             step = if last && last.state in ~w(stopped failed), do: last.step
             {:reply, :ok, runner(state, run, step, fn -> Runner.go(run, step: step) end)}
@@ -322,9 +398,54 @@ defmodule Koba.Work.Server do
     end
   end
 
+  defp call({:say_from_api, id, step, text}, from, state) do
+    run = Work.get(id)
+
+    cond do
+      run.mode != "steps" or Questions.open(run) != [] ->
+        text = "The run has a question, or it has no steps. Answer it first, or use the page."
+        {:reply, {:error, "only_page", text}, state}
+
+      not Permission.start?(run) ->
+        text = "The last run of this ticket needs a decision of the owner, on the page."
+        {:reply, {:error, "only_page", text}, state}
+
+      true ->
+        # The later sessions must not read it as the words of the owner.
+        text = text && "From the API: " <> String.trim(text)
+
+        with :ok <- RexScope.check(run),
+             {:reply, :ok, state} <- call({:guide, id, step, text}, from, state) do
+          {:reply, :ok, state}
+        else
+          {:reply, {:error, text}, state} -> {:reply, {:error, "not_done", text}, state}
+          {:error, text} -> {:reply, {:error, "not_done", text}, state}
+        end
+    end
+  end
+
   defp call({:stop, id}, _from, state) do
     run = Work.get(id)
-    if run.mode == "steps", do: stop_steps(state, run), else: stop_single(state, run)
+
+    case RexScope.check(run) do
+      :ok ->
+        if run.mode == "steps", do: stop_steps(state, run), else: stop_single(state, run)
+
+      error ->
+        {:reply, error, state}
+    end
+  end
+
+  # All or nothing: a stop of Koba must not close the questions and lose the next step.
+  defp guided(run, questions, text) do
+    {:ok, run} =
+      Repo.transaction(fn ->
+        Questions.close(questions, "message", text)
+        run |> Runner.words(text || "") |> Work.update(state: "starting", message: nil)
+      end)
+
+    Work.broadcast()
+    run
   end
 
   # Another question can still wait, so the runner decides if the next step starts.
@@ -337,7 +458,12 @@ defmodule Koba.Work.Server do
       Repo.transaction(fn ->
         result = Runner.answer(question, answer, by)
         if result == :stop, do: finish(run, "stopped")
-        if result == :go and run.finished_at == nil and by == "api", do: goes_on(run)
+
+        # A stop of Koba can come before the next step starts. Then `Runner.resume/1` finds this state.
+        if result == :go and run.finished_at == nil and
+             (by == "api" or not still_waits?(run, question)),
+           do: goes_on(run)
+
         result
       end)
 
@@ -347,6 +473,14 @@ defmodule Koba.Work.Server do
     if result == :go and run.finished_at == nil,
       do: {:reply, :ok, runner(state, run, nil, fn -> Runner.go(run) end)},
       else: {:reply, :ok, state}
+  end
+
+  # Another open question can stop the same step.
+  defp still_waits?(run, question) do
+    Enum.any?(
+      Questions.open(run),
+      &(&1.needed_step == nil or &1.needed_step <= question.needed_step)
+    )
   end
 
   # A program that looks directly after its answer must not see the old state. With an open attempt, for
@@ -437,8 +571,6 @@ defmodule Koba.Work.Server do
 
   # These runs have a place now. Their process asks for it one more time, with a lock.
   defp info({:places, ids}, state) do
-    state = %{state | placing?: false}
-
     ready =
       for id <- ids,
           not Enum.any?(state.runners, fn {_, {run, _, _}} -> run == id end),
@@ -497,22 +629,49 @@ defmodule Koba.Work.Server do
 
       nil ->
         {runner, runners} = Map.pop(state.runners, pid)
+        {recovery, recovering} = Map.pop(state.recovering, pid)
+        state = %{state | runners: runners, recovering: recovering}
 
-        case {runner, reason} do
-          {nil, _} ->
-            :ok
+        {:noreply, recover(state, runner, reason, recovery)}
+    end
+  end
 
-          # At the end of Koba (`:shutdown`) the step did not fail. The next start goes on with it.
-          {_, reason} when reason in [:normal, :killed, :shutdown] ->
-            :ok
+  defp recover(state, nil, _reason, _recovery), do: state
 
-          {{id, step, since}, reason} ->
-            if outage?(reason),
-              do: later(state, {:again, id, step, since}),
-              else: Runner.crashed(%Run{id: id})
-        end
+  defp recover(state, _runner, reason, _recovery) when reason in [:normal, :killed, :shutdown],
+    do: state
 
-        {:noreply, %{state | runners: runners}}
+  defp recover(state, {id, step, since}, reason, recovery) do
+    cond do
+      recovery == :report ->
+        Logger.error("Koba could not record a runner failure for #{id}")
+        state
+
+      outage?(reason) ->
+        later(state, {:again, id, step, since})
+        state
+
+      Enum.any?(state.runners, fn {_, {run, _, _}} -> run == id end) ->
+        state
+
+      true ->
+        # Resume checks the last durable attempt. It never repeats an uncertain effect.
+        # If that recovery also fails, retain the evidence and stop this run only.
+        stage = if recovery == :resume, do: :report, else: :resume
+
+        runner(
+          state,
+          %Run{id: id},
+          step,
+          fn ->
+            case Work.get(id) do
+              %Run{finished_at: nil} = run when stage == :resume -> Runner.resume(run)
+              %Run{finished_at: nil} = run -> Runner.crashed(run)
+              _ -> :ok
+            end
+          end,
+          stage
+        )
     end
   end
 
@@ -526,11 +685,12 @@ defmodule Koba.Work.Server do
   defp outage?(_reason), do: false
 
   # After an outage, `step` is the step that the owner selected.
-  defp runner(state, run, step, work) do
+  defp runner(state, run, step, work, recovery \\ nil) do
     {:ok, pid} = Task.Supervisor.start_child(@tasks, work)
     Process.monitor(pid)
     runner = {run.id, step, DateTime.utc_now(:second)}
-    %{state | runners: Map.put(state.runners, pid, runner)}
+    recovering = if recovery, do: Map.put(state.recovering, pid, recovery), else: state.recovering
+    %{state | runners: Map.put(state.runners, pid, runner), recovering: recovering}
   end
 
   # On Rex, a runner that ends in the middle can leave a tab that Koba does not know. It sees the
@@ -547,7 +707,7 @@ defmodule Koba.Work.Server do
       receive do: ({:DOWN, ^ref, :process, _, _} -> :ok)
     end
 
-    %{state | runners: others}
+    %{state | runners: others, recovering: Map.drop(state.recovering, Map.keys(own))}
   end
 
   defp select(state, question, answer) do
@@ -584,6 +744,9 @@ defmodule Koba.Work.Server do
     end
 
     cond do
+      error = scope_error(run) ->
+        {:reply, error, state}
+
       Map.has_key?(state.programs, run.id) and run.state != "waits" and !run.finished_at ->
         {:reply, {:error, "The agent works now. Stop it, or wait for its answer."}, state}
 
@@ -596,17 +759,35 @@ defmodule Koba.Work.Server do
       run.place == "rex" and run.state == "asks" ->
         {:reply, {:error, "The terminal shows a question. Answer it with a key first."}, state}
 
-      run.place == "rex" and Rex.alive?(run) != :no ->
-        with :ok <- Rex.send_text(run, message) do
-          done.()
-          Work.update(run, state: "working", message: nil)
-          {:reply, :ok, state}
-        else
-          error -> {:reply, error, state}
+      run.place == "rex" ->
+        case Rex.alive?(run) do
+          :unknown ->
+            {:reply,
+             {:error, "The Rex session status is unknown. Inspect Rex before you continue."},
+             state}
+
+          :no ->
+            start.(run)
+
+          :yes ->
+            with :ok <- Rex.send_text(run, message) do
+              done.()
+              Work.update(run, state: "working", message: nil)
+              {:reply, :ok, state}
+            else
+              error -> {:reply, error, state}
+            end
         end
 
       true ->
         start.(run)
+    end
+  end
+
+  defp scope_error(run) do
+    case RexScope.check(run) do
+      :ok -> nil
+      error -> error
     end
   end
 
@@ -644,7 +825,12 @@ defmodule Koba.Work.Server do
         do: {"resume", message},
         else: {"start", String.trim("#{run.prompt}\n\n#{message}")}
 
-    run = Work.update(run, state: "starting", message: nil, session: nil, block: nil)
+    run =
+      Work.update(
+        run,
+        [state: "starting", message: nil] ++ RexScope.location(run, nil, nil, nil, nil)
+      )
+
     command = Work.command(run, how, prompt)
 
     {:ok, pid} =
@@ -659,15 +845,31 @@ defmodule Koba.Work.Server do
   end
 
   defp open(run, command, questions) do
-    case Rex.new(run.server, Work.label(run), command) do
-      {:ok, session, block} ->
+    result =
+      with :ok <- RexScope.check(run), do: Rex.new_location(run.server, Work.label(run), command)
+
+    case result do
+      {:ok, session, window, block} ->
         # Without these, nobody could stop the agent.
-        Database.wait(fn -> Work.update(run, session: session, block: block) end)
+        Database.wait(fn ->
+          Work.update(run, RexScope.location(run, session, window, block, nil))
+        end)
 
       {:error, message} ->
         Database.wait(fn ->
           Questions.reopen(questions)
           finish(run, "failed", message: message)
+        end)
+
+      {:unknown, message} ->
+        Database.wait(fn ->
+          Questions.reopen(questions)
+
+          Work.update(run,
+            state: "asks",
+            message:
+              "Rex did not confirm the session. Inspect Rex before you start again. #{message}"
+          )
         end)
     end
   end
@@ -714,7 +916,7 @@ defmodule Koba.Work.Server do
     due =
       for run <- runs,
           run.id not in state.reads,
-          run.place == "headless" or run.session != nil,
+          run.place == "headless" or run.session != nil or lost_launch?(state, run),
           run.server == nil or slow?,
           do: run
 
@@ -722,18 +924,41 @@ defmodule Koba.Work.Server do
     begin(%{state | count: state.count + 1}, due, slow?)
   end
 
-  # The measure of the computer can take a second.
-  defp places(%{placing?: true} = state), do: state
+  # Rex did not confirm the first tab, and no process of this run waits for its reply now.
+  defp lost_launch?(state, run) do
+    run.mode == "steps" and run.queued_at == nil and
+      not Enum.any?(state.runners, fn {_, {id, _, _}} -> id == run.id end)
+  end
+
+  # The measure of the computer can take a second. The retry already includes new requests.
+  defp places(%{retry: token} = state) when is_reference(token), do: state
+  defp places(%{probe: %Task{}} = state), do: %{state | refresh?: true}
 
   defp places(state) do
-    server = self()
+    check = state.check_places
+    probe = Task.Supervisor.async_nolink(@tasks, fn -> Database.attempt(check) end)
+    timer = Process.send_after(self(), {:places_timeout, probe.ref}, @places_limit)
+    %{state | probe: probe, probe_timer: timer, refresh?: false}
+  end
 
-    Task.Supervisor.start_child(@tasks, fn ->
-      ids = Database.attempt(fn -> Queue.ready() ++ Heavy.ready() end)
-      send(server, {:places, with({:ok, ids} <- ids, do: ids, else: (_ -> []))})
-    end)
+  defp stop_probe(state) do
+    Process.cancel_timer(state.probe_timer)
+    %{state | probe: nil, probe_timer: nil}
+  end
 
-    %{state | placing?: true}
+  defp retry_probe(%{retry: :running} = state, cause) do
+    Logger.warning(
+      "The queue check failed again (#{cause}). Koba waits for the next regular check."
+    )
+
+    %{state | retry: nil, refresh?: false}
+  end
+
+  defp retry_probe(state, cause) do
+    Logger.warning("The queue check failed (#{cause}). Koba will try once more.")
+    token = make_ref()
+    Process.send_after(self(), {:retry_places, token}, state.retry_places_ms)
+    %{state | retry: token, refresh?: false}
   end
 
   defp begin(state, runs, check?) do
@@ -745,8 +970,14 @@ defmodule Koba.Work.Server do
           if run.mode == "steps" do
             Runner.look(run, check?)
           else
-            run = read(run)
-            if check? and run.place == "rex", do: check(run)
+            case RexScope.check(run) do
+              :ok ->
+                run = read(run)
+                if check? and run.place == "rex", do: check(run)
+
+              {:error, message} ->
+                if run.message != message, do: Work.update(run, state: "asks", message: message)
+            end
           end
         rescue
           error ->
@@ -804,7 +1035,7 @@ defmodule Koba.Work.Server do
 
       alive == :no ->
         # A pane with an error stays, so that the owner can read it.
-        if run.state != "failed", do: Rex.close(run)
+        if run.state != "failed" and RexScope.check(run) == :ok, do: Rex.close(run)
         finish(run, if(run.state == "failed", do: "failed", else: "ended"))
 
       # Claude Code asks for example if the owner trusts the repository, before the first hook.

@@ -19,6 +19,7 @@ defmodule Koba.ServerFilesTest do
     "GITHUB_TOKEN" => "invented-github-token",
     "SECRET_KEY_BASE" => String.duplicate("inventedkeybase", 5),
     "PHX_HOST" => "koba.example.com",
+    "KOBA_PRIVATE_SITE_PEERS" => "172.20.0.2",
     "KOBA_OPENID_ISSUER" => "https://id.example.com/realms/invented",
     "KOBA_OPENID_SUBJECT" => "invented-subject",
     "KOBA_OPENID_CLIENT_ID" => "invented-client",

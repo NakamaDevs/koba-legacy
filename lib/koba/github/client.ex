@@ -102,6 +102,7 @@ defmodule Koba.GitHub.Client do
         pageInfo { hasNextPage endCursor }
         nodes {
           number title url isDraft headRefName baseRefName updatedAt mergedAt
+          assignees(first: 1) @include(if: $open) { nodes { login } }
           headRefOid isCrossRepository mergeCommit { oid }
           closingIssuesReferences(first: 10) { nodes { number repository { nameWithOwner } } }
           mergeable @include(if: $open)
@@ -268,6 +269,7 @@ defmodule Koba.GitHub.Client do
       "title" => node["title"],
       "url" => node["url"],
       "draft" => node["isDraft"],
+      "assignee" => get_in(node, ["assignees", "nodes", Access.at(0), "login"]),
       "branch" => node["headRefName"],
       "base" => node["baseRefName"],
       "head" => node["headRefOid"],

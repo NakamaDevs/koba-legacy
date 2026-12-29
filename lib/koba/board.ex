@@ -12,9 +12,30 @@ defmodule Koba.Board do
   `only` is a list of repository names. An empty list means all. The states are from the last read
   of the tracker. `with_agents/2` adds the agents, and says what waits for the owner.
   """
-  def report(only \\ []) do
+  def report(only \\ []), do: report(only, Pulls.index())
+
+  def home_report do
+    {index, drafts} = Pulls.for_home()
+    Map.put(report([], index), :drafts, drafts)
+  end
+
+  @doc "Project the cached reads into the selected repository before grouping shared tickets."
+  def scope(board, repo) when repo in [nil, ""], do: board
+
+  def scope(board, repo) do
+    projects = Enum.filter(board.repositories, &selected?(&1.name, [repo]))
+
+    %{
+      board
+      | tickets: Enum.filter(board.tickets, &selected?(&1.repository, [repo])),
+        repositories: projects,
+        read_at: projects |> Enum.map(& &1.read_at) |> Enum.min(DateTime, fn -> nil end),
+        drafts: Koba.Delivery.draft_scope(board.drafts, repo)
+    }
+  end
+
+  defp report(only, index) do
     local = Workspace.local_tickets()
-    index = Pulls.index()
     all = Observer.reads()
 
     shown =
@@ -86,6 +107,7 @@ defmodule Koba.Board do
       |> Enum.split_with(&(&1.planned? or &1.active > 0 or &1.in_work > 0))
 
     %{
+      delivery: Koba.Delivery.cycle(board.tickets),
       waiting: board.waiting |> Cycle.show(show) |> Cycle.sort_waiting(order),
       in_work:
         board.tickets
@@ -201,6 +223,7 @@ defmodule Koba.Board do
 
     %{
       name: repository.name,
+      read_at: repository.read_at,
       open: length(tickets),
       active: Enum.count(tickets, &(not idle?(&1))),
       in_work: Enum.count(tickets, &in_work?/1)

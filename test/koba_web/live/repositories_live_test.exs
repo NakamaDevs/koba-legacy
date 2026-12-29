@@ -3,6 +3,88 @@ defmodule KobaWeb.RepositoriesLiveTest do
 
   import Phoenix.LiveViewTest
 
+  test "K58-AC1 K58-AC3 preview one repository and clear an outdated result", %{conn: conn} do
+    {:ok, view, _} = live(%{conn | host: "localhost"}, ~p"/repositories")
+    assert has_element?(view, "#repository-setup")
+    view |> form("#preview-form", preview: %{repository: "invalid"}) |> render_submit()
+    assert has_element?(view, "#preview-error", "owner/name")
+    view |> form("#preview-form", preview: %{repository: "example/demo"}) |> render_submit()
+    assert has_element?(view, "#preview-json", "example/demo")
+    assert has_element?(view, "#preview-next", "clone")
+    assert has_element?(view, "#preview-copy")
+    refute Koba.Config.find(Koba.Workspace.config(), "example/demo")
+    send(view.pid, :workspace_observed)
+    refute has_element?(view, "#preview-json")
+  end
+
+  test "K58-AC3 a remote visitor cannot request a local preview", %{conn: conn} do
+    conn = put_req_header(conn, "x-forwarded-for", "192.0.2.1")
+    {:ok, view, _} = live(conn, ~p"/repositories")
+    refute has_element?(view, "#repository-setup")
+    render_hook(view, "preview", %{"preview" => %{"repository" => "example/app"}})
+    refute has_element?(view, "#preview-json")
+    assert has_element?(view, "#flash-error")
+  end
+
+  test "K71-AC4 the local page previews workspace import without saving", %{conn: conn} do
+    {:ok, view, _} = live(%{conn | host: "localhost"}, ~p"/repositories")
+    assert has_element?(view, "#workspace-import-preview", "Preview only")
+    assert has_element?(view, "#workspace-import-counts")
+    refute has_element?(view, "#workspace-import-save")
+  end
+
+  test "K71-AC4 local settings edits one pinned workspace without exposing its path", %{
+    conn: conn
+  } do
+    root = Path.join(System.tmp_dir!(), "workspace-ui-#{System.unique_integer([:positive])}")
+    directory = Path.join([root, ".koba", "workspaces"])
+    File.mkdir_p!(directory)
+    File.chmod!(directory, 0o700)
+    before = Application.fetch_env!(:koba, :workspace)
+    Application.put_env(:koba, :workspace, root)
+
+    on_exit(fn ->
+      Application.put_env(:koba, :workspace, before)
+      File.rm_rf(root)
+    end)
+
+    binding = %{"node" => "local", "name" => "main", "path" => root}
+    legacy = %{"schema_version" => 1, "repositories" => []}
+
+    {:ok, registry, id} =
+      Koba.Workspaces.Registry.import_legacy(Koba.Workspaces.Registry.empty(), legacy, binding)
+
+    file = Koba.Workspaces.Registry.path(root)
+    :ok = Koba.Workspaces.Registry.save(file, registry)
+    {:ok, prior} = Koba.Workspaces.Registry.pin(registry, id)
+    {:ok, view, html} = live(%{conn | host: "localhost"}, ~p"/repositories")
+    assert has_element?(view, "#workspace-#{id}", id)
+    refute html =~ root
+
+    view
+    |> form("#workspace-repository-#{id}",
+      workspace_repository: %{repository: "example/new", root: "main"}
+    )
+    |> render_submit()
+
+    assert has_element?(view, "#workspace-#{id}", "example/new")
+    assert {:ok, changed} = Koba.Workspaces.Registry.load(file)
+    assert {:ok, %{version: version}} = Koba.Workspaces.Registry.pin(changed, id)
+    assert version != prior.version
+    assert {:ok, ^prior} = Koba.Workspaces.Registry.version(changed, id, prior.version)
+
+    render_hook(view, "workspace-repository", %{
+      "workspace_repository" => %{
+        "id" => id,
+        "version" => prior.version,
+        "root" => "main",
+        "repository" => "example/stale"
+      }
+    })
+
+    assert {:ok, ^changed} = Koba.Workspaces.Registry.load(file)
+  end
+
   test "K3-AC3 shows the counts of a repository and the totals", %{conn: conn} do
     repository = %{
       "path" => "app",

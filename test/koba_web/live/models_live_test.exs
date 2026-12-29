@@ -37,11 +37,124 @@ defmodule KobaWeb.ModelsLiveTest do
     assert Work.setting().models == models
   end
 
+  test "K70-AC6 configure a profile and inspect a step without starting an agent", %{conn: conn} do
+    {:ok, view, _} = live(conn, ~p"/models")
+    assert has_element?(view, "#profile-form")
+
+    view
+    |> form("#profile-form",
+      profile: %{
+        id: "review",
+        adapter: "claude-code",
+        account: "default",
+        node: "local",
+        models: ["haiku"],
+        actions: ["claude", "inspect"],
+        reserve: "25",
+        resume: "never"
+      }
+    )
+    |> render_submit()
+
+    assert has_element?(view, "[data-profile=review]", "Claude Code")
+
+    view
+    |> form("#profile-policy", policy: %{scope: "", ids: ["review"], budget: "100"})
+    |> render_submit()
+
+    view
+    |> form("#profile-preview",
+      request: %{
+        repository: "example/repo",
+        number: "12",
+        kind: "claude",
+        step: "2",
+        node: "local"
+      }
+    )
+    |> render_submit()
+
+    assert has_element?(view, "#profile-choice", "No eligible profile")
+    assert has_element?(view, "[data-exclusion=review]", "Unknown")
+    assert Work.runs("example/repo", 12) == []
+  end
+
+  test "K58 K70 a known clone leads to one local save and a step preview", %{conn: conn} do
+    :ok =
+      Koba.Workspace.observe(
+        fn ->
+          %{
+            repositories: [
+              %{
+                "path" => "repo",
+                "repository" => "example/repo",
+                "parent" => nil,
+                "submodule" => false,
+                "meta" => true,
+                "worktrees" => 0,
+                "commits" => %{}
+              }
+            ],
+            tickets: %{}
+          }
+        end,
+        fn -> {:ok, []} end
+      )
+
+    now = DateTime.utc_now(:second)
+
+    Koba.ApiFixture.run!(1, [finished_at: now], [
+      {2, "claude", "done", [asked_model: "haiku", model: "claude-haiku-4-5", finished_at: now]}
+    ])
+
+    {:ok, repos, _} = live(conn, ~p"/repositories")
+
+    {:ok, view, _} =
+      repos |> element("#repository-repo a", "Models") |> render_click() |> follow_redirect(conn)
+
+    assert has_element?(view, "#local-profile", "example/repo")
+    assert has_element?(view, "#local-profile", "haiku")
+    assert has_element?(view, "#provider-codex", "No verified runner")
+    assert has_element?(view, "#provider-cursor", "Manual")
+    assert Koba.Work.Profiles.list() == []
+    view |> form("#local-profile", setup: %{budget: "100"}) |> render_submit()
+
+    assert has_element?(view, "#profile-preview option[selected]", "example/repo")
+    refute has_element?(view, "#local-profile")
+    view |> form("#profile-preview", request: %{number: "12", step: "2"}) |> render_submit()
+    assert has_element?(view, "#profile-choice", "haiku")
+    assert has_element?(view, "#profile-choice", "Supported CLI")
+    assert Work.runs("example/repo", 12) == []
+  end
+
+  test "K70 an unknown local model has a reason before a profile exists", %{conn: conn} do
+    {:ok, view, _} = live(conn, ~p"/models")
+    assert has_element?(view, "#provider-claude-code", "No recent result")
+    refute has_element?(view, "#local-profile")
+
+    render_submit(view, "setup-local", %{
+      "setup" => %{"repository" => "example/repo", "model" => "haiku", "budget" => "100"}
+    })
+
+    assert Koba.Work.Profiles.list() == []
+  end
+
   test "K50-AC5 another device changes nothing", %{conn: conn} do
     {:ok, view, _} = live(%{conn | host: "evil.example"}, ~p"/models")
     refute has_element?(view, "#models-form button")
+    refute has_element?(view, "#profile-form")
+    refute has_element?(view, "#local-profile")
+    render_submit(view, "setup-local", %{"setup" => %{"model" => "haiku", "budget" => "100"}})
+    render_submit(view, "save-profile", %{"profile" => %{"id" => "other"}})
+    assert Koba.Work.Profiles.list() == []
     render_submit(view, "save", %{"models" => %{"2" => "haiku"}})
     assert Work.setting().models == %{}
+  end
+
+  test "K70 an unknown repository link cannot fall back to a different clone", %{conn: conn} do
+    {:ok, view, _} = live(conn, ~p"/models?repo=example/unknown")
+    assert has_element?(view, "#profile-repository-error")
+    refute has_element?(view, "#local-profile")
   end
 
   test "K50-AC7 the report has a row for each step and model", %{conn: conn} do

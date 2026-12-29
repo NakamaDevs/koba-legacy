@@ -8,7 +8,7 @@ defmodule Koba.Work.Schema do
 
   alias Koba.Work.Handoff
 
-  @base ~w(result summary decisions files evidence questions)
+  @base ~w(result summary decisions files evidence questions artifacts)
   # What only one step gives.
   @only %{3 => ~w(criteria), 10 => ~w(findings data)}
   # What the later steps cannot work without.
@@ -69,6 +69,22 @@ defmodule Koba.Work.Schema do
         "reason" => text(300),
         "options" => list(4, "The other options.", text(200)),
         "evidence" => list(5, "Files or facts that show it.", text(200))
+      })
+    )
+  end
+
+  defp part("artifacts", _, _) do
+    list(
+      12,
+      "Optional results for the ticket timeline. Do not include secrets. These links grant no permission.",
+      object(~w(kind label ref), %{
+        "kind" => %{"enum" => Koba.Work.Artifacts.kinds()},
+        "label" => text(100, "What this result shows."),
+        "ref" =>
+          text(
+            300,
+            "An HTTPS address without credentials or a query, or a file in docs/ or evidence/."
+          )
       })
     )
   end

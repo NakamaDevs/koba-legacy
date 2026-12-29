@@ -55,11 +55,19 @@ earlier one then names it.
 | [K52](k52-read-everything-through-mcp.md) | Read all that the pages show through MCP, the API, and the command | [#109](https://github.com/NakamaDevs/koba/issues/109) | `v0.31.0` |
 | [K53](k53-say-why-a-read-failed.md) | Say why a read failed | [#107](https://github.com/NakamaDevs/koba/issues/107) | part 1: `v0.29.0`, the rest: `v0.30.0` |
 | [K54](k54-queue-of-tickets.md) | Work through a queue of tickets | [#53](https://github.com/NakamaDevs/koba/issues/53) | `v0.31.0` |
+| [K55](k55-navigation.md) | Find daily work and configuration | [#120](https://github.com/NakamaDevs/koba/issues/120) | `v0.32.0` |
+| [K56](k56-restart-check.md) | Check the work at risk before an update | [#124](https://github.com/NakamaDevs/koba/issues/124) | `v0.32.0` |
+| [K57](k57-rex-inventory.md) | Compare clones across computers and roots | [#121](https://github.com/NakamaDevs/koba/issues/121) | `v0.32.0` |
+| [K58](k58-repository-preview.md) | Preview one repository | [#123](https://github.com/NakamaDevs/koba/issues/123) | `v0.32.0` |
+| [K59](k59-queue-recovery.md) | Recover a capacity check | [#133](https://github.com/NakamaDevs/koba/issues/133) | `v0.32.0` |
+| [K60](k60-cycle-overview.md) | Start on the current cycle | [#128](https://github.com/NakamaDevs/koba/issues/128) | `v0.32.0` |
+| [K83](k83-story-tools.md) | Check and format stories in Markdown | [#149](https://github.com/NakamaDevs/koba/issues/149) | `v0.32.0` |
+| [K84](k84-act-through-mcp.md) | Do all that the pages do through MCP, the API, and the command | [#53](https://github.com/NakamaDevs/koba/issues/53) | `v0.32.0` |
 
 ## Not written yet
 
-These issues have the status `Needs spec` on the [board](../project-board.md). The next free
-number is K55. Other branches have K40, K41, K44, K45, and K48.
+These issues have the status `Needs spec` on the [board](../project-board.md). Work on [#119](https://github.com/NakamaDevs/koba/issues/119) reserves K55 through K82.
+The next free number is K85. Other branches have K40, K41, K44, K45 and K48.
 
 | Issue | What the spec must decide |
 |---|---|

@@ -121,6 +121,13 @@ defmodule KobaWeb.TicketsLive do
         board: board,
         waiting: waiting,
         count: length(shown),
+        here:
+          choice_path(
+            "/tickets",
+            assigns.choice,
+            assigns.only,
+            if(assigns.all?, do: [all: true], else: [])
+          ),
         tickets: tickets
       )
 
@@ -247,7 +254,7 @@ defmodule KobaWeb.TicketsLive do
                 <.table_cell>
                   <p :if={@many?}><.repository_name repository={ticket.repository} /></p>
                   <.link
-                    navigate={ticket_path(ticket)}
+                    navigate={ticket_path(ticket, @here)}
                     class="font-medium underline-offset-4 hover:underline"
                   >
                     {number(ticket.number)} {ticket.title}
@@ -257,7 +264,9 @@ defmodule KobaWeb.TicketsLive do
                     <.question_line asking={Koba.Work.of(@work.asking, ticket)} />
                   </div>
                 </.table_cell>
-                <.table_cell><.state_badge finding={ticket.finding} /></.table_cell>
+                <.table_cell>
+                  <.state_badge finding={ticket.finding} board_status={ticket.board_status} />
+                </.table_cell>
                 <.table_cell><.step step={Koba.Work.step(@work.active, ticket)} /></.table_cell>
                 <.table_cell>
                   <.wait_label wait={ticket.finding.waiting_for} detail={missing(ticket.finding)} />

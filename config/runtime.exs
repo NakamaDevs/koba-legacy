@@ -75,6 +75,8 @@ if config_env() in [:dev, :local] do
 end
 
 if config_env() == :dev do
+  config :koba, :tidewave, System.get_env("KOBA_TIDEWAVE") == "1"
+
   # The file watcher gives full paths.
   here = Regex.escape(File.cwd!())
 
@@ -91,6 +93,45 @@ if config_env() == :dev do
         ~r"^#{here}/lib/koba_web/(controllers|live|components)/.*\.(ex|heex)$"E
       ]
     ]
+end
+
+# The clients of the tests are on this computer, and a test of the private site has its own list.
+if config_env() == :test, do: config(:koba, private_site_peers: [{127, 0, 0, 1}])
+
+# The exact addresses that can connect to the server, usually only its proxy. An empty list refuses all of
+# them. `koba eval` for the migrations is no server. See docs/specs/k81-private-site.md.
+if config_env() == :prod and System.get_env("KOBA_SERVER") == "true" do
+  text = System.get_env("KOBA_PRIVATE_SITE_PEERS", "")
+  parts = if String.trim(text) == "", do: [], else: String.split(text, ",")
+
+  peers =
+    for part <- parts do
+      part = String.trim(part)
+
+      # Erlang also reads forms such as 0xac.20.0.2, so an IPv4 address must be the same after the read.
+      with true <- part =~ ~r/\A[0-9a-fA-F:.]+\z/,
+           {:ok, address} <- :inet.parse_strict_address(String.to_charlist(part)),
+           true <- tuple_size(address) == 8 or to_string(:inet.ntoa(address)) == part,
+           # An IPv4 address in the form of IPv6 is the IPv4 address.
+           address =
+             (case address do
+                {0, 0, 0, 0, 0, 0xFFFF, _, _} -> :inet.ipv4_mapped_ipv6_address(address)
+                _ -> address
+              end),
+           # No open address, group of computers, or broadcast.
+           false <- address == {0, 0, 0, 0, 0, 0, 0, 0},
+           false <-
+             tuple_size(address) == 4 and (elem(address, 0) == 0 or elem(address, 0) >= 224),
+           false <- tuple_size(address) == 8 and elem(address, 0) >= 0xFF00 do
+        address
+      else
+        _ ->
+          raise "KOBA_PRIVATE_SITE_PEERS is wrong. It needs exact IP addresses, with a comma between them. " <>
+                  "A range, a name, a port, and an address for all computers are not possible."
+      end
+    end
+
+  config :koba, private_site_peers: Enum.uniq(peers)
 end
 
 if config_env() == :prod do

@@ -5,7 +5,7 @@ defmodule Koba.Api.Pages.Places do
   """
 
   alias Koba.Api.{Answer, Size}
-  alias Koba.Computers.Connections
+  alias Koba.Computers.{Connections, Inventory}
 
   alias Koba.{
     Board,
@@ -23,7 +23,8 @@ defmodule Koba.Api.Pages.Places do
   }
 
   alias Koba.Tasks.Catalog
-  alias Koba.Work.{Heavy, Models, Queue}
+  alias Koba.Inspection.Location
+  alias Koba.Work.{Capacity, Heavy, History, Models, Queue}
 
   # The most plans, and the most notifications, that the page has.
   @plans 20
@@ -33,11 +34,28 @@ defmodule Koba.Api.Pages.Places do
     with {:ok, answer} <- Answer.ticket(repository, number),
          {:ok, ticket} <- Board.ticket(repository, Answer.number(number)) do
       {steps, run} = Map.pop(answer.run || %{}, :steps)
+      runs = Work.runs(repository, ticket.number)
+      history = History.read(runs)
+      outcome = Koba.Delivery.Outcome.for_ticket(ticket, history)
+      checks = if outcome.workflow, do: outcome.workflow.steps, else: []
+      destinations = if is_list(outcome.targets), do: outcome.targets, else: []
+
+      artifacts =
+        for row <- history,
+            item <- row.items,
+            do: Map.merge(item, %{attempt_id: row.id, run_id: row.run_id, step: row.step})
 
       summary =
         answer
         |> Map.drop([:pulls, :questions, :earlier_runs, :closed_questions])
-        |> Map.put(:run, if(answer.run, do: Map.put(run, :message, message(repository, ticket))))
+        |> Map.put(:outcome, Map.take(outcome, [:last, :recovered]))
+        |> Map.put(:checks, outcome.workflow && Map.drop(outcome.workflow, [:steps]))
+        |> Map.put(:delivery_unavailable, outcome.targets == :invalid)
+        |> Map.put(:rex_location, if(run = List.first(runs), do: Location.read(run)))
+        |> Map.put(
+          :run,
+          if(answer.run, do: Map.put(run, :message, List.first(runs) && hd(runs).message))
+        )
 
       {:ok, summary,
        [
@@ -45,15 +63,15 @@ defmodule Koba.Api.Pages.Places do
          {"steps", Size.part(steps || [])},
          {"pulls", Size.part(answer.pulls)},
          {"earlier_runs", Size.part(answer.earlier_runs)},
+         {"history", Size.part(history, &Map.delete(&1, :items))},
+         {"artifacts", Size.part(artifacts)},
+         {"checks", Size.part(checks)},
+         {"destinations", Size.part(destinations)},
          {"local_work", Size.part(ticket.work, &local_work/1)}
        ]}
     else
       _ -> {:error, :not_found}
     end
-  end
-
-  defp message(repository, ticket) do
-    with [run | _] <- Work.runs(repository, ticket.number), do: run.message
   end
 
   defp local_work(work),
@@ -200,7 +218,11 @@ defmodule Koba.Api.Pages.Places do
     server? = Koba.ServerMode.on?()
     # On a server, the page has no heavy steps, because no agent works there.
     working = if server?, do: [], else: Heavy.working()
-    waiting = if server?, do: [], else: Enum.map(Heavy.waiting(), &{&1, &1.step})
+    waiting = if server?, do: [], else: Heavy.waiting()
+
+    capacity =
+      if !server?, do: Capacity.summary(Heavy.measure(), Heavy.limits(setting), working, waiting)
+
     queue = if !server?, do: Queue.view()
 
     summary = %{
@@ -208,19 +230,23 @@ defmodule Koba.Api.Pages.Places do
       questions: map_size(asking),
       default_place: setting.place,
       default_server: setting.server,
-      heavy_places: setting.heavy_steps,
+      heavy_places: capacity && capacity.maximum,
+      capacity: capacity,
       heavy_working: length(working),
       heavy_waiting: length(waiting),
-      load: if(!server?, do: Heavy.load()),
-      load_limit: setting.load_limit || Heavy.default_load(),
+      load: capacity && capacity.load,
+      load_limit: capacity && capacity.load_limit,
       server: server?,
       queue: queue && Queue.state_text(queue),
+      queue_capacity: queue && queue.capacity,
       queue_cost_today: queue && queue.cost,
       queue_cost_limit: queue && queue.limit
     }
 
+    waits = Enum.map(waiting, &{&1, &1.step})
+
     heavy =
-      for {state, steps} <- [works: working, waits: waiting], {run, step} <- steps do
+      for {state, steps} <- [works: working, waits: waits], {run, step} <- steps do
         %{
           state: state,
           repository: run.repository,
@@ -398,7 +424,10 @@ defmodule Koba.Api.Pages.Places do
     connected = Connections.list()
 
     {:ok, %{computers: length(computers), connected: length(connected)},
-     [{"computers", Size.part(computers, &computer(&1, connected))}]}
+     [
+       {"computers", Size.part(computers, &computer(&1, connected))},
+       {"targets", Size.part(Inventory.rows(computers, connected))}
+     ]}
   end
 
   def computer(%{"id" => id}) do

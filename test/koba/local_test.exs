@@ -182,6 +182,66 @@ defmodule Koba.LocalTest do
     keeper
   end
 
+  test "K56-AC1 the check reads the running release without a build or a restart", context do
+    started!(context)
+    before = {log(context), File.read!(file(context, "koba.pid")), File.ls!(context.folder)}
+    look!(context, context.old, %{rex: 4, flow: 2})
+    assert {text, 0} = local(context, ["check"])
+    assert text =~ context.old
+    assert text =~ "Open runs in Rex: 4"
+    assert text =~ "Durable headless runs: 2"
+    assert text =~ "ends no work"
+    refute text =~ "invented-secret"
+    look!(context, context.old, %{})
+    assert {text, 0} = local(context, ["check"])
+    assert text =~ "Open runs in Rex: unknown"
+
+    assert before ==
+             {log(context), File.read!(file(context, "koba.pid")), File.ls!(context.folder)}
+  end
+
+  test "K56-AC2 a safe update refuses work at risk before and after the build", context do
+    started!(context)
+    risk = %{work: ["A review ends"]}
+    version!(context, "2.0.0", risk)
+    look!(context, context.old, risk)
+    before = log(context)
+    assert {text, 1} = local(context, ["check"])
+    assert text =~ "A review ends"
+    assert {text, 1} = local(context, ["update", "v2.0.0", "--safe"])
+    assert text =~ "A review ends"
+    assert before == log(context)
+    assert {_, 2} = local(context, ["update", "--safe", "--yes"])
+    look!(context, context.old, %{})
+    assert {text, 1} = local(context, ["update", "v2.0.0", "--safe"])
+    assert text =~ "A review ends"
+    assert page(context) =~ context.old
+    refute log(context) =~ "term "
+  end
+
+  test "K56-AC2 a safe update can switch without a question when work can continue", context do
+    started!(context)
+    look!(context, context.old, %{rex: 3, flow: 1})
+    new = version!(context, "1.2.0", %{rex: 3, flow: 1})
+    assert {text, 0} = local(context, ["update", "v1.2.0", "--safe"])
+    assert text =~ "Open runs in Rex: 3"
+    assert text =~ "Durable headless runs: 1"
+    refute text =~ "yes or no"
+    assert page(context) =~ "Koba #{new}"
+  end
+
+  test "K56-AC3 a missing, unreadable or incompatible version cannot pass", context do
+    assert {_, 1} = local(context, ["check"])
+    refute File.exists?(file(context, "current"))
+    started!(context)
+    look!(context, context.old, %{unknown: [1]})
+    assert {_, 1} = local(context, ["check"])
+    File.write!(file(context, "versions/#{context.old}/look"), "{}")
+    assert {_, 1} = local(context, ["check"])
+    assert page(context) =~ context.old
+    refute log(context) =~ "term "
+  end
+
   test "K51-AC3 the update changes to the newest release, and shows the time", context do
     started!(context)
     new = version!(context, "1.1.0")
@@ -289,6 +349,23 @@ defmodule Koba.LocalTest do
     look!(context, context.old, %{unknown: [7], flow: 1})
     assert {text, 1} = local(context, ["back", "--yes"])
     assert text =~ "Stop their runs first. Nothing changed."
+    refute log(context) =~ "createdb"
+  end
+
+  test "K51-AC7 the way back stops when the headless steps are unknown", context do
+    started!(context)
+    version!(context, "1.1.0", %{new: [7]})
+    assert {_, 0} = local(context, ["update"])
+    look!(context, context.old, %{unknown: [7]})
+    look = file(context, "versions/#{context.old}/look")
+
+    File.write!(
+      look,
+      look |> File.read!() |> Jason.decode!() |> Map.delete("flow") |> Jason.encode!()
+    )
+
+    assert {text, 1} = local(context, ["back", "--yes"])
+    assert text =~ "cannot count the headless steps. Nothing changed."
     refute log(context) =~ "createdb"
   end
 

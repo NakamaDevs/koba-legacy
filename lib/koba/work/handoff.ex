@@ -6,7 +6,7 @@ defmodule Koba.Work.Handoff do
   examples in `test/support/handoffs.json` go through both.
   """
 
-  alias Koba.Work.Question
+  alias Koba.Work.{Artifacts, Question}
 
   @limit 6_000
   @results ~w(done nothing_to_do changes_needed failed)
@@ -93,6 +93,7 @@ defmodule Koba.Work.Handoff do
         summary(data["summary"]) ++
         list(data["decisions"], "decisions", 20, &decision/2) ++
         list(data["files"], "files", 100, &file/2) ++
+        list(Map.get(data, "artifacts", []), "artifacts", 12, &artifact/2) ++
         list(data["evidence"], "evidence", 40, &evidence/2) ++
         list(data["criteria"], "criteria", 40, &criterion/2) ++
         list(data["findings"], "findings", 20, &finding/2) ++
@@ -189,6 +190,20 @@ defmodule Koba.Work.Handoff do
   end
 
   defp evidence(_, at), do: ["#{at} is not an object"]
+
+  defp artifact(%{} = value, at) do
+    kind = if value["kind"] in Artifacts.kinds(), do: [], else: ["#{at}.kind is not supported"]
+    ref = text(value["ref"], "#{at}.ref", 300)
+
+    ref =
+      if ref == [] and not Artifacts.safe?(value["ref"]),
+        do: ["#{at}.ref is not a safe reference"],
+        else: ref
+
+    kind ++ text(value["label"], "#{at}.label", 100) ++ ref
+  end
+
+  defp artifact(_, at), do: ["#{at} is not an object"]
 
   defp criterion(%{} = criterion, at) do
     identifier(criterion["id"], "#{at}.id") ++
@@ -310,7 +325,8 @@ defmodule Koba.Work.Handoff do
       end
 
     data
-    |> Map.take(~w(result summary files data) ++ @lists)
+    |> Map.take(~w(result summary files data artifacts) ++ @lists)
+    |> Map.replace_lazy("artifacts", &each(&1, ~w(kind label ref)))
     |> Map.merge(%{
       "decisions" => each(data["decisions"], ~w(text reason options evidence)),
       "evidence" => each(data["evidence"], ~w(criterion test command checked text)),

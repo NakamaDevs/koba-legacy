@@ -73,6 +73,9 @@ defmodule Koba.Application do
         do: [
           # A review can be due at once, and its model needs this process.
           {Task.Supervisor, name: Koba.Work.Programs},
+          {Keeper, Koba.Work.Sampler},
+          {Keeper, Koba.Analytics.Collector},
+          {Keeper, Koba.Workflow.Continuation},
           {Keeper, Koba.Tasks.Supervisor},
           {Keeper, Koba.Tasks.Watcher},
           {Keeper, Koba.Work.Server},

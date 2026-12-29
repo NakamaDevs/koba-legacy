@@ -199,17 +199,80 @@ defmodule Koba.WatchTest do
     File.chmod!(path, 0o755)
   end
 
-  test "K23-AC39 a program that hangs starts one more time, and no session corrects it",
+  test "K23-AC39 a hung program with an unknown effect keeps the original claim",
        %{root: root} do
     # The start of the program is a part of this time.
     limits(%{tool: 3})
     program!(root, "slow", "echo x >> '#{root}/slow.log'; exec sleep 1000")
     instructions!(root, %{".koba/steps/02.md" => "Program: slow"})
     run = start!("headless")
-    run = look_for(run.id, &asks?/1, 600)
-    assert [%{kind: "program"}, %{kind: "program"}] = attempts(run)
-    assert hd(attempts(run)).message =~ "The program did not end in 3 seconds."
-    assert read(root, "slow.log") == "x\nx\n"
+    run = look_for(run.id, &(&1.state == "waits"), 600)
+    assert [%{kind: "program", state: "waits", finished_at: nil} = attempt] = attempts(run)
+    assert attempt.proof["recovery_hold"]
+    assert attempt.proof["program_launch"]["effect"] == "unknown"
+    assert attempt.proof["program_launch"]["operation_id"] == attempt.id
+    assert attempt.message =~ "The program did not end in 3 seconds."
+    assert run.message =~ "result is unknown"
+    assert stays(run, 5) == [attempt]
+    assert read(root, "slow.log") == "x\n"
+    refute File.exists?(Path.join(root, "turns"))
+  end
+
+  defp start_report(root, block_again \\ false) do
+    limits(%{tool: 3})
+
+    program!(root, "perl", """
+    case "$1:$2" in
+      */program.pl:run)
+        echo x >> '#{root}/report-runs'
+        if [ ! -e '#{root}/blocked' ] || #{block_again}; then
+          touch '#{root}/blocked'
+          exec sleep 1000
+        fi ;;
+    esac
+    exec /usr/bin/perl "$@"
+    """)
+
+    run =
+      Koba.ApiFixture.run!(7,
+        mode: "steps",
+        step: 20,
+        folder: ".",
+        branch: "main",
+        clone: Path.join(root, "workspace/repo")
+      )
+
+    assert :ok = Koba.Work.Server.launch(run, 20)
+    wait_until(fn -> File.exists?(Path.join(root, "blocked")) end)
+    run
+  end
+
+  test "K23-AC39 a hung read resumes the same report once without a question", %{root: root} do
+    run = start_report(root)
+    run = look_for(run.id, &(&1.state == "waits"), 600)
+    assert [%{kind: "program", state: "done", proof: proof}] = attempts(run)
+    assert proof["program_launch"]["effect"] == "read"
+    assert proof["read_retry"] == 1
+    assert Questions.open(run) == []
+    assert read(root, "report-runs") == "x\nx\n"
+    assert run.step == 20
+  end
+
+  test "another hang cannot reset the retry budget", %{root: root} do
+    run = start_report(root, true)
+    run = look_for(run.id, &(&1.state == "waits"), 600)
+    assert [%{proof: %{"read_retry" => 1, "recovery_hold" => true}}] = attempts(run)
+    assert :ok = Runner.resume(run)
+    assert read(root, "report-runs") == "x\nx\n"
+  end
+
+  test "a changed revision cannot use a previous claim", %{root: root} do
+    run = start_report(root)
+    Koba.GitFixture.commit!(run.clone, "The revision changed.")
+    run = look_for(run.id, &(&1.state == "waits"), 600)
+    assert [%{proof: %{"recovery_hold" => true} = proof}] = attempts(run)
+    refute proof["read_retry"]
+    assert read(root, "report-runs") == "x\n"
   end
 
   test "K23-AC39 a repository gives a program more time", %{root: root} do

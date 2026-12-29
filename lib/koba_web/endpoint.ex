@@ -47,6 +47,20 @@ defmodule KobaWeb.Endpoint do
   # Before the check of the migrations, because it also asks the database.
   plug KobaWeb.DatabaseDown
 
+  if Application.compile_env!(:koba, :build) == :dev do
+    plug :development_tools
+
+    defp development_tools(conn, _opts) do
+      enabled = Application.get_env(:koba, :tidewave, false)
+
+      if KobaWeb.Access.dev_tools?(conn, :dev, enabled, Koba.ServerMode.on?()) do
+        Tidewave.call(conn, Tidewave.init([]))
+      else
+        conn
+      end
+    end
+  end
+
   # Code reloading can be explicitly enabled under the
   # :code_reloader configuration of your endpoint.
   if code_reloading? do
@@ -73,10 +87,12 @@ defmodule KobaWeb.Endpoint do
   plug Plug.Session, @session_options
   plug KobaWeb.Router
 
-  # A socket runs before the first plug, so these checks are here. The first one is only for a server.
+  # A socket runs before the first plug, so these checks are here. The first two are only for a server.
   def call(conn, options) do
-    KobaWeb.Guard.call(conn, fn conn ->
-      KobaWeb.ComputerAccess.call(conn, &super(&1, options))
+    KobaWeb.PrivateAccess.call(conn, fn conn ->
+      KobaWeb.Guard.call(conn, fn conn ->
+        KobaWeb.ComputerAccess.call(conn, &super(&1, options))
+      end)
     end)
   end
 end

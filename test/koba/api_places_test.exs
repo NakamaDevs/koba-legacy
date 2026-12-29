@@ -167,7 +167,7 @@ defmodule Koba.ApiPlacesTest do
     assert render(view) =~ "Add a search"
   end
 
-  test "K52-AC11 the agents, the heavy steps, and the models", %{conn: conn} do
+  test "K52-AC11 K61-AC4 K61-AC5 the agents, the heavy steps, and the models", %{conn: conn} do
     run!(1, [mode: "steps"], [{12, "program", "working", []}])
 
     waits = [
@@ -196,8 +196,17 @@ defmodule Koba.ApiPlacesTest do
 
     start_supervised!({Task.Supervisor, name: Koba.Work.Programs})
     {:ok, view, _} = live(conn, "/agents")
-    assert has_element?(view, "#heavy-places", "1 work now, for #{places} places")
+    assert %{"running" => 1, "maximum" => ^places, "waiting" => 1} = answer["summary"]["capacity"]
+    assert has_element?(view, "#heavy-places", "1 running")
+    assert has_element?(view, "#capacity-ceiling", to_string(places))
     assert has_element?(view, "#heavy [data-heavy=waits]", "example/repo #2")
+    run!(4, [mode: "steps", server: "other"], [{9, "program", "working", []}])
+
+    assert [%{"server" => "other", "running" => 1, "available" => 0}] =
+             page("agents")["summary"]["capacity"]["remote"]
+
+    {:ok, view, _} = live(conn, "/agents")
+    assert has_element?(view, "[data-capacity-server=other]", "No readings")
 
     :ok = Work.Models.save(%{"2" => "haiku", "better" => "opus"}, true)
     answer = page("models")
@@ -378,6 +387,16 @@ defmodule Koba.ApiPlacesTest do
       )
 
     answer = page("computers")
+
+    assert [
+             %{
+               "computer_id" => ^id,
+               "root" => "work",
+               "folder" => "work/app",
+               "status" => "offline",
+               "copies" => 1
+             }
+           ] = answer["parts"]["targets"]
 
     assert [%{"id" => ^id, "name" => "laptop", "connected" => false, "clones" => 1}] =
              answer["parts"]["computers"]

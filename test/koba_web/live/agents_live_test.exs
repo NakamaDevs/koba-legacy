@@ -53,7 +53,7 @@ defmodule KobaWeb.AgentsLiveTest do
     assert has_element?(view, "#agent [data-work-state=stopped]")
   end
 
-  test "K46-AC13 the heavy steps, the load, and their settings", %{conn: conn} do
+  test "K46-AC13 K61-AC4 K61-AC5 K61-AC7 capacity and execution settings", %{conn: conn} do
     now = DateTime.utc_now()
 
     run =
@@ -79,11 +79,27 @@ defmodule KobaWeb.AgentsLiveTest do
     assert has_element?(view, "#heavy [data-heavy=waits]", "waits for its turn")
     assert has_element?(view, "[data-run='#{run.id}'] [data-phase=queued]", "in the queue")
     assert has_element?(view, "#heavy-load")
+    assert has_element?(view, "#capacity-state[data-cause=ready]")
+    assert has_element?(view, "#capacity-cpu", "0%")
+    assert has_element?(view, "#queue")
+    refute has_element?(view, "#places-form")
+    refute has_element?(view, "#heavy-form")
+    refute has_element?(view, "#queue-cost")
+
+    render_patch(view, ~p"/agents?view=settings")
+    assert has_element?(view, "#places-form")
+    assert has_element?(view, "#queue-cost")
+    refute has_element?(view, "#queue")
+    refute has_element?(view, "#agents")
+    refute has_element?(view, "#heavy [data-heavy=waits]")
+    assert has_element?(view, "details#capacity-settings:not([open]) #heavy-form")
     view |> form("#heavy-form", heavy: %{places: "3", load: "70"}) |> render_submit()
-    assert has_element?(view, "#heavy-places", "for 3 places")
+    assert has_element?(view, "#capacity-ceiling", "3")
     assert %{heavy_steps: 3, load_limit: 70, place: "headless"} = Work.setting()
     view |> form("#heavy-form", heavy: %{places: "0", load: ""}) |> render_submit()
     assert %{heavy_steps: 3, load_limit: 70} = Work.setting()
+    view |> form("#heavy-form", heavy: %{places: "", load: ""}) |> render_submit()
+    assert %{heavy_steps: nil, load_limit: nil} = Work.setting()
 
     {:ok, view, _} = live(conn, ~p"/tickets/example/repo/1")
     assert has_element?(view, "#agent-state [data-phase=queued]")
@@ -137,6 +153,7 @@ defmodule KobaWeb.AgentsLiveTest do
     view |> element("#queue-line-#{lines["2"]} [phx-click=queue-remove]") |> render_click()
     refute has_element?(view, "#queue-later")
 
+    render_patch(view, ~p"/agents?view=settings")
     view |> form("#queue-cost", cost: "12,5") |> render_submit()
     assert Work.setting().day_cost == 12.5
     view |> form("#queue-cost", cost: "much") |> render_submit()
@@ -144,6 +161,7 @@ defmodule KobaWeb.AgentsLiveTest do
     view |> form("#queue-cost", cost: "") |> render_submit()
     assert Work.setting().day_cost == nil
 
+    render_patch(view, ~p"/agents")
     view |> element("#queue-start") |> render_click()
     assert has_element?(view, "#queue-state[data-queue=on]", "The queue works")
     view |> element("#queue-pause") |> render_click()
@@ -194,7 +212,7 @@ defmodule KobaWeb.AgentsLiveTest do
   end
 
   test "K17-AC2 K17-AC5 the default place, and the terminal", %{conn: conn, root: root} do
-    {:ok, view, _} = live(conn, ~p"/agents")
+    {:ok, view, _} = live(conn, ~p"/agents?view=settings")
     _ = :sys.get_state(view.pid)
     wait_until(fn -> has_element?(view, "[data-server=mini]") end)
 
@@ -220,14 +238,19 @@ defmodule KobaWeb.AgentsLiveTest do
     wait_until(fn -> has_element?(view, "[data-screen]", "1. Yes") end)
     # The session of a step takes no keys, but an agent with one conversation does.
     refute has_element?(view, "#agent button[phx-value-key]")
-    Work.update(Work.get(run.id), mode: "single")
+    assert :ok = Work.stop(run)
+    {:ok, ticket} = Koba.Board.ticket("example/repo", 1)
+    {:ok, conversation} = Work.start(ticket, %{"place" => "rex", "server" => "mini"})
+    wait_for(conversation.id, & &1.block)
+    {:ok, view, _} = live(conn, ~p"/tickets/example/repo/1")
+    view |> element("#agent button", "Show the terminal") |> render_click()
     wait_until(fn -> has_element?(view, "#agent button[phx-value-key='1']") end)
     view |> element("#agent button[phx-value-key='1']") |> render_click()
     assert read(root, "rex.log") =~ "-S mini send-key -s session:1 -b block:1 1\n"
   end
 
   test "K20-AC1 the page says that the default place is also for plans and reports", %{conn: conn} do
-    {:ok, view, _} = live(conn, ~p"/agents")
+    {:ok, view, _} = live(conn, ~p"/agents?view=settings")
     assert has_element?(view, "#places", "also for plans and for the reports of reviews")
     assert has_element?(view, "#places", "always on this computer")
   end

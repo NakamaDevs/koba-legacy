@@ -1,12 +1,13 @@
 defmodule Koba.Api.Tools do
   @moduledoc """
-  The actions behind the tools of MCP: five that read, and `start`. They call the same functions as the
+  The actions behind the tools of MCP: five that read, `start`, and `act`. They call the same functions as the
   API, and `Koba.Api.ToolInput` checks their arguments before. See `docs/specs/k33-use-koba-through-mcp.md`,
-  and `docs/specs/k52-read-everything-through-mcp.md` for `page` and for the size of an answer.
+  and `docs/specs/k52-read-everything-through-mcp.md` for `page` and for the size of an answer,
+  and `docs/specs/k84-act-through-mcp.md` for `act`.
   """
   use Ash.Resource, domain: Koba.Api
 
-  alias Koba.Api.{Act, Answer, Fault, Pages, Refused, Size}
+  alias Koba.Api.{Act, Actions, Answer, Fault, Pages, Refused, Size}
 
   # Without this, Ash removes the spaces of a text, and makes nil from a blank one.
   @as_it_is [trim?: false, allow_empty?: true]
@@ -133,6 +134,17 @@ defmodule Koba.Api.Tools do
         {ticket, fields} = Map.split(arguments, [:repository, :number])
         fields = for {name, value} <- fields, value != nil, into: %{}, do: {"#{name}", value}
         answer(fn -> Act.start(ticket.repository, ticket.number, fields) end)
+      end
+    end
+
+    action :act, :map do
+      argument :name, :string,
+        description: "The action. Without it, the answer is the list of them with their fields"
+
+      argument :fields, :map, description: "The fields of the action, by name"
+
+      run fn %{arguments: arguments}, _context ->
+        answer(fn -> Actions.run(arguments[:name], arguments[:fields]) end)
       end
     end
   end

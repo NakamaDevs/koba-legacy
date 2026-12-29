@@ -15,13 +15,15 @@ use Time::HiRes qw(sleep time);
 
 my $usage = <<'END';
 Usage:
-  mise run local:update [VERSION] [--yes]   builds the newest release, or VERSION, and changes to it
+  mise run local:check                      shows what a restart can interrupt, without a build
+  mise run local:update [VERSION] [--safe|--yes]   builds a release and changes to it
   mise run local:start                      starts Koba, and keeps it in work. Ctrl-C ends it
   mise run local:restart [--yes]            starts the same version again
   mise run local:back [--yes]               goes to the version before
   mise run local:status                     shows the versions
 
 VERSION is a release such as v0.29.0, or a commit. --yes agrees to the end of the work that the command shows.
+--safe requires a running release. It refuses to interrupt known work. It cannot be combined with --yes.
 The folder is ~/.koba/local, or the value of KOBA_LOCAL.
 END
 
@@ -361,6 +363,33 @@ sub show_work {
     return scalar @work;
 }
 
+# A previous release can omit the Rex count. It must still know the work at risk.
+sub checked_look {
+    my ($name) = @_;
+    my $look = eval { look($name) };
+    fail("Koba $name cannot report the restart risk. Nothing changed.")
+        unless ref($look) eq 'HASH' && ref($look->{work}) eq 'ARRAY'
+            && ref($look->{new}) eq 'ARRAY' && ref($look->{unknown}) eq 'ARRAY'
+            && defined $look->{flow} && $look->{flow} =~ /\A\d+\z/;
+    return $look;
+}
+
+sub check {
+    my $name = current() // fail('There is no installed release. Nothing changed.');
+    my $pid = koba_pid();
+    fail('The installed release does not answer. Nothing changed.')
+        unless $pid && answers($name);
+    my $look = checked_look($name);
+    fail('The database does not match the running release. Nothing changed.')
+        if @{ $look->{new} } || @{ $look->{unknown} };
+    fail('The release changed during the check. Check again.')
+        unless (current() // '') eq $name && (koba_pid() // 0) == $pid && answers($name);
+    say_("Koba $name answers now. This check does not reserve a restart.");
+    say_('Open runs in Rex: ' . ($look->{rex} // 'unknown'));
+    say_("Durable headless runs: $look->{flow}");
+    fail('A restart can interrupt work. Wait and check again.') if show_work($look);
+}
+
 sub one_at_a_time {
     fail('Koba is not here yet. Use: mise run local:update') unless -d $folder;
     lock_('command', LOCK_EX | LOCK_NB) or fail('another update or way back works now');
@@ -492,17 +521,20 @@ sub change {
 }
 
 sub update {
-    my ($yes, $wanted) = @_;
+    my ($yes, $safe, $wanted) = @_;
+    check() if $safe;
     prepare();
     one_at_a_time();
     settings();
     my $name = build($wanted);
     my $old = current();
     database_there();
-    my $look = look($name) // fail("Koba $name cannot read the database. Nothing changed.");
+    my $look = $safe ? checked_look($name) : look($name);
+    fail("Koba $name cannot read the database. Nothing changed.") unless $look;
     fail("the database is newer than Koba $name. To go back with its data, use: mise run local:back") if @{ $look->{unknown} };
 
     if (!keeper()) {
+        fail('The keeper stopped. The release did not change.') if $safe;
         remember($old, undef) if defined $old && $old ne $name;
         put('current', "$name\n");
         clean();
@@ -511,7 +543,11 @@ sub update {
     }
     if ($name eq $old && koba_pid()) { say_("Koba $name works already."); return }
     say_(@{ $look->{new} } ? 'New migrations: ' . join(', ', @{ $look->{new} }) : 'There are no new migrations.');
-    agree($yes, "Change to Koba $name now?") if show_work($look);
+    if (show_work($look)) {
+        fail('A restart can interrupt work. The release did not change.') if $safe;
+        agree($yes, "Change to Koba $name now?");
+    }
+    check() if $safe;
     change($name, $look);
     clean();
 }
@@ -539,6 +575,9 @@ sub back {
     if ($restore) {
         fail("the database is newer than Koba $name, and there is no backup for it. Nothing changed.")
             unless $to->{backup} && -s $to->{backup};
+        # An unknown number is not zero.
+        fail("Koba $name cannot count the headless steps. Nothing changed.")
+            unless defined $look->{flow} && $look->{flow} =~ /\A\d+\z/;
         # The version before does not know these steps, and would start them a second time.
         fail("$look->{flow} headless steps go on without Koba. Stop their runs first. Nothing changed.") if $look->{flow};
         say_("The database goes back to $to->{at}. Koba $name does not have what changed after this time.");
@@ -681,9 +720,12 @@ sub keep {
 }
 
 my $yes = grep { $_ eq '--yes' } @ARGV;
-my ($command, @words) = grep { $_ ne '--yes' } @ARGV;
+my $safe = grep { $_ eq '--safe' } @ARGV;
+my ($command, @words) = grep { $_ ne '--yes' && $_ ne '--safe' } @ARGV;
 $command //= '';
-if ($command eq 'update' && @words <= 1) { update($yes, @words) }
+if ($safe && ($yes || $command ne 'update')) { print STDERR $usage; exit 2 }
+if ($command eq 'check' && !@words && !$yes) { check() }
+elsif ($command eq 'update' && @words <= 1) { update($yes, $safe, @words) }
 elsif ($command eq 'start' && !@words && !$yes) { start() }
 elsif ($command eq 'restart' && !@words) { restart($yes) }
 elsif ($command eq 'back' && !@words) { back($yes) }

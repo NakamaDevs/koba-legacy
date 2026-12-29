@@ -15,6 +15,17 @@ defmodule Koba.CommandTest do
     assert {_, 127} = Command.run(["no-such-program"])
   end
 
+  test "delivers output chunks as well as the complete output" do
+    owner = self()
+
+    assert {"hello\n", 0} =
+             Command.run(["sh", "-c", "printf 'hello\\n'"],
+               chunk: fn text -> send(owner, {:chunk, text}) end
+             )
+
+    assert_receive {:chunk, "hello\n"}
+  end
+
   test "the PATH in the variables finds the program" do
     folder = Path.join(System.tmp_dir!(), "command-#{System.unique_integer([:positive])}")
     File.mkdir!(folder)

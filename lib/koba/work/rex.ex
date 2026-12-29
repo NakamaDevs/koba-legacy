@@ -69,74 +69,161 @@ defmodule Koba.Work.Rex do
 
   @doc "Starts a program in a new session, in the environment of the owner's shell."
   def new(server, label, command) do
-    # A second server of Koba, for a test, must not look like the real one in Rex.
-    label = Application.get_env(:koba, :session_prefix, "") <> label
+    case new_checked(server, label, command) do
+      {:unknown, message} -> {:error, message}
+      result -> result
+    end
+  end
 
-    with {:ok, text} <- run(["new", label, "--interactive", "--json", "--" | command], server),
-         {:ok,
-          %{"session_id" => session, "initial_windows" => [%{"block_ids" => [block | _]} | _]}} <-
-           decode(text) do
-      {:ok, session, block}
-    else
-      {:error, %Jason.DecodeError{}} -> {:error, "Rex gave an answer that Koba does not know"}
-      {:ok, _} -> {:error, "Rex gave an answer that Koba does not know"}
+  @doc "Starts a session and distinguishes an unknown result from a failure before launch."
+  def new_checked(server, label, command) do
+    case new_location(server, label, command) do
+      {:ok, session, _window, block} -> {:ok, session, block}
       error -> error
     end
   end
 
-  @doc """
-  Starts a program in a new tab of the session of the ticket, and does not move the focus of the
-  owner. Without a session, or when the owner closed it, this makes one. The tab stays after its
-  program.
-  """
+  @doc "The same launch with the complete location, including the initial window."
+  def new_location(server, label, command) do
+    label = Application.get_env(:koba, :session_prefix, "") <> label
+
+    with {:ok, text} <-
+           creation(["new", label, "--interactive", "--json", "--" | command], server),
+         {:ok,
+          %{
+            "session_id" => session,
+            "initial_windows" => [%{"window_id" => window, "block_ids" => [block]}]
+          }} <-
+           decode(text),
+         true <- Enum.all?([session, window, block], &valid_id?/1) do
+      {:ok, session, window, block}
+    else
+      {:error, message} when is_binary(message) -> {:error, message}
+      {:unknown, message} -> {:unknown, message}
+      _ -> {:unknown, "Rex gave an answer that Koba does not know"}
+    end
+  end
+
+  defp valid_id?(value),
+    do: is_binary(value) and value =~ ~r/\A[A-Za-z0-9][A-Za-z0-9:_-]{0,159}\z/
+
+  @doc "Starts a tab and distinguishes an unknown result from a failure before launch."
   def tab(run, label, tab, command) do
     words = ["--keep-open", "--interactive", "--json", "--" | command]
 
     with "" <> session <- run.session,
          {:ok, text} <-
-           run(["window", "new", "-s", session, tab, "--focus=false" | words], run.server),
-         {:ok, %{"window_id" => window, "block_ids" => [block | _]}} <- decode(text) do
+           creation(["window", "new", "-s", session, tab, "--focus=false" | words], run.server),
+         {:ok, %{"window_id" => window, "block_ids" => [block]}} <- decode(text),
+         true <- Enum.all?([session, window, block], &valid_id?/1) do
       {:ok, session, window, block}
     else
       nil ->
         session(run, label, tab, words)
 
-      {:error, "" <> message} ->
-        if message =~ ~r/session.*not found/,
+      {:unknown, message} ->
+        if is_nil(Map.get(run, :rex_scope)) and missing_session_response?(message),
           do: session(run, label, tab, words),
-          else: {:error, message}
+          else: {:unknown, message}
+
+      {:error, message} when is_binary(message) ->
+        {:error, message}
 
       _ ->
-        {:error, "Rex gave an answer that Koba does not know"}
+        {:unknown, "Rex gave an answer that Koba does not know"}
     end
   end
 
   defp session(run, label, tab, words) do
     label = Application.get_env(:koba, :session_prefix, "") <> label
 
-    with {:ok, text} <- run(["new", label, "--window", tab | words], run.server),
+    with {:ok, text} <- creation(["new", label, "--window", tab | words], run.server),
          {:ok,
           %{
             "session_id" => session,
-            "initial_windows" => [%{"window_id" => window, "block_ids" => [block | _]} | _]
-          }} <- decode(text) do
+            "initial_windows" => [%{"window_id" => window, "block_ids" => [block]}]
+          }} <- decode(text),
+         true <- Enum.all?([session, window, block], &valid_id?/1) do
       {:ok, session, window, block}
     else
-      {:error, "" <> message} -> {:error, message}
-      _ -> {:error, "Rex gave an answer that Koba does not know"}
+      {:error, message} when is_binary(message) -> {:error, message}
+      {:unknown, message} -> {:unknown, message}
+      _ -> {:unknown, "Rex gave an answer that Koba does not know"}
     end
   end
 
-  @doc "The tab with this name in the session of the ticket, as `{window, block}`, or nil."
-  def find_tab(%{session: nil}, _tab), do: nil
+  # A direct refusal before the server accepts a request is different from a lost reply.
+  defp creation(arguments, server) do
+    program = Application.get_env(:koba, :rex, "rex")
+    server = if server, do: ["-S", server], else: []
 
+    cond do
+      Koba.ServerMode.on?() ->
+        {:error, Koba.ServerMode.text()}
+
+      System.find_executable(program) == nil ->
+        {:error, "#{program} is not installed"}
+
+      true ->
+        case Command.run([program | server] ++ arguments, timeout: 30) do
+          {text, 0} ->
+            {:ok, text}
+
+          {text, 1} when text in ["Error: no Rex server", "Error: no Rex server\n"] ->
+            {:error, "Error: no Rex server"}
+
+          {text, _} ->
+            {:unknown, text |> String.trim() |> String.slice(0, 500)}
+        end
+    end
+  end
+
+  @doc "The tab with this name, :missing when absent, or :unknown when Rex cannot answer."
   def find_tab(run, tab) do
+    with {:candidates, _} <- locate(run, tab), do: :unknown
+  end
+
+  @doc """
+  The same, but `{:candidates, tabs}` when the name does not give one tab with one pane. This list is
+  only for a person, because a name proves nothing.
+  """
+  def locate(%{session: nil}, _tab), do: :unknown
+
+  def locate(run, tab) do
     with {:ok, windows} <- windows(run),
-         %{"window_id" => window, "focused_block_id" => block} <-
-           Enum.find(windows, &(&1["label"] == tab)) do
-      {window, block}
+         true <- Enum.all?(windows, &is_map/1) do
+      case Enum.filter(windows, &(&1["label"] == tab)) do
+        [] -> :missing
+        [%{"window_id" => window} = found] -> one(found, window, panes(run, window))
+        found -> candidates(for %{"window_id" => window} <- found, do: {window, []})
+      end
     else
-      _ -> nil
+      _ -> :unknown
+    end
+  end
+
+  defp one(%{"focused_block_id" => block}, window, [block]), do: {window, block}
+  defp one(_found, _window, []), do: :unknown
+  defp one(_found, window, blocks), do: candidates([{window, blocks}])
+
+  defp candidates(tabs) do
+    case Enum.filter(tabs, fn {window, _} -> valid_id?(window) end) do
+      [] -> :unknown
+      tabs -> {:candidates, tabs}
+    end
+  end
+
+  # An answer with an ID that Koba does not know gives no pane at all.
+  defp panes(run, window) do
+    with true <- valid_id?(window),
+         {:ok, text} <-
+           run(["block", "ls", "-s", run.session, "-w", window, "--json"], run.server),
+         {:ok, %{"blocks" => blocks}} when is_list(blocks) <- decode(text),
+         ids = for(block <- blocks, do: is_map(block) && block["block_id"]),
+         true <- Enum.all?(ids, &valid_id?/1) do
+      ids
+    else
+      _ -> []
     end
   end
 
@@ -145,6 +232,24 @@ defmodule Koba.Work.Rex do
     case windows(run) do
       {:ok, windows} -> {:ok, Enum.map(windows, & &1["window_id"])}
       :unknown -> :unknown
+    end
+  end
+
+  @doc "Check the saved pane under its exact session and window. Never resolve by label."
+  def confirm_pane(run, window, block) do
+    with {:ok, windows} <- windows(run),
+         true <- Enum.all?(windows, &is_map/1),
+         [%{"window_id" => ^window}] <- Enum.filter(windows, &(&1["window_id"] == window)),
+         {:ok, text} <-
+           run(["block", "ls", "-s", run.session, "-w", window, "--json"], run.server),
+         {:ok, %{"blocks" => blocks}} when is_list(blocks) <- decode(text),
+         true <- Enum.all?(blocks, &is_map/1),
+         [%{"block_id" => ^block}] <- Enum.filter(blocks, &(&1["block_id"] == block)) do
+      :ok
+    else
+      _ ->
+        {:error,
+         "The saved Rex tab or pane is missing or unknown. Inspect Rex before you continue."}
     end
   end
 
@@ -195,7 +300,12 @@ defmodule Koba.Work.Rex do
         end
 
       {:error, message} ->
-        if message =~ "not found", do: :gone, else: :unknown
+        if message in [
+             "Error: block target not found",
+             "Error: block target \"#{run.block}\" not found",
+             "Error: session target \"#{run.session}\" not found",
+             "Error: session \"#{run.session}\" not found"
+           ], do: :gone, else: :unknown
     end
   end
 
@@ -275,6 +385,10 @@ defmodule Koba.Work.Rex do
   defp reason(message, _block) do
     if no_session?(message), do: "The Rex session of this ticket is closed.", else: message
   end
+
+  # Only the direct target error proves that `window new` did not find its session.
+  defp missing_session_response?(message),
+    do: message =~ ~r/\AError: session (?:target )?"[^"]*" not found\z/
 
   # The command names a missing session in two forms, and the app has a third one.
   defp no_session?(message),

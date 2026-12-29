@@ -171,11 +171,14 @@ defmodule Koba.Connector do
       state = %{
         server: settings.server,
         client: nil,
+        joined: false,
         # The number of the last message, and what each message without an answer was.
         ref: 0,
         sent: %{},
         tries: 0,
         problem: nil,
+        read_retry: nil,
+        last_recovery: nil,
         # The read that works now, and the ones after it with the identifier of their last request.
         reading: nil,
         waiting: %{}
@@ -198,11 +201,13 @@ defmodule Koba.Connector do
   def handle_info({:closed, client}, %{client: client} = state),
     do: {:noreply, down(state, "The connection to the server ended.")}
 
+  # A killed socket cannot send its final frame. Ignore late exits from old clients.
+  def handle_info({:EXIT, client, _reason}, %{client: client} = state),
+    do: {:noreply, down(state, "The connection to the server ended.")}
+
   def handle_info({:beat, client}, %{client: client} = state) do
     Process.send_after(self(), {:beat, client}, state.times.beat)
-    state = push(state, :beat, "phoenix", "heartbeat", %{})
-    Process.send_after(self(), {:check, client, state.ref}, state.times.answer)
-    {:noreply, state}
+    {:noreply, push(state, :beat, "phoenix", "heartbeat", %{})}
   end
 
   def handle_info({:check, client, ref}, %{client: client} = state) do
@@ -213,7 +218,11 @@ defmodule Koba.Connector do
 
   def handle_info(:tick, state) do
     Process.send_after(self(), :tick, state.times.every)
-    {:noreply, if(state.client, do: read(state, :all, nil), else: state)}
+    {:noreply, if(state.joined, do: read(%{state | read_retry: nil}, :all, nil), else: state)}
+  end
+
+  def handle_info({:retry_read, client, ref}, %{client: client, read_retry: ref} = state) do
+    {:noreply, read(%{state | read_retry: :spent}, :all, nil)}
   end
 
   def handle_info({ref, result}, %{reading: {%{ref: ref}, id}} = state) do
@@ -235,7 +244,16 @@ defmodule Koba.Connector do
 
   defp failed(state, id, text) do
     Logger.error(text)
-    {:noreply, %{state | reading: nil} |> give({:error, "read_failed"}, id) |> next()}
+    state = %{state | reading: nil} |> give({:error, "read_failed"}, id) |> next()
+
+    # Retry only the automatic inventory. An explicit request gets one answer.
+    if state.joined and is_nil(id) and is_nil(state.read_retry) do
+      ref = make_ref()
+      Process.send_after(self(), {:retry_read, state.client, ref}, hd(state.times.waits))
+      {:noreply, %{state | read_retry: ref}}
+    else
+      {:noreply, state}
+    end
   end
 
   @impl true
@@ -269,17 +287,31 @@ defmodule Koba.Connector do
 
   defp down(state, problem) do
     if state.client, do: Client.stop(state.client)
+    if state.reading, do: Task.shutdown(elem(state.reading, 0), :brutal_kill)
     # The same problem is one line in the log, and not one for each try.
     if problem != state.problem, do: Logger.warning(problem <> " The connector tries again.")
     wait = Enum.at(state.times.waits, state.tries) || List.last(state.times.waits)
     Process.send_after(self(), :connect, wait)
-    %{state | client: nil, tries: state.tries + 1, problem: problem, waiting: %{}}
+
+    %{
+      state
+      | client: nil,
+        joined: false,
+        sent: %{},
+        tries: state.tries + 1,
+        problem: problem,
+        reading: nil,
+        waiting: %{},
+        read_retry: nil
+    }
   end
 
   defp push(state, kind, topic, name, fields) do
     ref = state.ref + 1
     text = Jason.encode!(["1", to_string(ref), topic, name, fields])
     Client.send_text(state.client, text)
+    # A heartbeat can succeed even when the join or a state reply was lost.
+    Process.send_after(self(), {:check, state.client, ref}, state.times.answer)
     %{state | ref: ref, sent: Map.put(state.sent, to_string(ref), kind)}
   end
 
@@ -317,12 +349,28 @@ defmodule Koba.Connector do
 
   defp reply(:join, true, state) do
     Logger.info("Connected to #{state.server}")
-    read(state, :all, nil)
+    read(%{state | joined: true}, :all, nil)
   end
 
   defp reply(:join, false, state), do: down(state, "The server refused this computer.")
   # Only a good state shows that the connection works. So a server with an error gets few tries.
-  defp reply(:state, true, state), do: %{state | tries: 0, problem: nil}
+  defp reply(:state, true, state) do
+    recovery =
+      cond do
+        state.tries > 0 ->
+          Logger.info("Inventory connection recovered after #{state.tries} failures.")
+          %{kind: :connection, failures: state.tries, at: DateTime.utc_now()}
+
+        state.read_retry == :spent ->
+          Logger.info("Inventory read recovered after a retry.")
+          %{kind: :read, failures: 1, at: DateTime.utc_now()}
+
+        true ->
+          state.last_recovery
+      end
+
+    %{state | tries: 0, problem: nil, read_retry: nil, last_recovery: recovery}
+  end
 
   defp reply(:state, false, state) do
     Logger.warning(
@@ -384,7 +432,8 @@ defmodule Koba.Connector do
     # The server also counts the frame around the fields, and the clones.
     if Message.fits?(fields["clones"] || []) and
          byte_size(Jason.encode!(fields)) + 200 < Message.longest_from_computer() do
-      push(state, :state, "computer", name, fields)
+      kind = if name == "state", do: :state, else: :folder
+      push(state, kind, "computer", name, fields)
     else
       Logger.error("The state has too many clones for one message. Name fewer folders.")
       refuse(state, id, "file_error")

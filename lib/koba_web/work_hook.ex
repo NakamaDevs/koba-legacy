@@ -13,9 +13,13 @@ defmodule KobaWeb.WorkHook do
   def on_mount(:default, _params, session, socket) do
     if connected?(socket), do: Work.subscribe()
 
-    allowed? = session["may_act"] == true
+    allowed? =
+      session["may_act"] == true && !Application.get_env(:koba, :preview_read_only, false)
 
     work = %{
+      view: socket.view,
+      local?: allowed? and session["origin"] == "local",
+      media?: !ServerMode.on?() && KobaWeb.TranscriptAccess.allowed?(session["origin"]),
       allowed?: allowed?,
       # The owner of a server can change the computers there, and starts no work.
       computers?: allowed? or ServerMode.on?(),
@@ -27,6 +31,8 @@ defmodule KobaWeb.WorkHook do
       start: nil,
       servers: nil,
       screens: %{},
+      # The pane and the text that this page shows, for one answer. See `decide/4`.
+      prompts: %{},
       # The tabs of the steps that Rex still has. See `load_tabs/2`.
       tabs: nil
     }
@@ -57,8 +63,11 @@ defmodule KobaWeb.WorkHook do
 
   defp info({:work_servers, servers}, socket), do: {:halt, put(socket, servers: servers)}
 
-  defp info({:work_screen, id, screen}, socket),
-    do: {:halt, put(socket, screens: Map.put(socket.assigns.work.screens, id, screen))}
+  defp info({:work_screen, id, screen, prompt}, socket) do
+    work = socket.assigns.work
+    prompts = if prompt, do: Map.put(work.prompts, id, prompt), else: Map.delete(work.prompts, id)
+    {:halt, put(socket, screens: Map.put(work.screens, id, screen), prompts: prompts)}
+  end
 
   # An answer for an older question does not count.
   defp info({:work_tabs, ref, result}, socket) do
@@ -79,6 +88,11 @@ defmodule KobaWeb.WorkHook do
     socket =
       put(socket, active: Work.active(), asking: Work.asking(), queue: Work.Queue.waiting())
 
+    work = socket.assigns.work
+
+    socket =
+      if work.start && busy?(work, work.start.ticket), do: put(socket, start: nil), else: socket
+
     socket =
       if ticket = socket.assigns[:ticket],
         do:
@@ -87,10 +101,21 @@ defmodule KobaWeb.WorkHook do
           |> show_question(),
         else: socket
 
-    if socket.assigns[:last_runs],
-      do: socket |> assign(:last_runs, Work.last()) |> KobaWeb.AgentsLive.places(),
-      else: socket
+    cond do
+      socket.view == KobaWeb.HomeLive ->
+        KobaWeb.HomeLive.refresh_work(socket, true)
+
+      socket.assigns[:last_runs] ->
+        socket |> assign(:last_runs, Work.last()) |> KobaWeb.AgentsLive.places()
+
+      true ->
+        socket
+    end
   end
+
+  defp busy?(work, ticket), do: Work.of(work.active, ticket) || Work.of(work.queue, ticket)
+
+  defp waiting?(ticket), do: Work.of(Work.Queue.waiting(), ticket) != nil
 
   defp event("work-" <> _, _params, %{assigns: %{work: %{allowed?: false}}} = socket),
     do:
@@ -109,14 +134,18 @@ defmodule KobaWeb.WorkHook do
 
     case Board.ticket(repository, number) do
       {:ok, ticket} ->
-        start = %{
-          ticket: ticket,
-          form: Work.form(),
-          error: nil,
-          unchecked?: Work.unchecked?(ticket)
-        }
+        if busy?(socket.assigns.work, ticket) || waiting?(ticket) do
+          {:halt, changed(socket)}
+        else
+          start = %{
+            ticket: ticket,
+            form: Work.form(),
+            error: nil,
+            unchecked?: Work.unchecked?(ticket)
+          }
 
-        {:halt, socket |> put(start: start) |> load_servers()}
+          {:halt, socket |> put(start: preview(start)) |> load_servers()}
+        end
 
       _ ->
         {:halt, put_flash(socket, :error, "Ticket not found")}
@@ -125,7 +154,9 @@ defmodule KobaWeb.WorkHook do
 
   defp event("work-change", %{"start" => form}, %{assigns: %{work: %{start: %{}}}} = socket) do
     start = socket.assigns.work.start
-    {:halt, put(socket, start: %{start | form: Map.merge(start.form, form), error: nil})}
+    next = %{start | form: merge(start.form, form), error: nil}
+    place = &Map.take(&1.form, ~w(place server))
+    {:halt, put(socket, start: if(place.(next) == place.(start), do: next, else: preview(next)))}
   end
 
   defp event("work-close", _params, socket), do: {:halt, put(socket, start: nil)}
@@ -136,7 +167,7 @@ defmodule KobaWeb.WorkHook do
          %{assigns: %{work: %{start: %{}}}} = socket
        ) do
     start = socket.assigns.work.start
-    form = Map.merge(start.form, form)
+    form = merge(start.form, form)
 
     case Work.Queue.add(start.ticket, form) do
       {:ok, _line} ->
@@ -151,7 +182,19 @@ defmodule KobaWeb.WorkHook do
   defp event("work-start", %{"start" => form}, %{assigns: %{work: %{start: %{}}}} = socket) do
     start = socket.assigns.work.start
 
-    case Work.start_steps(start.ticket, form) do
+    result =
+      if waiting?(start.ticket),
+        do: {:error, "This ticket is in the queue."},
+        else: Work.start_steps(start.ticket, merge(start.form, form))
+
+    case result do
+      {:ok, _run} when socket.view == KobaWeb.HomeLive ->
+        {:halt,
+         socket
+         |> put(start: nil)
+         |> changed()
+         |> put_flash(:info, "Koba started work on the ticket.")}
+
       {:ok, run} ->
         {:halt,
          socket
@@ -160,7 +203,7 @@ defmodule KobaWeb.WorkHook do
          |> push_navigate(to: "/tickets/#{run.repository}/#{run.number}")}
 
       {:error, message} ->
-        form = Map.merge(start.form, form)
+        form = merge(start.form, form)
         {:halt, put(socket, start: %{start | form: form, error: message})}
     end
   end
@@ -192,17 +235,22 @@ defmodule KobaWeb.WorkHook do
   end
 
   # Only what a question in a terminal needs.
-  defp event("work-key", %{"id" => id, "key" => key}, socket)
+  defp event("work-key", %{"id" => id, "key" => key} = params, socket)
        when key in ~w(1 2 3 4 up down enter escape) do
-    run = Work.get(id)
-    result = Work.key(run, key)
-    if result == :ok, do: screen(run, 700)
+    {result, socket} = decide(socket, id, params["prompt"], &Work.key(&1, key))
+    if result == :ok, do: screen(Work.get(id), 700)
     {:halt, error(socket, result)}
   end
 
-  defp event("work-trust", %{"id" => id}, socket) do
-    socket = put(socket, screens: Map.delete(socket.assigns.work.screens, id))
-    done(socket, Work.trust(Work.get(id)), "The agent starts")
+  defp event("work-trust", %{"id" => id} = params, socket) do
+    {result, socket} = decide(socket, id, params["prompt"], &Work.trust/1)
+
+    socket =
+      if result == :ok,
+        do: put(socket, screens: Map.delete(socket.assigns.work.screens, id)),
+        else: socket
+
+    done(socket, result, "The agent starts")
   end
 
   defp event("work-screen", %{"id" => id}, socket) do
@@ -211,7 +259,12 @@ defmodule KobaWeb.WorkHook do
   end
 
   defp event("work-hide", %{"id" => id}, socket),
-    do: {:halt, put(socket, screens: Map.delete(socket.assigns.work.screens, id))}
+    do:
+      {:halt,
+       put(socket,
+         screens: Map.delete(socket.assigns.work.screens, id),
+         prompts: Map.delete(socket.assigns.work.prompts, id)
+       )}
 
   defp event("work-show", %{"id" => id} = params, socket) do
     case Work.get(id) do
@@ -237,6 +290,12 @@ defmodule KobaWeb.WorkHook do
     socket
     |> assign(runs: runs, story: Work.Story.read(List.first(runs)))
     |> load_tabs(false)
+    |> refresh_ticket()
+  end
+
+  # The list refreshes its timeline once after it applies the new filters.
+  defp refresh_ticket(socket) do
+    if socket.view == KobaWeb.HomeLive, do: socket, else: KobaWeb.Timeline.refresh(socket)
   end
 
   # Koba finds the try at the click, because the page can be old. Without a step, it is the newest
@@ -340,19 +399,60 @@ defmodule KobaWeb.WorkHook do
     socket
   end
 
+  # An answer is only for the pane and the text that the page showed, and it counts one time. A page with
+  # an older question gets the new text, and sends nothing.
+  defp decide(socket, id, shown, act) do
+    {prompt, prompts} = Map.pop(socket.assigns.work.prompts, id)
+    socket = put(socket, prompts: prompts)
+    run = Work.get(id)
+
+    with %{id: prompt_id, pane: pane} <- prompt,
+         true <- shown in [nil, prompt_id],
+         true <- run.finished_at == nil and pane(run) == pane,
+         :ok <- Work.RexScope.check(run),
+         {:ok, text} <- Work.Rex.screen(run),
+         true <- prompt_id(pane, text) == prompt_id do
+      {act.(run), socket}
+    else
+      {:error, _} = error ->
+        {error, socket}
+
+      _ ->
+        if run && run.finished_at == nil, do: screen(run, 0)
+        {{:error, "The terminal question changed. Read it again before you answer."}, socket}
+    end
+  end
+
+  # The session, the pane and the attempt, or nil when the open attempt has no confirmed pane.
+  defp pane(%{place: "rex", session: "" <> session, block: "" <> block} = run) do
+    attempt = if run.mode == "steps", do: run |> Work.Attempts.list() |> Work.Attempts.open()
+
+    if attempt == nil or attempt.block == block,
+      do: {session, block, attempt && attempt.id}
+  end
+
+  defp pane(_run), do: nil
+
+  defp prompt_id(pane, text),
+    do: :crypto.hash(:sha256, :erlang.term_to_binary({pane, text})) |> Base.encode16(case: :lower)
+
   defp screen(run, wait) do
     page = self()
 
     Task.Supervisor.start_child(Koba.Work.Programs, fn ->
       Process.sleep(wait)
 
-      text =
-        case Work.Rex.screen(run) do
-          {:ok, text} -> text
-          {:error, message} -> message
+      run = Work.get(run.id)
+      pane = pane(run)
+
+      {text, prompt} =
+        case pane && Work.Rex.screen(run) do
+          nil -> {"Koba has no confirmed pane for this step. Inspect Rex.", nil}
+          {:ok, text} -> {text, %{id: prompt_id(pane, text), pane: pane}}
+          {:error, message} -> {message, nil}
         end
 
-      send(page, {:work_screen, run.id, text})
+      send(page, {:work_screen, run.id, text, prompt})
     end)
   end
 
@@ -366,4 +466,18 @@ defmodule KobaWeb.WorkHook do
 
   defp put(socket, changes),
     do: assign(socket, :work, Map.merge(socket.assigns.work, Map.new(changes)))
+
+  # Only Koba gives the identity of the workspace. The browser cannot replace it.
+  defp merge(saved, form), do: Map.merge(saved, Map.delete(form, "workspace"))
+
+  # The workspace and the clone that the person sees. A change after this holds the start (K71).
+  defp preview(start) do
+    {seen, error} =
+      case Work.preview(start.ticket, start.form) do
+        {:ok, seen} -> {seen, nil}
+        {:error, reason} -> {nil, reason}
+      end
+
+    %{start | form: Map.put(start.form, "workspace", seen), error: error}
+  end
 end

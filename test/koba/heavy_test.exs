@@ -58,6 +58,7 @@ defmodule Koba.HeavyTest do
   defp waits!(run), do: wait_for(run.id, &(&1.queued_at != nil))
 
   test "K46-AC9 two steps work, and the third one waits for a place", %{root: root} do
+    Work.save_setting(heavy_steps: 2)
     [a, b, c] = for number <- [1, 2, 3], do: start!(root, number)
     wait_until(fn -> length(Heavy.working()) == 2 and length(Heavy.waiting()) == 1 end)
     [last] = Heavy.waiting()
@@ -80,6 +81,16 @@ defmodule Koba.HeavyTest do
     works!(last)
     refute Work.queued?(Work.get(last.id))
     for run <- [a, b, c], do: assert(Enum.count(Attempts.list(run), &(&1.step == 9)) == 1)
+  end
+
+  test "K61-AC4 the next step waits for disk space and starts when it is free", %{root: root} do
+    Application.put_env(:koba, :work_measure, %{processor: 10, load: 1.0, disk: :critical})
+    run = start!(root, 1)
+    assert waits!(run).message =~ "disk space"
+    refute works?(run)
+    Application.put_env(:koba, :work_measure, %{processor: 10, load: 1.0, disk: :normal})
+    works!(run)
+    assert Enum.count(Attempts.list(run), &(&1.step == 9)) == 1
   end
 
   test "K46-AC10 the first one that waits starts first, also after a new start", %{root: root} do

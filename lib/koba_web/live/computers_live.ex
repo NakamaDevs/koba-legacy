@@ -3,22 +3,52 @@ defmodule KobaWeb.ComputersLive do
   use KobaWeb, :live_view
 
   alias Koba.Computers
-  alias Koba.Computers.Connections
+  alias Koba.Computers.{Connections, Inventory}
+
+  @page 25
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Computers.subscribe()
+    if connected?(socket) do
+      Computers.subscribe()
+      Process.send_after(self(), :inventory_age, :timer.minutes(1))
+    end
 
     {:ok,
      socket
      |> assign(page_title: "Computers", adding?: false, code: nil, form: form())
+     |> assign(target_filter: %{"root" => "", "q" => ""}, target_limit: @page)
+     |> stream_configure(:targets, dom_id: &target_id/1)
      |> load()}
   end
 
   defp form, do: to_form(%{"name" => ""}, as: :computer)
 
-  defp load(socket),
-    do: assign(socket, computers: Computers.list(), connected: Connections.list())
+  defp load(socket) do
+    socket
+    |> assign(computers: Computers.list(), connected: Connections.list())
+    |> inventory()
+  end
+
+  defp target_id(row),
+    do: "target-" <> row.computer_id <> "-" <> Base.url_encode64(row.folder, padding: false)
+
+  defp inventory(socket) do
+    %{computers: computers, connected: connected, target_filter: filter, target_limit: limit} =
+      socket.assigns
+
+    rows = Inventory.rows(computers, connected)
+    roots = rows |> Enum.map(& &1.root) |> Enum.uniq() |> Enum.sort()
+    filtered = Inventory.filter(rows, filter["root"], filter["q"])
+
+    socket
+    |> assign(
+      target_form: to_form(filter, as: :target),
+      target_roots: roots,
+      target_count: length(filtered)
+    )
+    |> stream(:targets, Enum.take(filtered, limit), reset: true)
+  end
 
   @impl true
   def handle_info(:computers_changed, socket) do
@@ -35,9 +65,33 @@ defmodule KobaWeb.ComputersLive do
       else: {:noreply, socket}
   end
 
+  def handle_info(:inventory_age, socket) do
+    Process.send_after(self(), :inventory_age, :timer.minutes(1))
+    {:noreply, inventory(socket)}
+  end
+
   def handle_info(_message, socket), do: {:noreply, socket}
 
   @impl true
+  def handle_event("search", params, socket) do
+    filter = params["target"] || %{}
+    root = if is_map(filter) and is_binary(filter["root"]), do: filter["root"], else: ""
+
+    q =
+      if is_map(filter) and is_binary(filter["q"]),
+        do: String.slice(filter["q"], 0, 201),
+        else: ""
+
+    {:noreply,
+     socket
+     |> assign(target_filter: %{"root" => root, "q" => q}, target_limit: @page)
+     |> inventory()}
+  end
+
+  def handle_event("more", _params, socket) do
+    {:noreply, socket |> update(:target_limit, &(&1 + @page)) |> inventory()}
+  end
+
   def handle_event(_event, _params, %{assigns: %{work: %{computers?: false}}} = socket),
     do: {:noreply, put_flash(socket, :error, "Koba does not know you, so it changes nothing")}
 
@@ -132,6 +186,109 @@ defmodule KobaWeb.ComputersLive do
           </.card_content>
         </.card>
       </div>
+
+      <.card id="target-inventory">
+        <.card_header>
+          <.card_title class="text-lg">Find a clone</.card_title>
+          <.card_description>
+            Compare the folders that each connector reports. A working Rex server does not permit Koba to start work here.
+          </.card_description>
+        </.card_header>
+        <.card_content class="space-y-4">
+          <.form
+            for={@target_form}
+            id="target-filter"
+            phx-change="search"
+            phx-submit="search"
+            class="grid items-end gap-3 text-sm sm:grid-cols-[1fr_1fr_auto]"
+          >
+            <label class="min-w-0 space-y-1">
+              <span class="font-medium">Repository</span>
+              <.input
+                id="target-name"
+                field={@target_form[:q]}
+                placeholder="Owner or name"
+                maxlength="201"
+                phx-debounce="180"
+              />
+            </label>
+            <label class="min-w-0 space-y-1">
+              <span class="font-medium">Root</span>
+              <select
+                id="target-root"
+                name={@target_form[:root].name}
+                class="h-10 w-full rounded-md border border-input bg-background px-3"
+              >
+                <option value="" selected={@target_form[:root].value == ""}>All roots</option>
+                <option
+                  :for={root <- @target_roots}
+                  value={root}
+                  selected={root == @target_form[:root].value}
+                >
+                  {root}
+                </option>
+                <option
+                  :if={
+                    @target_form[:root].value != "" and @target_form[:root].value not in @target_roots
+                  }
+                  value={@target_form[:root].value}
+                  selected
+                >
+                  {@target_form[:root].value} (no longer reported)
+                </option>
+              </select>
+            </label>
+            <.button type="button" id="targets-reset" variant="outline" phx-click="search">Clear filters</.button>
+          </.form>
+          <p id="target-count" class="text-sm text-muted-foreground" role="status">
+            {plural(@target_count, "clone")} · Read only
+          </p>
+          <p :if={@target_count == 0} id="targets-empty" class="text-sm">
+            {if @target_roots == [],
+              do: "No computer has reported a clone yet.",
+              else: "No clone matches these filters."}
+          </p>
+          <ul id="target-rows" phx-update="stream" class="divide-y text-sm">
+            <li
+              :for={{id, row} <- @streams.targets}
+              id={id}
+              data-node={row.computer_id}
+              class="grid items-center gap-2 py-3 sm:grid-cols-[1fr_1fr_auto]"
+            >
+              <div class="min-w-0">
+                <p class="font-medium break-all">{row.repository || "Unknown repository"}</p>
+                <span :if={row.copies > 1} class="text-xs text-amber-700 dark:text-amber-400">
+                  {row.copies} copies across all roots
+                </span>
+              </div>
+              <div class="min-w-0">
+                <.link
+                  navigate={~p"/computers/#{row.computer_id}"}
+                  class="font-medium break-all underline underline-offset-4"
+                >
+                  {row.computer}
+                </.link>
+                <p class="break-all text-muted-foreground">{row.folder}</p>
+              </div>
+              <div class="space-y-1 sm:text-right">
+                <.badge variant="outline">{Inventory.label(row.status)}</.badge>
+                <p class="text-xs text-muted-foreground">
+                  Rex {String.replace(row.rex, "_", " ")} · {read_time(row.read_at)}
+                </p>
+              </div>
+            </li>
+          </ul>
+          <.button
+            :if={@target_count > @target_limit}
+            id="more-targets"
+            variant="outline"
+            size="sm"
+            phx-click="more"
+          >
+            Show more clones
+          </.button>
+        </.card_content>
+      </.card>
 
       <.dialog :if={@adding?} id="add-computer-dialog" open={true} on-close="close">
         <.dialog_content class="max-h-[90vh] overflow-y-auto">

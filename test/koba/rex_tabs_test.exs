@@ -99,4 +99,40 @@ defmodule Koba.RexTabsTest do
     windows!(root, [])
     assert Rex.open_tabs(@run) == {:ok, []}
   end
+
+  test "K66-AC2 unknown session status is not a missing tab", %{root: root} do
+    assert Rex.find_tab(@run, "01 Spec") == :unknown
+    file!(root, "windows.json", ~s({"windows": null}))
+    assert Rex.find_tab(@run, "01 Spec") == :unknown
+    windows!(root, [])
+    assert Rex.find_tab(@run, "01 Spec") == :missing
+    assert Rex.find_tab(%{@run | session: nil}, "01 Spec") == :unknown
+  end
+
+  test "K66-AC4 a malformed creation answer is unknown", %{root: root} do
+    File.write!(Path.join(root, "malformed-new"), "")
+    assert {:unknown, _} = Rex.new_checked(nil, "synthetic", ["true"])
+  end
+
+  test "an ambiguous or malformed matching tab cannot be reattached", %{root: root} do
+    one = %{window_id: "w1", label: "01 Spec", focused_block_id: "block:1"}
+    two = %{window_id: "w2", label: "01 Spec", focused_block_id: "block:2"}
+    file!(root, "windows.json", Jason.encode!(%{windows: [one, two]}))
+    assert Rex.find_tab(@run, "01 Spec") == :unknown
+    file!(root, "windows.json", Jason.encode!(%{windows: [Map.delete(one, :window_id)]}))
+    assert Rex.find_tab(@run, "01 Spec") == :unknown
+    file!(root, "windows.json", Jason.encode!(%{windows: [nil]}))
+    assert Rex.find_tab(@run, "01 Spec") == :unknown
+    file!(root, "windows.json", Jason.encode!(%{windows: [one]}))
+
+    file!(
+      root,
+      "blocks.json",
+      Jason.encode!(%{blocks: [%{block_id: "block:1"}, %{block_id: "block:2"}]})
+    )
+
+    assert Rex.find_tab(@run, "01 Spec") == :unknown
+    file!(root, "blocks.json", Jason.encode!(%{blocks: [%{block_id: "block:1"}]}))
+    assert Rex.find_tab(@run, "01 Spec") == {"w1", "block:1"}
+  end
 end

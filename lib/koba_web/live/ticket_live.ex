@@ -1,24 +1,54 @@
 defmodule KobaWeb.TicketLive do
   use KobaWeb, :live_view
 
+  import KobaWeb.RunLocation
+
   alias Koba.{Flow, Work}
 
+  # An observation gets old without an event, so the page reads its age again.
+  @location_every :timer.seconds(30)
+
   @impl true
-  def mount(%{"owner" => owner, "name" => name, "number" => number}, _session, socket) do
+  def mount(%{"owner" => owner, "name" => name, "number" => number} = params, _session, socket) do
     # GitHub has 7, and Linear has APP-7.
     number = if number =~ ~r/\A\d+\z/, do: String.to_integer(number), else: number
 
     with {:ok, ticket} <- Koba.Board.ticket("#{owner}/#{name}", number) do
+      if connected?(socket), do: Process.send_after(self(), :run_location, @location_every)
+
       {:ok,
        socket
-       |> assign(ticket: ticket, page_title: "#{name} #{number(number)}")
+       |> assign(location_read: 0, ticket: ticket, page_title: "#{name} #{number(number)}")
        |> KobaWeb.WorkHook.load_runs(ticket)
        |> KobaWeb.WorkHook.show_question()}
     else
       _ ->
-        {:ok, socket |> put_flash(:error, "Ticket not found") |> push_navigate(to: ~p"/tickets")}
+        back = return_path(params["back"]) || ~p"/tickets"
+        {:ok, socket |> put_flash(:error, "Ticket not found") |> push_navigate(to: back)}
     end
   end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    # Only a list in Koba is a target. The links of the evidence keep it.
+    back = return_path(params["back"])
+    base = ticket_path(socket.assigns.ticket, back)
+    {:noreply, socket |> assign(back: back) |> KobaWeb.Timeline.load(params, base)}
+  end
+
+  @impl true
+  def handle_info(:run_location, socket) do
+    Process.send_after(self(), :run_location, @location_every)
+    {:noreply, update(socket, :location_read, &(&1 + 1))}
+  end
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  # The place of the ticket in the list.
+  defp back_to("/tickets" <> _ = back, ticket),
+    do: "#{back}#ticket-#{slug(ticket.repository)}-#{ticket.number}"
+
+  defp back_to(back, _ticket), do: back <> "#selected-ticket"
 
   defp early([run | _], %{questions: [_ | _] = questions}),
     do: %{run: run, questions: questions, texts: Enum.map(questions, & &1.parts["question"])}
@@ -37,6 +67,7 @@ defmodule KobaWeb.TicketLive do
         # Not a new `ticket`: LiveView would compare it with the saved one, and not with the last
         # one on the page.
         finding: finding,
+        location: if(run = List.first(assigns.runs), do: Koba.Inspection.Location.read(run)),
         open_pulls:
           if(finding.rule == "issue_closed",
             do: Enum.filter(assigns.ticket.pulls, &(&1.state in [:open, :stuck, :draft])),
@@ -55,6 +86,15 @@ defmodule KobaWeb.TicketLive do
 
     ~H"""
     <Layouts.app flash={@flash} work={@work}>
+      <.link
+        :if={@back}
+        id="back-to-work"
+        navigate={back_to(@back, @ticket)}
+        class="inline-flex min-h-11 items-center gap-1 text-sm font-medium hover:underline"
+      >
+        <.lucide name="lucide-arrow-left" class="size-4" />
+        {if String.starts_with?(@back, "/tickets"), do: "Back to tickets", else: "Back to Work"}
+      </.link>
       <.breadcrumb>
         <.breadcrumb_list>
           <.breadcrumb_item>
@@ -83,7 +123,7 @@ defmodule KobaWeb.TicketLive do
           <h1 class="text-2xl font-semibold tracking-tight">
             {number(@ticket.number)} {@ticket.title}
           </h1>
-          <.state_badge finding={@finding} />
+          <.state_badge finding={@finding} board_status={@ticket.board_status} />
         </div>
         <div class="flex items-center gap-2">
           <.work_button :if={!@decides?} ticket={@ticket} work={@work} />
@@ -100,6 +140,8 @@ defmodule KobaWeb.TicketLive do
       <.no_work_here :if={@work.server?} />
 
       <.decision :if={@callout} asking={@callout} work={@work} />
+
+      <KobaWeb.Timeline.evidence page={@timeline} rows={@streams.results} finding={@finding} />
 
       <.card :if={@runs != []} id="agent">
         <.card_header>
@@ -135,6 +177,8 @@ defmodule KobaWeb.TicketLive do
         </.card_content>
       </.card>
 
+      <.run_location :if={@location} location={@location} />
+
       <.card :if={@step && !@steps?} id="step">
         <.card_header>
           <.card_title class="text-lg">
@@ -158,7 +202,7 @@ defmodule KobaWeb.TicketLive do
             >
               <.lucide name={
                 cond do
-                  number < @step.number -> "lucide-check"
+                  number < @step.number -> "lucide-circle"
                   number == @step.number -> "lucide-circle-dot"
                   true -> "lucide-circle"
                 end
@@ -166,36 +210,6 @@ defmodule KobaWeb.TicketLive do
               {number}. {name}
             </li>
           </ol>
-        </.card_content>
-      </.card>
-
-      <.card id="evidence">
-        <.card_header>
-          <.card_title class="text-lg">Evidence</.card_title>
-          <.card_description>
-            Rule: <code>{@finding.rule}</code>
-            <span :if={@finding.since}>
-              · Since {Calendar.strftime(@finding.since, "%Y-%m-%d")}
-            </span>
-          </.card_description>
-        </.card_header>
-        <.card_content class="space-y-4">
-          <p :if={@finding.missing_releases != []}>
-            Missing releases: {Enum.join(@finding.missing_releases, ", ")}
-          </p>
-          <blockquote :if={@finding.quote} class="border-l-2 pl-4 italic">
-            {@finding.quote}
-          </blockquote>
-          <p :if={!@finding.quote} class="text-sm text-muted-foreground">
-            No text supports a state for this ticket.
-          </p>
-          <a
-            :if={@finding.source_url}
-            href={@finding.source_url}
-            class={button_variant(%{variant: "link", size: "sm"}) <> " px-0!"}
-          >
-            Source
-          </a>
         </.card_content>
       </.card>
 

@@ -1,0 +1,258 @@
+defmodule Koba.Analytics.Collector do
+  @moduledoc """
+  Copy timing fields into one local DuckDB file. See K68.
+  A restart replays the operational records. Later reads include new, open and recently finished attempts.
+  A failed sample leaves work and the last good summary available.
+  """
+  use GenServer
+  import Ecto.Query
+  alias Koba.{Analytics, Repo, Work, Workspace}
+  alias Koba.Work.{Attempt, Run}
+
+  @topic "delivery:analytics"
+  @retry 30_000
+  @reconcile 300_000
+
+  def start_link(options), do: GenServer.start_link(__MODULE__, options, name: __MODULE__)
+
+  def subscribe, do: Phoenix.PubSub.subscribe(Koba.PubSub, @topic)
+
+  @doc "Read the last sample without waiting for DuckDB."
+  def snapshot do
+    GenServer.call(__MODULE__, :snapshot, 50)
+  catch
+    :exit, _ -> :unavailable
+  end
+
+  @doc "Record the time that the run left the queue. Never wait for a file or send a prompt."
+  def admitted(_run, _attempt, nil), do: :ok
+
+  def admitted(%Run{id: id}, %Attempt{run_id: id, id: attempt}, %DateTime{} = queued) do
+    GenServer.cast(__MODULE__, {:admitted, attempt, queued})
+  end
+
+  @impl true
+  def init(options) do
+    Work.subscribe()
+    {config, workspace} = settings(options)
+    Process.send_after(self(), :reconcile, @reconcile)
+
+    {:ok,
+     schedule(
+       %{
+         config: config,
+         workspace: workspace,
+         cache: :loading,
+         task: nil,
+         timer: nil,
+         pending: false,
+         since: nil,
+         queue: %{},
+         batch: Keyword.get(options, :batch, 200),
+         interval: Keyword.get(options, :interval, 5_000)
+       },
+       0
+     )}
+  end
+
+  @impl true
+  def handle_call(:snapshot, _from, state), do: {:reply, state.cache, state}
+
+  @impl true
+  def handle_cast({:admitted, id, queued}, state) do
+    queue =
+      if map_size(state.queue) < 500, do: Map.put(state.queue, id, queued), else: state.queue
+
+    {:noreply, schedule(%{state | queue: queue}, state.interval)}
+  end
+
+  @impl true
+  def handle_info(:work_changed, state), do: {:noreply, schedule(state, state.interval)}
+
+  def handle_info(:reconcile, state) do
+    Process.send_after(self(), :reconcile, @reconcile)
+    {:noreply, schedule(state, 0)}
+  end
+
+  def handle_info(:refresh, state) do
+    args = Map.take(state, [:config, :workspace, :batch, :queue, :since])
+    task = Task.Supervisor.async_nolink(Koba.Work.Programs, fn -> refresh(args) end)
+    {:noreply, %{state | task: task, timer: nil, pending: false}}
+  end
+
+  def handle_info({ref, result}, %{task: %Task{ref: ref}} = state) do
+    Process.demonitor(ref, [:flush])
+    {:noreply, finish(%{state | task: nil}, result)}
+  end
+
+  def handle_info({:DOWN, ref, :process, _, _}, %{task: %Task{ref: ref}} = state),
+    do: {:noreply, finish(%{state | task: nil}, :unavailable)}
+
+  defp schedule(%{task: %Task{}} = state, _delay), do: %{state | pending: true}
+
+  defp schedule(%{timer: nil} = state, delay),
+    do: %{state | timer: Process.send_after(self(), :refresh, delay)}
+
+  defp schedule(state, _delay), do: state
+
+  defp finish(state, {:ok, summary, since, seen}) do
+    state = notify(%{state | since: since, queue: Map.drop(state.queue, seen)}, {:ready, summary})
+    if state.pending, do: schedule(state, state.interval), else: state
+  end
+
+  defp finish(state, _) do
+    cache =
+      case state.cache do
+        {_, data} -> {:stale, data}
+        _ -> :unavailable
+      end
+
+    state |> Map.put(:since, nil) |> notify(cache) |> schedule(@retry)
+  end
+
+  defp notify(state, result) do
+    Phoenix.PubSub.broadcast(Koba.PubSub, @topic, :analytics_updated)
+    %{state | cache: result}
+  end
+
+  defp settings(options) do
+    id =
+      Keyword.get_lazy(options, :workspace, fn ->
+        root = [Path.expand(Workspace.config_path()), Repo.config()[:database]] |> Enum.join("|")
+
+        System.get_env("KOBA_ANALYTICS_WORKSPACE") ||
+          "ws-" <> String.slice(Base.encode16(:crypto.hash(:sha256, root), case: :lower), 0, 24)
+      end)
+
+    config =
+      Keyword.get_lazy(options, :config, fn ->
+        base = Path.join(System.user_home!(), ".koba/analytics")
+        file = Base.encode16(:crypto.hash(:sha256, id), case: :lower) <> ".duckdb"
+
+        %{
+          path: System.get_env("KOBA_ANALYTICS_FILE") || Path.join(base, file),
+          executable: System.get_env("KOBA_DUCKDB") || System.find_executable("duckdb"),
+          timeout: 10_000
+        }
+      end)
+
+    {config, id}
+  end
+
+  defp refresh(%{config: config, workspace: workspace} = args) do
+    now = DateTime.utc_now(:second)
+
+    with true <- is_binary(config.executable) and File.regular?(config.executable),
+         true <- Path.type(config.path) == :absolute,
+         :ok <- ensure_directory(Path.dirname(config.path)),
+         :ok <- copy(args, now, nil),
+         {:ok, summary} <- Analytics.summary(config, %{workspace: workspace}) do
+      {:ok, Map.put(summary, :repairs, repairs(config, workspace)), DateTime.add(now, -30),
+       Map.keys(args.queue)}
+    else
+      _ -> :unavailable
+    end
+  end
+
+  defp repairs(config, workspace) do
+    with {:ok, items} <- Analytics.Store.repairs(config, workspace) do
+      linked = Analytics.Repairs.link(items)
+
+      case for(%{status: "superseded", attempt: attempt} <- linked, do: attempt) do
+        [] -> linked
+        attempts -> replace(config, workspace, attempts, linked)
+      end
+    else
+      _ -> :unavailable
+    end
+  end
+
+  # A repair with a draft keeps its first comparison. Only the others can get a new source.
+  defp replace(config, workspace, attempts, linked) do
+    case Analytics.Store.repairs(config, workspace, attempts) do
+      {:ok, items} -> Analytics.Repairs.link(items)
+      _ -> linked
+    end
+  end
+
+  defp ensure_directory(dir) do
+    if File.dir?(dir) do
+      :ok
+    else
+      with :ok <- File.mkdir_p(dir), do: File.chmod(dir, 0o700)
+    end
+  end
+
+  defp copy(args, now, cursor) do
+    rows = attempts(args, cursor)
+
+    facts =
+      Enum.map(rows, fn row ->
+        Map.merge(row, %{
+          workspace: args.workspace,
+          observed_at: now,
+          queued_at: args.queue[row.attempt]
+        })
+      end)
+
+    with :ok <- Analytics.collect(args.config, facts) do
+      if length(rows) == args.batch, do: copy(args, now, List.last(rows).attempt), else: :ok
+    end
+  end
+
+  defp attempts(%{since: since, queue: queue, batch: limit}, cursor) do
+    query =
+      from a in Attempt,
+        join: r in Run,
+        on: a.run_id == r.id,
+        order_by: [asc: a.id],
+        limit: ^limit,
+        select: %{
+          repository: r.repository,
+          number: r.number,
+          run: r.id,
+          attempt: a.id,
+          step: a.step,
+          try: a.attempt,
+          state: a.state,
+          started_at: a.started_at,
+          finished_at: a.finished_at,
+          kind: a.kind,
+          place: r.place,
+          old: a.old,
+          commit: fragment("?->>'commit'", a.proof),
+          cold: fragment("?->>'cold_start'", a.proof)
+        }
+
+    query =
+      if since do
+        where(
+          query,
+          [a, r],
+          is_nil(a.finished_at) or a.started_at >= ^since or a.finished_at >= ^since or
+            r.changed_at >= ^since or
+            a.id in ^Map.keys(queue)
+        )
+      else
+        query
+      end
+
+    query = if cursor, do: where(query, [a], a.id > ^cursor), else: query
+    Enum.map(Repo.all(query), &measurement/1)
+  end
+
+  defp measurement(row) do
+    origin =
+      if not row.old and row.cold != "true" and row.kind in ["program", "claude"] and
+           row.place in ["headless", "rex"],
+         do: row.kind <> "/" <> row.place
+
+    revision =
+      if is_binary(row.commit) and row.commit =~ ~r/\A[0-9a-f]{40}(?:[0-9a-f]{24})?\z/,
+        do: row.commit
+
+    row
+    |> Map.drop([:kind, :place, :old, :commit, :cold])
+    |> Map.merge(%{origin: origin, revision: revision})
+  end
+end

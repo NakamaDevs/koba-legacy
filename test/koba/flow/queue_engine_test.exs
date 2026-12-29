@@ -111,23 +111,29 @@ defmodule Koba.Flow.QueueEngineTest do
         folder: ".worktrees/GH-8-first",
         branch: "feat/GH-8-first",
         state: "waits",
-        step: 7,
+        step: 15,
+        turn: 1,
         started_at: now,
         changed_at: now
       })
 
-    for step <- [5, 6], reduce: [] do
-      attempts ->
-        handoff = %{"result" => "done", "summary" => "Good.", "files" => ["lib/link.ex"]}
-        fields = [state: "done", handoff: handoff, finished_at: now]
-        {:ok, attempt} = Attempts.start(first, attempts, step, "claude", fields)
-        attempts ++ [attempt]
-    end
+    attempts =
+      for step <- [5, 6], reduce: [] do
+        attempts ->
+          handoff = %{"result" => "done", "summary" => "Good.", "files" => ["lib/link.ex"]}
+          fields = [state: "done", handoff: handoff, finished_at: now]
+          {:ok, attempt} = Attempts.start(first, attempts, step, "claude", fields)
+          attempts ++ [attempt]
+      end
+
+    # The first run already waits for the owner's test. Recovery must find its open attempt.
+    {:ok, owner} = Attempts.start(first, attempts, 15, "owner", state: "waits", turn: first.turn)
 
     launch!(run)
     assert held(run, "files").message =~ "because both change lib/link.ex"
     nothing_starts!(run)
-    Work.update(Work.get(first.id), state: "stopped", finished_at: now)
+    assert Attempts.open(Attempts.list(first)).id == owner.id
+    assert :ok = Work.stop(Work.get(first.id))
     :ok = Server.places()
     one_time!(root, run)
   end

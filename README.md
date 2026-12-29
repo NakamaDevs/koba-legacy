@@ -4,8 +4,9 @@ Koba (工場, a small workshop) is a small software delivery center on
 [Jido](https://github.com/agentjido/jido). It shows the real state of each
 ticket and the evidence for it.
 
-Koba sends no write request to GitHub or Linear, and it changes nothing in your
-repositories. A review runs the checks of a repository, but in Koba's own copy.
+The server reads trackers and connector inventories. Local Koba can run work that the owner starts.
+It can add selected drafts to a tracker. A permitted step can publish changes.
+A review runs the checks in Koba's own copy of a repository.
 
 - **Home:** what waits for you, and what is in work, in all repositories.
 - **Tickets:** the open GitHub and Linear issues of all repositories, or of a
@@ -82,6 +83,7 @@ Without one of these settings, Koba does not start. Only `PHX_SERVER`, `GITHUB_T
 | Setting | What it has |
 |---|---|
 | `KOBA_SERVER` | `true` |
+| `KOBA_PRIVATE_SITE_PEERS` | The exact IP address of the proxy on its network, such as `172.20.0.2`. Put a comma between two addresses. Koba refuses each other client. Set it before the update |
 | `PHX_SERVER` | `true`. A release needs it. Without it, a release starts but opens no port, and shows no error |
 | `PHX_HOST` | The name of the server, for example `koba.example.com`, without `https://`, a port, or a path |
 | `KOBA_OPENID_ISSUER` | The address of the provider, exactly as its `issuer` in `/.well-known/openid-configuration` |
@@ -239,6 +241,8 @@ koba start 'owner/name#7'     # the same as the button, or the active run
 koba wait 'owner/name#7'      # until the run is done, failed, or needs a person
 koba answer 'owner/name#7' 'CSV'
 koba stop 'owner/name#7'      # the worktree stays
+koba act                      # all other actions of the pages, with their fields
+koba act queue_add 'owner/name#7' --due today
 ```
 
 `KOBA_PORT` names another port than 4150. The exit status says what occurred, and `koba --help` shows the list.
@@ -266,6 +270,7 @@ These addresses act. Each one needs `POST`, the type `application/json`, and a J
 | `/api/tickets/owner/name/7/start` | `kind`, `place`, `step`, and `message`, each one optional |
 | `/api/tickets/owner/name/7/stop` | None: `{}` |
 | `/api/questions/ID/answer` | `answer` |
+| `/api/actions/NAME` | The fields of the action. `GET /api/actions` gives all actions with their fields |
 
 ```sh
 printf 'Authorization: Bearer %s\n' "$(cat ~/.koba/api-key)" |
@@ -282,15 +287,18 @@ See the rules [to read](docs/specs/k29-use-koba-from-outside.md) and [to act](do
 
 ### Use Koba from an AI application
 
-An AI application on this computer can use Koba through MCP, at `http://127.0.0.1:4150/api/mcp`. It gets six tools:
+An AI application on this computer can use Koba through MCP, at `http://127.0.0.1:4150/api/mcp`. It gets seven tools:
 
 | Tool | What it does |
 |---|---|
 | `status`, `tickets`, `ticket`, `questions` | They only read, and they give the answers of the API |
 | `page` | It only reads: Home, Tickets, the tasks with their runs, logs, and errors. An answer has at most 30,000 bytes, and says how to read the rest |
 | `start` | It starts a ticket with the rules of `koba start`, or gives the active run |
+| `act` | It does what a button does: the queue, the settings, the plans, the tasks, and more. Without a name, it gives the list |
 
-No tool answers a question, stops a run, changes a setting, or sends to Discord.
+No tool gives your yes for the work of an agent: a blocked push or release, a permission to push, a trust in a
+repository, and the profiles with their budgets stay on the page.
+See [the rules](docs/specs/k84-act-through-mcp.md).
 
 For Claude Code, run this command one time. `headersHelper` reads the key from its file for each connection, so the
 settings do not have the key:
@@ -311,11 +319,11 @@ application needs the same address and the header `Authorization: Bearer KEY`. I
 text, its settings then have the key. An application that only starts a program (stdio), or that connects from a
 cloud, cannot use Koba.
 
-- **Let the application ask you before it calls `start`.** A run uses your allowance of the models, and it can push,
+- **Let the application ask you before it calls `start` or `act`.** A run uses your allowance of the models, and it can push,
   merge, and release. A text in a ticket can try to make a model start one. Koba marks these texts as data, but a
   model can still obey them.
 - **`--scope user` gives the tools to each session of Claude Code, also to the agents of Koba.** They work without
-  a question to you, so Koba refuses `start` for them. Keep `koba` in the name of the server, because Koba knows
+  a question to you, so Koba refuses `start` and `act` for them. Keep `koba` in the name of the server, because Koba knows
   the tool by this name. This stops a mistake and not an attack: an agent can still run `koba start`.
 - An application that can also run commands can use `koba stop` and `koba answer`.
 
@@ -373,6 +381,10 @@ mise run git-hooks:install   # run it before each push
 
 ## Design
 
+Read the [delivery journeys](docs/design/journeys.md) and their [acceptance examples](docs/design/examples.md).
+Run `mise run check:stories` to check references and formatting without a database.
+See [writing and formatting stories](docs/design/story-tools.md) for examples.
+
 - [K1: show the real state of each ticket](docs/specs/k1-observe.md)
 - [K2: use shadcn components](docs/specs/k2-shadcn.md). Use a
   [SaladUI](https://salad-storybook.fly.dev) component before you write one.
@@ -417,11 +429,21 @@ mise run git-hooks:install   # run it before each push
 - [K43: end a command that waits for an input, and go on with the step](docs/specs/k43-end-a-command-that-waits.md)
 - [K46: stay up on a busy computer](docs/specs/k46-stay-up-on-a-busy-computer.md)
 - [K47: show the current cycle first, by priority and date](docs/specs/k47-current-cycle-first.md)
+- [K48: keep a step across a restart](docs/specs/k48-durable-steps.md)
 - [K49: keep each notification, and ask the owner in Discord](docs/specs/k49-notifications-and-discord.md)
 - [K50: a model for each step, and a better one after a failure](docs/specs/k50-model-of-a-step.md)
+- [K51: update the local release](docs/specs/k51-fast-restart.md)
 - [K52: read all that the pages show through MCP](docs/specs/k52-read-everything-through-mcp.md)
 - [K53: say why a read failed](docs/specs/k53-say-why-a-read-failed.md)
 - [K54: work through a queue of tickets](docs/specs/k54-queue-of-tickets.md)
+- [K55: find daily work and configuration](docs/specs/k55-navigation.md)
+- [K56: check the work at risk before an update](docs/specs/k56-restart-check.md)
+- [K57: compare clones across computers and roots](docs/specs/k57-rex-inventory.md)
+- [K58: preview one repository](docs/specs/k58-repository-preview.md)
+- [K59: recover a capacity check](docs/specs/k59-queue-recovery.md)
+- [K60: start on the current cycle](docs/specs/k60-cycle-overview.md)
+- [K83: check and format stories](docs/specs/k83-story-tools.md)
+- [K84: do all that the pages do through MCP, the API, and the command](docs/specs/k84-act-through-mcp.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)
 - `lib/koba/tickets/rules.ex` holds the state rules. They do not use Jido.

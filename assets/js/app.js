@@ -32,6 +32,7 @@ import {RepositoryMenu} from "./repository_menu"
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 // A server refuses long polling, because its requests have no `Origin`. See decision 9 of K36.
 const server = document.querySelector("meta[name='koba-server']")
+
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: server ? undefined : 2500,
   params: {_csrf_token: csrfToken},
@@ -49,6 +50,19 @@ window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
 window.addEventListener("phx:focus-on", ({detail}) => {
   const target = document.getElementById(detail.id) || document.getElementById("agent-state")
   target?.focus()
+})
+
+window.addEventListener("koba:copy-entry", async () => {
+  const entry = document.getElementById("preview-json")
+  const feedback = document.getElementById("preview-copied")
+  if (!entry || !feedback) return
+  try {
+    await navigator.clipboard.writeText(entry.textContent)
+    feedback.textContent = "Copied"
+  } catch {
+    window.getSelection()?.selectAllChildren(entry)
+    feedback.textContent = "Use Copy on the selected text."
+  }
 })
 
 // connect if there are any LiveViews on the page

@@ -11,6 +11,10 @@ defmodule KobaWeb.Access do
 
   def init(options), do: options
 
+  @doc "Development tools give access to the host. A proxy must never forward a request to them."
+  def dev_tools?(conn, :dev, true, false), do: local?(conn)
+  def dev_tools?(_conn, _build, _enabled, _server), do: false
+
   def call(conn, _options) do
     if Koba.ServerMode.on?(), do: server(conn), else: here(conn)
   end

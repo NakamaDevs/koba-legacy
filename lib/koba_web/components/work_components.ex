@@ -118,10 +118,10 @@ defmodule KobaWeb.WorkComponents do
       class="block space-y-0.5 text-xs text-muted-foreground"
     >
       <.work_state run={@run} asking={@asking} />
-      <span :if={@run.step} class="block whitespace-nowrap">Step {@run.step} of 20</span>
+      <span :if={@run.step} class="block whitespace-nowrap">Step {@run.step}</span>
     </.link>
     <.button
-      :if={!@run and @work.allowed?}
+      :if={!@run and !@line and @work.allowed?}
       variant="outline"
       size="sm"
       phx-click="work-open"
@@ -146,9 +146,7 @@ defmodule KobaWeb.WorkComponents do
         <.dialog_header>
           <.dialog_title>Start work on {number(@start.ticket.number)}</.dialog_title>
           <.dialog_description>
-            {@start.ticket.title}. Koba does all 20 steps by itself, in the worktree of this ticket. It
-            pushes and releases only with complete evidence, and asks you only when the ticket does
-            not answer something.
+            {@start.ticket.title}
           </.dialog_description>
         </.dialog_header>
         <form id="start-work-form" phx-change="work-change" phx-submit="work-start" class="space-y-4">
@@ -542,6 +540,7 @@ defmodule KobaWeb.WorkComponents do
           phx-click="work-key"
           phx-value-id={@run.id}
           phx-value-key={key}
+          phx-value-prompt={get_in(@work, [:prompts, @run.id, :id])}
         >
           {key}
         </.button>

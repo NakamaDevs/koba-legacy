@@ -7,7 +7,7 @@ defmodule Koba.Work.Setting do
     field :server, :string
     field :folders, :map, default: %{}
     # The places for the heavy steps, and the load above which they wait. See `Koba.Work.Heavy`.
-    field :heavy_steps, :integer, default: 2
+    field :heavy_steps, :integer
     field :load_limit, :integer
 
     # The model of each step, and if a later review reads only what changed. See `Koba.Work.Models`.

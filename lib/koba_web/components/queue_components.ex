@@ -34,8 +34,7 @@ defmodule KobaWeb.QueueComponents do
           </div>
         </div>
         <.card_description>
-          Koba starts these tickets in their order: {Queue.places()} at the same time, and one for each
-          repository. To add a ticket, use its button "Start".
+          Local capacity · {@queue.capacity.target} now · One active ticket per repository
         </.card_description>
       </.card_header>
       <.card_content class="space-y-4">
@@ -147,6 +146,28 @@ defmodule KobaWeb.QueueComponents do
           </ul>
         </div>
 
+        <p id="queue-cost-today" class="text-sm text-muted-foreground">
+          Today ${Queue.money(@queue.cost)}
+          <span :if={@queue.limit}>of ${Queue.money(@queue.limit)}</span>
+        </p>
+      </.card_content>
+    </.card>
+    """
+  end
+
+  attr :queue, :map, required: true
+  attr :allowed?, :boolean, required: true
+
+  def queue_limit(assigns) do
+    ~H"""
+    <.card id="queue-settings">
+      <.card_header>
+        <.card_title class="text-lg">Daily queue limit</.card_title>
+        <.card_description>
+          At the limit, Koba pauses new tickets. The agents used ${Queue.money(@queue.cost)} today.
+        </.card_description>
+      </.card_header>
+      <.card_content>
         <form id="queue-cost" phx-submit="queue-cost" class="flex flex-wrap items-end gap-4">
           <label class="space-y-1 text-sm">
             <span class="block font-medium">Highest cost of a day, in dollars</span>
@@ -160,10 +181,6 @@ defmodule KobaWeb.QueueComponents do
           </label>
           <.button :if={@allowed?} type="submit" size="sm">Save</.button>
         </form>
-        <p id="queue-cost-today" class="text-xs text-muted-foreground">
-          The agents used ${Queue.money(@queue.cost)} today, at the prices of the API. At the limit, no
-          new ticket starts.
-        </p>
       </.card_content>
     </.card>
     """
