@@ -23,6 +23,7 @@ defmodule Koba.Work.Server do
     Permission,
     Question,
     Questions,
+    Queue,
     Rex,
     Run,
     Runner
@@ -69,6 +70,9 @@ defmodule Koba.Work.Server do
   @doc "Sends a key to the terminal of an agent on Rex."
   def key(%Run{place: "rex", block: "" <> _} = run, key), do: Rex.send_key(run, key)
   def key(_run, _key), do: {:error, "This agent has no terminal"}
+
+  @doc "Looks now which of the steps that wait can start."
+  def places, do: GenServer.cast(__MODULE__, :places)
 
   @doc "Reads the new lines of an agent now. A hook of the agent asks for this."
   def news(id), do: GenServer.cast(__MODULE__, {:news, id})
@@ -388,6 +392,8 @@ defmodule Koba.Work.Server do
 
     {:reply, result, %{state | programs: Map.delete(state.programs, id)}}
   end
+
+  defp cast(:places, state), do: {:noreply, places(state)}
 
   defp cast({:news, id}, state) do
     # A line can come after the read that works now, so another read follows it.
@@ -723,7 +729,7 @@ defmodule Koba.Work.Server do
     server = self()
 
     Task.Supervisor.start_child(@tasks, fn ->
-      ids = Database.attempt(&Heavy.ready/0)
+      ids = Database.attempt(fn -> Queue.ready() ++ Heavy.ready() end)
       send(server, {:places, with({:ok, ids} <- ids, do: ids, else: (_ -> []))})
     end)
 

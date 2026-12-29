@@ -72,6 +72,7 @@ defmodule Koba.Application do
           {Keeper, Koba.Tasks.Supervisor},
           {Keeper, Koba.Tasks.Watcher},
           {Keeper, Koba.Work.Server},
+          {Keeper, Koba.Work.QueueServer},
           {Keeper, Koba.Observer.Once},
           {Keeper, Koba.Observer.Poller},
           {Keeper, Koba.Cleanup.Poller},

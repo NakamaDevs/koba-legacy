@@ -23,6 +23,7 @@ defmodule Koba.Work.Runner do
     Notice,
     Outcome,
     Questions,
+    Queue,
     Rex,
     Run,
     Server,
@@ -261,8 +262,11 @@ defmodule Koba.Work.Runner do
       {:ok, attempt} ->
         launch(run, attempts ++ [attempt], attempt, "start", attempt.prompt, instructions)
 
+      {:error, {:hold, reason}} ->
+        queue(run, step, reason, Queue.held(reason))
+
       {:error, {:wait, reason}} ->
-        queue(run, step, reason)
+        queue(run, step, reason, nil)
 
       # Another process was first, or the owner stopped the run.
       {:error, _} ->
@@ -271,7 +275,7 @@ defmodule Koba.Work.Runner do
   end
 
   # The step gets its place later, see `Koba.Work.Server`. A run that waits already keeps its turn.
-  defp queue(run, step, reason) do
+  defp queue(run, step, reason, held) do
     Repo.transaction(fn ->
       with %Run{} = now <- lock(run.id) do
         Work.save(now,
@@ -279,9 +283,10 @@ defmodule Koba.Work.Runner do
           step: step,
           step_text: nil,
           events: [],
-          message: Heavy.text(step, reason),
+          message: if(held, do: Queue.step_text(step, reason), else: Heavy.text(step, reason)),
           queued_at: now.queued_at || DateTime.utc_now(),
-          queued_step: run.chosen_step
+          queued_step: run.chosen_step,
+          held: held
         )
       end
     end)
@@ -303,10 +308,13 @@ defmodule Koba.Work.Runner do
   defp insert(run, attempts, step, kind, fields, measure \\ nil) do
     Repo.transaction(fn ->
       with %Run{} = now <- lock(run.id),
+           # A step of the owner is not work of Koba, so nothing holds it.
+           hold = if(kind != "owner", do: Queue.hold(run, step, attempts)),
+           if(hold, do: Repo.rollback({:hold, hold})),
            reason = measure && Heavy.refusal(run, measure),
            if(reason, do: Repo.rollback({:wait, reason})),
            {:ok, attempt} <- Attempts.start(run, attempts, step, kind, fields) do
-        if now.queued_at, do: Work.save(now, queued_at: nil, queued_step: nil)
+        if now.queued_at, do: Work.save(now, queued_at: nil, queued_step: nil, held: nil)
         attempt
       else
         _ -> Repo.rollback(:exists)

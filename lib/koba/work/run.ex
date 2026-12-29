@@ -37,6 +37,8 @@ defmodule Koba.Work.Run do
     # Since when the next step waits for a place, and the step that the owner selected for it.
     field :queued_at, :utc_datetime_usec
     field :queued_step, :integer
+    # Why the queue holds this step: "paused" or "files". See `Koba.Work.Queue`.
+    field :held, :string
     # The step that a call of the runner names. Only this process has it.
     field :chosen_step, :integer, virtual: true
     field :started_at, :utc_datetime
