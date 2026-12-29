@@ -62,6 +62,14 @@ defmodule Koba.PullsTest do
            ]
   end
 
+  test "#107 checks that are not known are never passed, and they make nothing stuck" do
+    not_known = %{"checks" => "NOT_KNOWN", "branch" => "app-1"}
+    observe(%{"example/app" => [pull("example/app", 1, not_known)]})
+
+    assert [%{state: :open, reasons: ["checks not known"], signs: []}] =
+             of("APP-1", "example/app")
+  end
+
   test "K10-AC2 a stuck pull request says why, and a draft is not stuck" do
     bad = %{"conflict" => true, "checks" => "FAILURE", "review" => "CHANGES_REQUESTED"}
 

@@ -400,6 +400,60 @@ defmodule Koba.GitHub.ClientTest do
     assert open["merge_commit"] == nil
   end
 
+  describe "#107 GitHub refuses a field of the pull requests" do
+    defp refused(errors) do
+      node = fn number, rollup ->
+        %{
+          number: number,
+          title: "Synthetic #{number}",
+          url: "https://example.test/pull/#{number}",
+          isDraft: false,
+          headRefName: "fix/GH-7",
+          baseRefName: "main",
+          updatedAt: "2026-12-20T08:00:00Z",
+          mergedAt: nil,
+          reviewDecision: "APPROVED",
+          closingIssuesReferences: %{nodes: []},
+          commits: %{nodes: [%{commit: %{statusCheckRollup: rollup}}]}
+        }
+      end
+
+      Req.Test.stub(__MODULE__, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        open? = Jason.decode!(body)["variables"]["states"] == ["OPEN"]
+
+        nodes =
+          if open?, do: [node.(1, nil), node.(2, %{state: "SUCCESS"}), node.(3, nil)], else: []
+
+        page = %{pageInfo: %{hasNextPage: false, endCursor: nil}, nodes: nodes}
+        answer = %{data: %{repository: %{pullRequests: page}}}
+        Req.Test.json(conn, if(open?, do: Map.put(answer, :errors, errors), else: answer))
+      end)
+
+      options = [token: "synthetic", plug: {Req.Test, __MODULE__}]
+      Client.pulls("example/repo", ~U[2026-12-10 08:00:00Z], options)
+    end
+
+    defp refusal(field, type \\ "FORBIDDEN") do
+      path = ["repository", "pullRequests", "nodes", 0, "commits", "nodes", 0, "commit", field]
+      %{type: type, path: path, message: "Resource not accessible: #{field}"}
+    end
+
+    test "only the checks: the pull requests stay, and the checks are not known" do
+      assert {:ok, pulls} = refused([refusal("statusCheckRollup")])
+      assert Enum.map(pulls, & &1["checks"]) == ["NOT_KNOWN", "SUCCESS", nil]
+      assert Enum.map(pulls, & &1["review"]) == ["APPROVED", "APPROVED", "APPROVED"]
+    end
+
+    test "another field, or another error, is an error with its text" do
+      checks = refusal("statusCheckRollup")
+      assert {:error, {:graphql, messages}} = refused([checks, refusal("oid")])
+      assert "Resource not accessible: oid" in messages
+      assert {:error, {:graphql, _}} = refused([refusal("statusCheckRollup", "INTERNAL")])
+      assert {:error, {:graphql, ["Bad"]}} = refused([%{message: "Bad"}])
+    end
+  end
+
   test "K5-AC1 reads the closed tickets" do
     Req.Test.stub(__MODULE__, fn conn ->
       node = %{

@@ -206,7 +206,7 @@ defmodule Koba.Pulls do
       base: pull["base"],
       state: state(pull, reasons),
       place: pull["place"],
-      reasons: reasons,
+      reasons: reasons ++ not_known(pull),
       signs: signs(pull),
       at: time(pull["merged_at"] || pull["updated_at"])
     }
@@ -250,6 +250,10 @@ defmodule Koba.Pulls do
       & &1
     )
   end
+
+  # This is no reason to be stuck, and no good sign.
+  defp not_known(%{"checks" => "NOT_KNOWN"}), do: ["checks not known"]
+  defp not_known(_pull), do: []
 
   defp signs(%{"merged_at" => "" <> _}), do: []
 
