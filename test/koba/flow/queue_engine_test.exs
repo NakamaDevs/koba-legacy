@@ -101,7 +101,10 @@ defmodule Koba.Flow.QueueEngineTest do
     one_time!(root, run)
   end
 
-  test "K54-AC3 a ticket goes on while another one changes the same file", %{root: root, run: run} do
+  test "K54-AC3 a step that waits for a code file goes on after the other ticket", %{
+    root: root,
+    run: run
+  } do
     now = DateTime.utc_now(:second)
 
     first =
@@ -137,7 +140,11 @@ defmodule Koba.Flow.QueueEngineTest do
     {:ok, owner} = Attempts.start(first, attempts, 11, "owner", state: "waits", turn: first.turn)
 
     launch!(run)
-    one_time!(root, run)
+    assert held(run, "files").message =~ "both tickets change the code file lib/link.ex"
+    nothing_starts!(run)
     assert Attempts.open(Attempts.list(first)).id == owner.id
+    assert :ok = Work.stop(Work.get(first.id))
+    :ok = Server.places()
+    one_time!(root, run)
   end
 end

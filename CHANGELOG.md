@@ -124,6 +124,14 @@
 
 ### Fixed
 
+- "Check now" and `koba act rex_check` confirm the Rex session, tab and pane of a run when the workspace has no registry file (#146).
+- The page Repositories and the import give a workspace the same ID that its runs have (#122).
+- The analytics collector uses the real program duckdb when the PATH has only a shim of mise, so each attempt writes its fact and Overview shows a measurement (#148).
+- A true condition of a proof shows its evidence on the ticket page: the criteria with their tests, the checks, the reviewed commit and the files (#35).
+- A problem gets the correct class: red tests that an agent reports are a failed check, a missing walkthrough is missing evidence, and a held program that did not end has an unknown result (#126).
+- The queue holds a ticket before step 6 when another ticket changes the same code file, and the page Queue & runs names the file. Lists of entries (merge=union) and files with -koba-hold in the Git attributes do not hold (#154).
+- `tab read` gives at most 8,000 bytes with the line end, and `tab stop` of a Rex tab prints no warning of Perl (#34).
+- `koba status` and `koba show` use the same plain words for the state of a ticket as the pages, for example "Ready for you to test". The field `state` of `--json` keeps its value (#75).
 - The page Notifications opens again when a notification has a repository and no ticket.
 - The work server no longer stops when a closed ticket of Linear has a time with milliseconds.
 - A ticket that closes ends its waiting run and closes its questions. A step that works goes on until it ends.

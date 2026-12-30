@@ -3,3 +3,7 @@
 CHANGELOG.md merge=union
 docs/specs/README.md merge=union
 
+# Each ticket names these files, and the integration joins their changes. They do not hold a ticket in the
+# queue. The version in mix.exs changes only in step 16. Each other file that two tickets share holds the second one.
+mix.exs -koba-hold
+README.md -koba-hold

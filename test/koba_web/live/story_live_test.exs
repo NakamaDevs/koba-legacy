@@ -256,7 +256,20 @@ defmodule KobaWeb.StoryLiveTest do
     ]
 
     proof = %{"commit" => "abcdef0123456", "conditions" => conditions, "owner" => false}
-    good = %{proof | "conditions" => [hd(conditions)]}
+
+    good = %{
+      proof
+      | "conditions" => [
+          %{
+            "name" => "criteria",
+            "ok" => true,
+            "evidence" => [%{"criterion" => "K23-AC1", "evidence" => "test/steps_test.exs"}]
+          },
+          %{"name" => "checks", "ok" => true, "evidence" => ["mise run verify:related"]},
+          %{"name" => "review", "ok" => true, "evidence" => ["abcdef0123456"]},
+          %{"name" => "data", "ok" => true, "evidence" => []}
+        ]
+    }
 
     run!(%{step: 12, message: "The pull request needs an approval."}, [
       {9, "program", "failed", [message: "A test failed"]},
@@ -270,8 +283,14 @@ defmodule KobaWeb.StoryLiveTest do
     assert has_element?(view, "#current-step", "waits for another person")
     assert has_element?(view, "#agent [data-agent-message]", "needs an approval")
     assert has_element?(view, "#run-step-12 [data-proof]", "abcdef0")
-    assert has_element?(view, "#run-step-12 [data-proof]", "all 1 conditions are true")
+    assert has_element?(view, "#run-step-12 [data-proof]", "all 4 conditions are true")
     refute has_element?(view, "#run-step-12 [data-proof]", "truefalse")
+    # A true condition shows its evidence, and not only `Yes` (#35).
+    seen = view |> element("#run-step-12-more") |> render()
+    assert seen =~ "Yes: Each criterion has evidence. Seen: K23-AC1: test/steps_test.exs"
+    assert seen =~ "Seen: mise run verify:related passed"
+    assert seen =~ "Seen: the review of commit abcdef0"
+    assert seen =~ "Yes: No data is lost without a way back. Seen: the change removes no data"
     assert has_element?(view, "#run-step-12-more", "12 Push to main: sent back")
     assert has_element?(view, "#run-step-9-more", "09 Local checks, fix 1: corrected")
     assert has_element?(view, "#earlier-steps", "1. Backlog")

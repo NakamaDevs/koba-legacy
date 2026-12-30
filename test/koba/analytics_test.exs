@@ -178,6 +178,34 @@ defmodule Koba.AnalyticsTest do
              Analytics.export_page(config, %{workspace: "workspace"}, ["unsafe"], 2)
   end
 
+  test "#148 a shim of mise in the PATH gives the real program, and a fact is written", %{
+    config: config
+  } do
+    root = Path.dirname(config.path)
+    File.mkdir_p!(Path.join(root, "shims"))
+    mise = Path.join(root, "mise")
+
+    File.write!(
+      mise,
+      "#!/bin/sh\n[ \"$1 $2\" = \"which duckdb\" ] && echo '#{config.executable}' && exit 0\nexit 1\n"
+    )
+
+    File.chmod!(mise, 0o700)
+    shim = Path.join(root, "shims/duckdb")
+    File.ln_s!("../mise", shim)
+    env = %{"PATH" => Path.dirname(shim)}
+
+    # The closed process of the store gives no settings to the shim, so the shim cannot write.
+    assert {:error, :database} = Analytics.record(%{config | executable: shim}, [fact()])
+
+    assert Analytics.executable(env) == config.executable
+    assert :ok = Analytics.record(%{config | executable: Analytics.executable(env)}, [fact()])
+    assert {:ok, %{sample: 1}} = Analytics.summary(config, %{workspace: "workspace"})
+
+    assert Analytics.executable(Map.put(env, "KOBA_DUCKDB", "/set/duckdb")) == "/set/duckdb"
+    assert Analytics.executable(%{"PATH" => root}) == nil
+  end
+
   test "K68-AC4 one local process holds each database", %{config: config} do
     lock = {{Koba.Analytics.Process, config.path}, self()}
     assert :global.set_lock(lock, [node()], 0)

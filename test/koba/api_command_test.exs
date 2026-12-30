@@ -43,7 +43,7 @@ defmodule Koba.ApiCommandTest do
     assert text =~ "example/repo#1"
     assert text =~ "Which format does the export use?"
     assert text =~ ~r/^Tickets that wait for you \(2\)$/m
-    assert text =~ ~r/example\/repo#3 .*\n +waiting answer, step 4, Questions$/m
+    assert text =~ ~r/example\/repo#3 .*\n +Needs your answer, step 4, Questions$/m
     assert text =~ ~r/^Agents that work \(1\)$/m
     assert text =~ ~r/example\/repo#2 .*\n +step 9, Local checks$/m
     assert text =~ ~r/example\/repo +3 open, 1 started, 2 for you/
@@ -105,13 +105,14 @@ defmodule Koba.ApiCommandTest do
     lines =
       for number <- 1..6 do
         text = koba!(context, port, ["show", "example/repo##{number}"])
-        [_, state] = Regex.run(~r/^State: +(run ended, ticket open|[a-z ]+)/m, text)
+        [_, state] = Regex.run(~r/^State: +(run ended, ticket open|[A-Za-z ]+)/m, text)
         [_, step] = Regex.run(~r/^Step: +(\d+) of 20/m, text)
 
         api = koba!(context, port, ["show", "example/repo##{number}", "--json"])
         api = Jason.decode!(api)
-        words = %{"run_ended_ticket_open" => "run ended, ticket open"}
-        assert state == Map.get(words, api["state"], String.replace(api["state"], "_", " "))
+
+        # The command has the words of the pages, and the name of the state stays for programs (#75).
+        assert state == api["text"]
         assert step == to_string(api["step"]["number"])
         {state, step}
       end
@@ -120,11 +121,28 @@ defmodule Koba.ApiCommandTest do
     assert lines == [
              {"unknown", "6"},
              {"building", "7"},
-             {"waiting answer", "4"},
+             {"Needs your answer", "4"},
              {"building", "9"},
              {"run ended, ticket open", "20"},
              {"done", "20"}
            ]
+  end
+
+  test "K75 koba status and koba show have the words of the pages for a ticket to test",
+       context do
+    observe!([issue(8, board_status: "Manual testing")])
+    port = server!()
+
+    text = koba!(context, port, ["show", "example/repo#8"])
+    assert text =~ ~r/^State: +Ready for you to test/m
+    refute text =~ "accepting"
+
+    text = koba!(context, port, ["status"])
+    assert text =~ ~r/example\/repo#8 .*\n +Ready for you to test, /m
+    refute text =~ "accepting"
+
+    api = Jason.decode!(koba!(context, port, ["show", "example/repo#8", "--json"]))
+    assert %{"state" => "accepting", "text" => "Ready for you to test"} = api
   end
 
   test "K29-AC18 --json gives exactly the answer of the API", context do

@@ -436,6 +436,13 @@ sub need {
     return $map->{$name};
 }
 
+# The state of a ticket in the words of the pages (#75). An older Koba gives only the name of the state.
+sub state {
+    my ($ticket) = @_;
+    my $text = $ticket->{text};
+    return defined $text && !ref $text && $text ne '' ? safe($text) : words($ticket->{state});
+}
+
 sub words {
     my ($text) = @_;
     $text = safe($text);
@@ -479,7 +486,7 @@ sub status {
         my ($ticket, $text) = @_;
         return '  ' . name($ticket) . '  ' . safe($ticket->{title}) . "\n    $text\n";
     };
-    list('Tickets that wait for you', [map { $line->($_, words($_->{state}) . ', ' . step($_->{step})) }
+    list('Tickets that wait for you', [map { $line->($_, state($_) . ', ' . step($_->{step})) }
         grep { ($_->{waiting_for} // '') eq 'person' } @$tickets], 'No ticket waits for you.');
     list('Agents that work', [map { $line->($_, step($_->{step})) }
         grep { ($_->{agent} // '') =~ /\A(?:starting|working)\z/ } @$tickets], 'No agent works.');
@@ -512,7 +519,8 @@ sub show {
     my $waits = $ticket->{waiting_for} ? ', waits for the ' . words($ticket->{waiting_for}) : '';
     my $step = $ticket->{step};
     print name($ticket) . '  ' . safe(need($ticket, 'title')) . "\n" . safe($ticket->{url}) . "\n\n";
-    print 'State: ' . words(need($ticket, 'state')) . $waits . "\n";
+    need($ticket, 'state');
+    print 'State: ' . state($ticket) . $waits . "\n";
     print '       ' . safe($ticket->{quote}) . "\n" if $ticket->{quote};
     left($ticket);
     print 'Read:  ' . at($ticket->{read_at}) . "\n" if $ticket->{read_at};

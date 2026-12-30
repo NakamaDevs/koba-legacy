@@ -141,7 +141,7 @@ defmodule Koba.Work.RexScope do
 
   defp legacy(run, root) do
     entry = Config.find(Workspace.config(), run.repository)
-    {:ok, "ws-" <> String.slice(digest(root), 0, 24), digest({entry, run.clone}), nil}
+    {:ok, Registry.legacy_id(root), digest({entry, run.clone}), nil}
   end
 
   defp registered(registry, entries, run, node, path) do

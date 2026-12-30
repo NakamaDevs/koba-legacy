@@ -904,12 +904,44 @@ defmodule KobaWeb.StoryComponents do
       conditions:
         for condition <- conditions do
           name = @conditions[condition["name"]] || condition["name"]
-          if condition["ok"], do: "Yes: #{name}", else: "No: #{name}. #{condition["text"]}"
+
+          if condition["ok"],
+            do: "Yes: #{name}. Seen: #{seen(condition)}",
+            else: "No: #{name}. #{condition["text"]}"
         end
     }
   end
 
   defp proof(_attempt), do: nil
+
+  # What the program saw when a condition had no item to name (#35).
+  @nothing %{
+    "control" => "no control file changed",
+    "closes" => "no commit message closes the ticket",
+    "data" => "the change removes no data",
+    "scope" => "no file changed"
+  }
+  # A push can have hundreds of files. The line names the first ones and counts the others.
+  @shown 12
+
+  # A true condition also shows its evidence: the commit, the checks, or what the program saw.
+  defp seen(%{"name" => name} = condition) do
+    case for item <- list(condition["evidence"]), text = seen(name, item), text != "", do: text do
+      [] ->
+        @nothing[name] || "the program found nothing against it"
+
+      items ->
+        more = length(items) - @shown
+        shown = items |> Enum.take(@shown) |> Enum.join(", ")
+        if more > 0, do: "#{shown}, and #{more} more", else: shown
+    end
+  end
+
+  defp seen(_name, %{"criterion" => id, "evidence" => evidence}), do: "#{id}: #{evidence}"
+  defp seen("review", "" <> commit), do: "the review of commit #{String.slice(commit, 0, 7)}"
+  defp seen("checks", "" <> check), do: "#{check} passed"
+  defp seen(_name, "" <> text), do: text
+  defp seen(_name, _item), do: ""
 
   defp conditions(%{conditions: conditions, missing: missing, owner?: owner?}) do
     count = length(conditions)

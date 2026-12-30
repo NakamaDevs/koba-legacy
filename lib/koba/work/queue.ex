@@ -11,6 +11,8 @@ defmodule Koba.Work.Queue do
   alias Koba.Work.{Attempt, Attempts, Capacity, Heavy, Question, Questions, QueueLine, Run}
 
   @failures 3
+  # From this step on, a ticket changes files. Step 20 only looks at the result.
+  @changes 6..19
   @due ~w(today week later)
   # One number for all processes that ask PostgreSQL if a ticket can change its files.
   @lock 1_050_054
@@ -322,7 +324,8 @@ defmodule Koba.Work.Queue do
   @doc """
   Says for each line that waits why it cannot start now, or nil when it starts. The lines are in their order.
   Count places on each computer. A waiting account releases its place. Tickets of one repository can work together,
-  also when they change the same file, because each one has its own worktree. The integration joins the changes.
+  because each one has its own worktree. `conflict/2` holds a ticket before step 6 when it changes a code file of
+  another ticket.
   A release has no agent, so the limit of the cost does not stop it. Only its Check and its Build take a place, and
   `Koba.Releases.begin/2` asks for it.
   """
@@ -681,7 +684,7 @@ defmodule Koba.Work.Queue do
 
   defp integration(_run, _step, _kind), do: nil
 
-  defp hold_mine(run, _step, _attempts, kind, pending) do
+  defp hold_mine(run, step, attempts, kind, pending) do
     mine =
       from(l in QueueLine, where: l.run_id == ^run.id and is_nil(l.ended_at) and not l.by_hand)
 
@@ -696,9 +699,56 @@ defmodule Koba.Work.Queue do
         time = if(kind in ["claude", "fix"], do: usage(run.server)) ->
           {:usage, time}
 
+        step in @changes and not changes?(attempts) ->
+          conflict(run, attempts) || pressure(run, setting, kind, pending)
+
         true ->
           pressure(run, setting, kind, pending)
       end
+    end
+  end
+
+  defp changes?(attempts), do: Enum.any?(attempts, &(&1.step in @changes and not &1.old))
+
+  # The plans of two tickets name the same code file, and the other ticket changes its files now. A ticket knows
+  # its files from its steps 3 and 5, so this is the first point where Koba can hold it. See #154.
+  defp conflict(run, attempts) do
+    files = files(attempts)
+
+    unfinished()
+    |> Enum.filter(
+      &(&1.id != run.id and &1.mode == "steps" and same?(&1.repository, run.repository))
+    )
+    |> Enum.reject(&(Work.phase(&1, Questions.open(&1)) in [:done, :open, :closed]))
+    |> Enum.find_value(fn other ->
+      theirs = Attempts.list(other)
+      common = if changes?(theirs), do: Enum.filter(files, &(&1 in files(theirs))), else: []
+      file = Enum.find(common, &(&1 not in together(run, common)))
+      file && {:files, other, file}
+    end)
+  end
+
+  defp files(attempts) do
+    handoffs = Attempts.handoffs(attempts)
+    Enum.flat_map([3, 5], &((handoffs[&1] || %{})["files"] || [])) |> Enum.uniq()
+  end
+
+  # The files that do not hold a ticket. The rule is in the Git attributes of the repository, and Koba has no list
+  # of names: `merge=union` is a list of entries, and `-koba-hold` is a file that the integration joins. Without
+  # an answer of Git, each file holds.
+  defp together(_run, []), do: []
+
+  defp together(run, files) do
+    arguments = ["check-attr", "-z", "merge", "koba-hold", "--" | files]
+
+    with true <- is_binary(run.clone) and File.dir?(run.clone),
+         {text, 0} <- System.cmd("git", arguments, cd: run.clone, stderr_to_stdout: true) do
+      for [file, name, value] <- text |> String.split(<<0>>) |> Enum.chunk_every(3),
+          {name, value} in [{"merge", "union"}, {"koba-hold", "unset"}],
+          uniq: true,
+          do: file
+    else
+      _ -> []
     end
   end
 
@@ -758,6 +808,7 @@ defmodule Koba.Work.Queue do
   def held({cause, _}) when cause in [:places, :server, :limited], do: "capacity"
   def held({:release, _text}), do: "release"
   def held({:integration, _text}), do: "integration"
+  def held({:files, _run, _file}), do: "files"
 
   def step_text(step, :paused),
     do:
@@ -774,6 +825,11 @@ defmodule Koba.Work.Queue do
 
   def step_text(step, {:integration, text}),
     do: "Step #{step} is in the queue, because #{text}."
+
+  def step_text(step, {:files, run, file}),
+    do:
+      "Step #{step} is in the queue. It waits for #{Heavy.name(run)}, because both tickets change the " <>
+        "code file #{file}."
 
   @doc "Gives the IDs of the held runs that can go on, and tells the others for what they wait."
   def ready do

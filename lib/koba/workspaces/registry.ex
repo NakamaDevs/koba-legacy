@@ -32,7 +32,7 @@ defmodule Koba.Workspaces.Registry do
 
       if Enum.all?(names, &is_binary/1) do
         duplicates = length(names) - length(Enum.uniq_by(names, &String.downcase/1))
-        id = legacy_id(root)
+        id = import_id(root)
         conflicts = conflicts(registry, id, [root])
 
         {:ok,
@@ -303,7 +303,19 @@ defmodule Koba.Workspaces.Registry do
         Enum.reject(list, &(&1["id"] == workspace["id"])) ++ [workspace]
       end)
 
-  defp legacy_id(root),
+  @doc """
+  The ID of the workspace of a local root that has no registry. A run, the preview of a start and the
+  import use this one value, so the import keeps the ID that the runs already have (#122).
+  """
+  def legacy_id(path) when is_binary(path) do
+    hash = :crypto.hash(:sha256, :erlang.term_to_binary(path, [:deterministic]))
+    "ws-" <> String.slice(Base.encode16(hash, case: :lower), 0, 24)
+  end
+
+  defp import_id(%{"node" => "local", "path" => path}), do: legacy_id(path)
+
+  # A root on a different computer is a different workspace, also with the same path.
+  defp import_id(root),
     do: "ws-" <> String.slice(digest(%{"node" => root["node"], "path" => root["path"]}), 0, 24)
 
   defp repositories(entries, roots) when is_list(entries) and length(entries) <= 2_000 do

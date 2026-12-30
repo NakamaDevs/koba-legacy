@@ -258,16 +258,33 @@ defmodule Koba.QueueTest do
     assert Repo.aggregate(Run, :count) == 3
   end
 
-  test "K54-AC3 two tickets that change the same file work at the same time" do
-    run!(1, [1, 2, 3, 5, 6], ["lib/a.ex", "lib/b.ex"])
-    second = run!(2, [1, 2, 3, 5], ["lib/b.ex"])
-    line!(second)
-    Queue.start()
-    assert Queue.hold(second, 6, Attempts.list(second), "program") == nil
+  test "K54-AC3 a shared code file holds the second ticket, and a list of entries does not" do
+    clone = Path.join(Application.get_env(:koba, :workspace), "repo")
 
-    # The version before could hold a ticket for a file. It goes on.
-    Work.update(second, held: "files", queued_at: DateTime.utc_now(), step: 6)
-    assert Queue.ready() == [second.id]
+    File.write!(
+      Path.join(clone, ".gitattributes"),
+      "CHANGELOG.md merge=union\nmix.exs -koba-hold\n"
+    )
+
+    first = run!(1, [1, 2, 3, 5, 6], ["CHANGELOG.md", "mix.exs", "lib/a.ex", "lib/b.ex"])
+    lists = run!(2, [1, 2, 3, 5], ["CHANGELOG.md", "mix.exs", "lib/c.ex"])
+    code = run!(3, [1, 2, 3, 5], ["CHANGELOG.md", "lib/b.ex"])
+    for run <- [lists, code], do: line!(run)
+    Queue.start()
+
+    assert Queue.hold(lists, 6, Attempts.list(lists), "program") == nil
+    assert {:files, %{id: id}, "lib/b.ex"} = Queue.hold(code, 6, Attempts.list(code), "program")
+    assert id == first.id
+
+    # The page Queue & runs shows the message of the run, and it names the file.
+    Work.update(code, held: "files", queued_at: DateTime.utc_now(), step: 6)
+    assert Queue.ready() == []
+    assert Work.get(code.id).message =~ "both tickets change the code file lib/b.ex"
+    assert Enum.find(Queue.view().works, &(&1.run.id == code.id)).run.message =~ "lib/b.ex"
+
+    # The first ticket is done, so the second one goes on.
+    Work.update(Work.get(first.id), state: "waits", step: 20, left_open: [])
+    assert Queue.ready() == [code.id]
   end
 
   test "K54-AC4 the limit of the cost stops new tickets" do
@@ -597,10 +614,11 @@ defmodule Koba.QueueTest do
 
   test "K55-AC22 an open end holds no integration, and it ends a line of failures" do
     first = run!(1, [1, 2, 3, 5, 6, 12], ["lib/a.ex"], step: 12)
-    second = run!(2, [1, 2, 3, 5], ["lib/a.ex"])
+    second = run!(2, [1, 2, 3, 5], ["lib/b.ex"])
     line!(second)
     Queue.start()
-    # No file holds a ticket now. Only one ticket of a repository integrates at a time (#154).
+
+    # The tickets have no file in common. Only one ticket of a repository integrates at a time (#154).
     assert Queue.hold(second, 6, Attempts.list(second), "program") == nil
     assert {:integration, text} = Queue.hold(second, 12, Attempts.list(second), "program")
     assert text =~ "integrates now"

@@ -12,6 +12,44 @@ defmodule Koba.Analytics do
   @origins [nil, "program/headless", "program/rex", "claude/headless", "claude/rex"]
   @max_batch 500
 
+  @doc """
+  The program `duckdb` that the closed process of the store can run (#148).
+
+  `KOBA_DUCKDB` wins. A shim of mise in the `PATH` is not the program: it reads the settings of mise from
+  the environment and the home folder, and the store gives it neither of them. So mise gives the real file.
+  """
+  def executable(env \\ System.get_env()) do
+    env["KOBA_DUCKDB"] || real(find(env["PATH"]), env)
+  end
+
+  defp find(nil), do: System.find_executable("duckdb")
+
+  defp find(path) do
+    case :os.find_executable(~c"duckdb", String.to_charlist(path)) do
+      false -> nil
+      found -> List.to_string(found)
+    end
+  end
+
+  defp real(nil, _env), do: nil
+
+  defp real(found, env) do
+    with {:ok, target} <- File.read_link(found),
+         mise = Path.expand(target, Path.dirname(found)),
+         "mise" <- Path.basename(mise),
+         root = env["MISE_PROJECT_ROOT"],
+         options = if(is_binary(root) and File.dir?(root), do: [cd: root], else: []),
+         {output, 0} <- System.cmd(mise, ["which", "duckdb"], [stderr_to_stdout: true] ++ options),
+         file = String.trim(output),
+         true <- Path.type(file) == :absolute and File.regular?(file) do
+      file
+    else
+      _ -> found
+    end
+  rescue
+    _ -> found
+  end
+
   @doc "Save typed facts. A newer observation cannot reopen a finished attempt."
   def record(config, facts) do
     with :ok <- valid_facts(facts), do: Store.record(config, facts)

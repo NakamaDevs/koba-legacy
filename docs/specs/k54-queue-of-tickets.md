@@ -28,9 +28,11 @@ The owner puts tickets in an order. Koba works through them, and says for each o
    starts.
 7. **"After #N"** waits until the run of #N did all its steps, with the release, or until #N is closed. It is a ticket of
    the same repository. Koba refuses a circle.
-8. **Two tickets of one repository can change the same file at the same time.** Each one has its own worktree. The
-   integration joins the changes with a rebase, and Claude corrects a conflict (K23). The first version held the second
-   ticket before step 6. The owner decided this on 2026-12-29.
+8. **Two tickets of one repository work together when they share only lists of entries** (#154, #188). A ticket
+   knows its files from the plans of its steps 3 and 5. So Koba holds it before step 6 when another ticket that
+   changes its files now names the same code file, and the page names the file. The rule for a file that does not hold
+   comes from the Git attributes of the repository: `merge=union` for a list of entries, and `-koba-hold` for a file
+   that the integration joins, such as `mix.exs`. The ticket goes on when the other one is done, stops, or is paused.
 9. **The queue starts nothing** in a pause, after three failures one after the other, at the limit of the cost for the
    day, and while Claude has a usage limit. Tickets that work go on, except in a pause. After three failures only the
    owner starts the queue again. A failure is an error, or the question after the last try of K23.
@@ -68,7 +70,9 @@ Scenario: K54-AC2 A new start of Koba
   Then the queue goes on in the same order, and starts no ticket two times
 
 Scenario: K54-AC3 The same file
-  Given two tickets whose plans name the same file
+  Given two tickets whose plans name the same code file
+  Then the second one waits before step 6, and the page names the file
+  Given two tickets whose plans share only files with `merge=union` or `-koba-hold`
   Then both work at the same time, each in its worktree
 
 Scenario: K54-AC4 The limit of the cost

@@ -146,7 +146,7 @@ defmodule Koba.Analytics.Collector do
 
         %{
           path: System.get_env("KOBA_ANALYTICS_FILE") || Path.join(base, file),
-          executable: System.get_env("KOBA_DUCKDB") || System.find_executable("duckdb"),
+          executable: Analytics.executable(),
           timeout: 10_000
         }
       end)

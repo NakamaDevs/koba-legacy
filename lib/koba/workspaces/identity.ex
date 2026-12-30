@@ -63,7 +63,7 @@ defmodule Koba.Workspaces.Identity do
   defp workspace(repository, node, root, clone) do
     # `Koba.Work.RexScope` reads the same file from the same root.
     case Registry.load(Registry.path(root)) do
-      {:error, :not_found} -> {:ok, legacy_id(root), legacy_version(repository, clone)}
+      {:error, :not_found} -> {:ok, Registry.legacy_id(root), legacy_version(repository, clone)}
       {:ok, registry} -> registered(registry, repository, node, root, clone)
       _ -> {:error, "Koba cannot read the workspace registry. Correct its file."}
     end
@@ -86,7 +86,7 @@ defmodule Koba.Workspaces.Identity do
           do: workspace
 
     case {entries, matches} do
-      {[], _} -> {:ok, legacy_id(root), legacy_version(repository, clone)}
+      {[], _} -> {:ok, Registry.legacy_id(root), legacy_version(repository, clone)}
       {_, [workspace]} -> {:ok, workspace["id"], workspace["current"]}
       _ -> {:error, @unregistered}
     end
@@ -97,9 +97,7 @@ defmodule Koba.Workspaces.Identity do
 
   defp clone?(root, path, clone), do: Path.join(root, path) == clone
 
-  # The same values as in the scope of a Rex run.
-  defp legacy_id(root), do: "ws-" <> String.slice(digest(root), 0, 24)
-
+  # The same value as in the scope of a Rex run.
   defp legacy_version(repository, clone),
     do: digest({Config.find(Workspace.config(), repository), clone})
 

@@ -136,7 +136,7 @@ sub stop {
     if ($entry->{ended}) { print "The tab $name already ended.\n"; return 0 }
     if   ($entry->{kind} eq 'rex') { close_rex($entry) }
     else                           { end_process($entry) }
-    record({ event => 'end', name => $name, id => $entry->{id}, at => time, status => status($entry) });
+    record({ event => 'end', name => $name, id => $entry->{id}, at => time, status => scalar status($entry) });
     print "The tab $name stopped.\n";
     return 0;
 }
@@ -368,12 +368,12 @@ sub output {
     return <$in> // '';
 }
 
-# At most so many lines, and at most 8,000 bytes.
+# At most so many lines, and at most 8,000 bytes with the line end.
 sub last_lines {
     my ($text, $count) = @_;
     my @lines = split /\n/, $text;
     @lines = @lines[ -$count .. -1 ] if @lines > $count;
     my $kept = join("\n", @lines);
-    $kept = substr($kept, -BYTES()) if length($kept) > BYTES;
+    $kept = substr($kept, 1 - BYTES) if length($kept) >= BYTES;
     return length $kept ? "$kept\n" : '';
 }

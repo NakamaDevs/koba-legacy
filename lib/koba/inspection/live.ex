@@ -31,9 +31,7 @@ defmodule Koba.Inspection.Live do
     attempt = Attempts.tab(attempts)
 
     with %{} = attempt <- attempt,
-         %{} = scope <- scope(run),
-         {:ok, registry} <- registry(),
-         {:ok, found} <- Rex.probe(registry, scope, run, attempt, adapter) do
+         {:ok, found} <- probe(run, attempt, adapter) do
       state = state(found)
 
       %{
@@ -69,6 +67,18 @@ defmodule Koba.Inspection.Live do
       attempt: nil,
       text: nil
     }
+
+  # A run of a workspace without a registry entry has no saved list of actions. Its saved location is
+  # then the authority, and a missing registry file must not hide it (#146).
+  defp probe(run, attempt, adapter) do
+    if is_map(run.rex_scope) and is_nil(run.rex_scope["actions"]) do
+      Rex.probe_legacy(run, attempt, adapter)
+    else
+      with %{} = scope <- scope(run),
+           {:ok, registry} <- registry(),
+           do: Rex.probe(registry, scope, run, attempt, adapter)
+    end
+  end
 
   defp scope(%{rex_scope: %{"workspace_id" => id, "version" => version, "node" => node}}),
     do: %{workspace_id: id, version: version, node: node}

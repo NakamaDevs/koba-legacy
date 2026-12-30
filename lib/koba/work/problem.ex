@@ -18,6 +18,10 @@ defmodule Koba.Work.Problem do
   @good ~w(done nothing_to_do not_needed)
   # A sign of a wait for a computer or an account in the last words of an attempt.
   @waits ~r/rate limit|overloaded|timed? ?out|connection|network|no space|disk|did not answer|does not answer|gave no sign|not reachable|unavailable|temporar|ECONN|EPIPE|killed|out of memory|lost|worked for \d+/i
+  # Koba looked for the walkthrough of the step. The file is not there, or it is not correct (#126).
+  @walkthrough ~r/\AThe walkthrough \S+ is (?:missing|not correct)\./
+  # The words of an agent that say that a test or a check is red.
+  @red ~r/\b(?:tests?|checks?|verify\S*)\b[^.]*\b(?:fail\w*|red)\b|\b(?:fail\w*|red)\b[^.]*\b(?:tests?|checks?)\b/i
   # The parts of the time without a new line, after which the page says that the step is quiet.
   @early 3
 
@@ -44,8 +48,14 @@ defmodule Koba.Work.Problem do
   def class(%{state: "stopped"}), do: "owner"
 
   # A person, an account limit, or a program that waits for another system.
-  def class(%{state: "waits"} = attempt),
-    do: if(attempt.resume_at, do: "infrastructure", else: "owner")
+  # Koba holds a program that did not end, because it does not know what the program did (#126).
+  def class(%{state: "waits"} = attempt) do
+    cond do
+      (attempt.proof || %{})["recovery_hold"] == true -> "unknown"
+      attempt.resume_at -> "infrastructure"
+      true -> "owner"
+    end
+  end
 
   def class(%{state: "returned"} = attempt) do
     case missing(attempt)["name"] do
@@ -59,6 +69,7 @@ defmodule Koba.Work.Problem do
 
   def class(%{state: "failed"} = attempt) do
     proof = attempt.proof || %{}
+    message = attempt.message || ""
 
     cond do
       proof["refused"] == true -> "owner"
@@ -66,8 +77,12 @@ defmodule Koba.Work.Problem do
       proof["stuck"] == true -> "infrastructure"
       attempt.unanswered_at != nil -> "unknown"
       attempt.kind == "program" and is_integer(proof["status"]) -> "test"
-      (attempt.message || "") =~ @waits -> "infrastructure"
+      # Before the signs of a wait, because the text of the form can have one of their words.
+      message =~ @walkthrough -> "evidence"
+      message =~ @waits -> "infrastructure"
       attempt.kind == "program" -> "test"
+      # The agent ended with a handoff, so its result is known: it says that a test or a check is red.
+      (attempt.handoff || %{})["result"] == "failed" and message =~ @red -> "test"
       true -> "unknown"
     end
   end
