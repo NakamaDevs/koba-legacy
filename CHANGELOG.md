@@ -114,6 +114,8 @@
 
 ### Changed
 
+- Tests now keep step 8 free of two failures of 0.32.0: a file whose move or removal is already staged, and a
+  `MISE_JOBS` without a value in a commit hook (#164).
 - "Done" now means that the complete ticket is done. When the steps ended and a criterion is open, Home, Tickets, the
   page of the ticket, the queue, and the notification say so, with the list of what is missing.
 - An agent must give the state of each criterion of the ticket. The gate stops a step that leaves one out, and it asks

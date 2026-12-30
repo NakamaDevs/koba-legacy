@@ -67,6 +67,7 @@ earlier one then names it.
 | [K84](k84-act-through-mcp.md) | Do all that the pages do through MCP, the API, and the command | [#53](https://github.com/NakamaDevs/koba/issues/53) | `v0.32.0` |
 | [K86](k86-release-in-the-queue.md) | Put a release in the queue, and update the local version | [#158](https://github.com/NakamaDevs/koba/issues/158) | Not decided |
 | [K90](k90-one-true-state.md) | Show one true state for each ticket | [#112](https://github.com/NakamaDevs/koba/issues/112), [#39](https://github.com/NakamaDevs/koba/issues/39) | Not decided |
+| [K97](k97-step-8-without-the-two-failures.md) | Keep step 8 free of two known failures | [#164](https://github.com/NakamaDevs/koba/issues/164) | `v0.32.5` |
 
 ## Not written yet
 

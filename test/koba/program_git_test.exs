@@ -91,21 +91,44 @@ defmodule Koba.ProgramGitTest do
       assert run(context, "koba:commit", %{step: 8, parts: @parts})["commit"] == result["commit"]
     end
 
-    test "K23-AC63 commits a file that Git already moved or removed", context do
+    test "K23-AC63 K97-AC1 commits a file whose move is already staged", context do
       git!(context.work, ~w(mv a.txt b.txt))
       result = run(context, "koba:commit", %{step: 8, parts: @parts})
+      # The status 20 asks for a correction session.
       assert %{"status" => 0, "commit" => commit} = result
       assert commit == head(context)
       assert git!(context.work, ~w(status --porcelain)) == ""
+      assert git!(context.work, ~w(show --format= --name-status -M HEAD)) == "R100\ta.txt\tb.txt"
+    end
 
-      git!(context.work, ~w(rm -q b.txt))
+    test "K23-AC63 K97-AC2 commits a file whose removal is already staged", context do
+      git!(context.work, ~w(rm -q a.txt))
       write(context.work, "old.txt", "not staged\n")
       # Only a removal is left, and "git add" without a path must not take the other file.
-      parts = put_in(@parts, ["7", :files], ["b.txt"])
+      parts = put_in(@parts, ["7", :files], ["a.txt"])
       assert run(context, "koba:commit", %{step: 8, parts: parts})["status"] == 20
       File.rm!(Path.join(context.work, "old.txt"))
       assert run(context, "koba:commit", %{step: 8, parts: parts})["status"] == 0
       assert git!(context.work, ~w(status --porcelain)) == ""
+      assert git!(context.work, ~w(show --format= --name-status HEAD)) == "D\ta.txt"
+    end
+
+    test "K97-AC3 makes the commit when Koba has no value for MISE_JOBS", context do
+      git!(context.work, ["config", "core.hooksPath", Path.join(context.root, "hooks")])
+
+      # mise stops at a MISE_JOBS without a value, and a hook of a repository starts mise.
+      program(
+        tap(Path.join(context.root, "hooks"), &File.mkdir_p!/1),
+        "pre-commit",
+        "env | grep -q '^MISE_JOBS=$' && { echo 'MISE_JOBS is empty'; exit 1; }; exit 0"
+      )
+
+      write(context.work, "b.txt", "new\n")
+      head = head(context)
+      result = run(context, "koba:commit", %{step: 8, parts: @parts})
+      assert result["status"] == 0
+      assert result["commit"] == head(context)
+      refute head(context) == head
     end
 
     test "gives a file that no handoff names to Claude", context do
