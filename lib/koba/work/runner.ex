@@ -1654,7 +1654,7 @@ defmodule Koba.Work.Runner do
       attempt.kind == "owner" -> :ok
       attempt.state == "waits" and (attempt.proof || %{})["recovery_hold"] == true -> :ok
       run.place == "headless" -> show(run, attempt, check?)
-      error = scope_error(run, attempt) -> recovery_wait(run, error)
+      error = scope_error(run, attempt) -> recovery_wait(run, attempt, error)
       # The checks of step 9 work before the tab opens (#140), so no tab is missing.
       Koba.Workflow.Checks.busy?(attempt) -> :ok
       attempt.block == nil -> if check?, do: find(run, Attempts.list(run), attempt), else: :ok
@@ -1703,7 +1703,7 @@ defmodule Koba.Work.Runner do
 
   defp check(run, attempt) do
     state = Rex.state(run)
-    attempt = answered(attempt, state)
+    attempt = answered(run, attempt, state)
 
     case state do
       :gone ->
@@ -1741,21 +1741,53 @@ defmodule Koba.Work.Runner do
   end
 
   # Koba does not know if the program works, so it only waits, and the watch counts nothing.
-  defp answered(attempt, :unknown) do
+  defp answered(run, attempt, :unknown) do
+    attempt =
+      if attempt.unanswered_at,
+        do: attempt,
+        else: Attempts.update(attempt, unanswered_at: DateTime.utc_now(:second))
+
+    late(run, attempt, silent(run, attempt))
     # The page also needs the time that goes by.
     Work.broadcast()
-
-    if attempt.unanswered_at,
-      do: attempt,
-      else: Attempts.update(attempt, unanswered_at: DateTime.utc_now(:second))
+    attempt
   end
 
-  defp answered(%{unanswered_at: nil} = attempt, _state), do: attempt
+  defp answered(_run, %{unanswered_at: nil} = attempt, _state), do: attempt
 
-  defp answered(attempt, _state) do
+  defp answered(run, attempt, _state) do
     attempt = Attempts.update(attempt, unanswered_at: nil)
+    now = Work.get(run.id)
+
+    # The question about the wait is not necessary now. Another question of the run stays.
+    if now.finished_at == nil and now.state == "asks" and
+         now.message in [silent(run, attempt), RexScope.error()],
+       do: Work.update(now, state: started(attempt), message: nil)
+
     Work.broadcast()
     attempt
+  end
+
+  defp started(%{state: "starting"}), do: "starting"
+  defp started(_attempt), do: "working"
+
+  defp silent(run, attempt) do
+    place = if run.server, do: "Rex on #{run.server}", else: "Rex on this computer"
+
+    "#{place} does not say if the program of step #{attempt.step} works. Look at it, and then go on or stop."
+  end
+
+  # The wait for an answer is longer than its limit, so the owner must know it. The attempt stays open, and
+  # the next look goes on when the answer comes.
+  defp late(run, attempt, message) do
+    now = unanswered?(attempt) && Work.get(run.id)
+
+    if now && now.finished_at == nil && now.state != "asks" do
+      Work.update(now, state: "asks", message: message)
+      Work.broadcast()
+    end
+
+    :ok
   end
 
   @doc "If Rex does not answer for so long that the owner must know it."
@@ -2252,6 +2284,12 @@ defmodule Koba.Work.Runner do
   defp recovery_wait(run, message) do
     if run.message != message, do: Work.update(run, message: message)
     :ok
+  end
+
+  # The location is different at each look. After the limit of the wait, the owner must know it.
+  defp recovery_wait(run, attempt, message) do
+    recovery_wait(run, message)
+    late(run, attempt, message)
   end
 
   defp scope_error(run, attempt) do

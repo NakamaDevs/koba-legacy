@@ -14,7 +14,7 @@ defmodule Koba.RunsReview do
 
   alias Koba.{Planner, Repo, Tasks, Work, Workspace}
   alias Koba.Planner.{Item, Plan, Source}
-  alias Koba.RunsReview.{Group, Groups, Judge, Usage}
+  alias Koba.RunsReview.{CheckLine, Group, Groups, Judge, Usage}
   alias Koba.Tasks.Program
   alias Koba.Work.{Attempt, Queue, Run}
 
@@ -69,11 +69,12 @@ defmodule Koba.RunsReview do
   def run(run, _task) do
     now = DateTime.utc_now(:second)
     since = looked_at()
-    Program.keep(run, %{"usage" => Usage.read(), "since" => since && DateTime.to_iso8601(since)})
+    usage = Usage.read()
+    Program.keep(run, %{"usage" => usage, "since" => since && DateTime.to_iso8601(since)})
 
     case Program.step(run, "read", fn _ -> read(since, now) end) do
-      {:ok, _text, rows} ->
-        look(run, rows)
+      {:ok, _text, found} ->
+        look(run, found, usage["payment"])
         Tasks.put_option(@id, "looked_at", DateTime.to_iso8601(now))
 
       {:skip, text} ->
@@ -85,8 +86,8 @@ defmodule Koba.RunsReview do
     end
   end
 
-  defp look(run, rows) do
-    {:ok, _, groups} = Program.step(run, "group", fn _ -> group(rows) end)
+  defp look(run, %{rows: rows} = found, payment) do
+    {:ok, _, groups} = Program.step(run, "group", fn _ -> group(found, payment) end)
     Program.step(run, "judge", fn _ -> judge(groups) end)
     Program.step(run, "tickets", fn _ -> tickets() end)
     Program.step(run, "measure", fn _ -> measure(rows) end)
@@ -102,15 +103,21 @@ defmodule Koba.RunsReview do
     end
   end
 
-  # Finished runs count too, so the rows are all attempts of the last days.
-  defp read(since, now) do
+  @doc """
+  The attempts of the last days and the runs that do not start, or `{:skip, text}` when no run changed since
+  `since` and each open run started. Finished runs count too, so the rows are all attempts of the last days.
+  """
+  def read(since, now) do
     from = DateTime.add(now, -@days, :day)
 
     changed =
       since == nil or
         Repo.exists?(from a in Attempt, where: a.started_at > ^since or a.finished_at > ^since)
 
-    if changed do
+    # A run that does not start changes nothing, so the attempts do not show it.
+    waiting = Groups.waiting(open_runs(), now, own())
+
+    if changed or waiting != [] do
       rows =
         Repo.all(
           from a in Attempt,
@@ -145,14 +152,37 @@ defmodule Koba.RunsReview do
           })
         end)
 
-      {:ok, "#{length(rows)} attempts of the last #{@days} days", rows}
+      stuck = waiting |> Enum.map(& &1.count) |> Enum.sum()
+
+      {:ok,
+       "#{length(rows)} attempts of the last #{@days} days. #{stuck} runs do not start and did not change " <>
+         "for 15 minutes", %{rows: rows, waiting: waiting}}
     else
       {:skip, "No run changed. Koba used no model"}
     end
   end
 
-  defp group(rows) do
-    found = Groups.find(rows, own())
+  defp open_runs do
+    Repo.all(
+      from r in Run,
+        where: is_nil(r.finished_at) and r.state == "starting",
+        select:
+          map(r, [
+            :repository,
+            :number,
+            :step,
+            :state,
+            :message,
+            :changed_at,
+            :queued_at,
+            :held,
+            :pause
+          ])
+    )
+  end
+
+  defp group(%{rows: rows, waiting: waiting}, payment) do
+    found = Groups.find(rows, own()) ++ waiting
     now = DateTime.utc_now(:second)
 
     groups =
@@ -162,7 +192,8 @@ defmodule Koba.RunsReview do
           "seconds" => group.seconds,
           "cost" => group.cost,
           "tokens" => group.tokens,
-          "texts" => group.texts
+          "texts" => group.texts,
+          "payment" => payment
         }
 
         (Repo.get(Group, group.key) ||
@@ -298,6 +329,13 @@ defmodule Koba.RunsReview do
 
   defp target(group), do: group.repository
 
+  @doc """
+  The use of the sessions of a group as a text. Only an API key pays real dollars. With a subscription, and when
+  Koba does not know what pays, the price of the API is no money of the owner, so the text has the tokens.
+  """
+  def use_text(data, "API key"), do: "$#{data["cost"] || 0} of sessions"
+  def use_text(data, _payment), do: "#{data["tokens"] || 0} tokens of sessions"
+
   @doc "The source of a group for `Koba.Planner.Source`. A private repository gives no name and no text to another one."
   def source(group, target) do
     same? = String.downcase(target) == String.downcase(group.repository)
@@ -306,7 +344,7 @@ defmodule Koba.RunsReview do
 
     measurement =
       "Before the correction: #{group.count} times in #{length(data["tickets"] || [])} tickets, " <>
-        "#{data["seconds"]} seconds of work, $#{data["cost"]} of sessions, in the last #{@days} days."
+        "#{data["seconds"]} seconds of work, #{use_text(data, data["payment"])}, in the last #{@days} days."
 
     %{
       key: "runs:" <> group.key,
@@ -440,6 +478,7 @@ defmodule Koba.RunsReview do
           }
         end,
       usage: (last && last.result["usage"]) || %{},
+      check: CheckLine.read(),
       looked_at: looked_at(),
       minutes: minutes(),
       limit: limit(),

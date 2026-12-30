@@ -8,7 +8,7 @@ defmodule Koba.RunsReview.Group do
   @primary_key {:key, :string, autogenerate: false}
   schema "run_groups" do
     # "failure" is the same failure in more than one attempt, "correction" is a correction without an effect,
-    # and "return" is a step that goes back in many tickets.
+    # "return" is a step that goes back in many tickets, and "waiting" is a run that does not start.
     field :kind, :string
     field :repository, :string
     field :step, :integer

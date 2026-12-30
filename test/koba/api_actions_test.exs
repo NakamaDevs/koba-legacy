@@ -27,7 +27,8 @@ defmodule Koba.ApiActionsTest do
     {"answer", ~w(work/work-answer)},
     {"show_in_rex", ~w(work/work-show)},
     {"rex_check", ~w(ticket/check-location)},
-    {"read_tickets", ~w(tickets/read_now)},
+    # The page of a ticket reads only that ticket. The tool `ticket` does that with `now` (K90).
+    {"read_tickets", ~w(tickets/read_now ticket/read_now)},
     {"queue_add", ~w(work/work-start)},
     {"queue_start", ~w(agents/queue-start)},
     {"queue_pause", ~w(agents/queue-pause)},
@@ -67,9 +68,10 @@ defmodule Koba.ApiActionsTest do
     {"plan_drop", ~w(plan/plan-drop)},
     {"plan_close", ~w(plan/plan-close)},
     # The page triage can also start a dry run. The action has no field for it.
-    {"task_run", ~w(tasks/run task/run runs_review/run triage/run)},
+    # The page of Dependabot can also start a dry run. The task of a board starts as each other task.
+    {"task_run", ~w(tasks/run task/run runs_review/run triage/run board/run dependabot/run)},
     {"review_now", ~w(repositories/review-now)},
-    {"task_stop", ~w(task/stop)},
+    {"task_stop", ~w(task/stop board/stop)},
     {"task_pause", ~w(task/pause)},
     {"task_step", ~w(task/dry-run task/publish task/step)},
     {"task_unqueue", ~w(tasks/unqueue task/unqueue)},
@@ -103,7 +105,9 @@ defmodule Koba.ApiActionsTest do
     {"outbox_end", ~w(outbox/end)},
     {"outbox_again", ~w(outbox/again)}
   ]
-  @views ~w(board/all board/choose board/none computers/close computers/more computers/open computers/search
+  @views ~w(account/hide-recovery account/passkey-failed accounts/hide-invite accounts/passkey-failed
+            agents/computer inbox/hide-preview inbox/kind inbox/preview inbox/workspace sessions/computer
+            tickets/computer board/all board/choose board/none computers/close computers/more computers/open computers/search
             home/more home/more-changes home/more-work home/search-work home/toggle-work-panel memory/select
             models/edit-profile models/new-profile notice/notices-close notice/notices-open notice/notify-try
             plan/plan-text projects/preview releases/filter repositories/clear-preview repositories/edit-preview

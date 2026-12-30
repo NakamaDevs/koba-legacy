@@ -23,7 +23,7 @@ Use [the interface review](../interface-review.md) for the route inventory.
 Scenario: K55-AC1 The owner changes pages
   Given the owner opened a list or a detail directly
   Then exactly one menu link marks the current area
-  And the groups distinguish work, history and setup
+  And the groups distinguish work, history, setup and computers
   And Back and reload keep the correct area
 
 Scenario: K55-AC2 The owner opens the server
@@ -44,7 +44,7 @@ Scenario: K55-AC4 Keep the work in context
   And a phone can return to the list with one action
 
 Scenario: K55-AC5 One place for settings
-  Then the main navigation separates Work, Tasks and Settings
+  Then the main navigation separates Work, Tasks, History, Settings and Computers
   And setup pages have the same navigation and an active section
   And links to a detail stay in their parent area
 ```

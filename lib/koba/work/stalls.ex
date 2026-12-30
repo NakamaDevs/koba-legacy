@@ -3,8 +3,8 @@ defmodule Koba.Work.Stalls do
   What does not go on now, and who must act. Each stall has a kind, a cause, the next actor, and a deadline.
   The kinds are a stale draft, a failed check, a missing test, a quota limit, and a node that does not answer.
 
-  The deadline is the time at which the wait ends by itself, or the time after which the stall is late. A
-  stall of one ticket never stops another ticket, so the list only tells. `Koba.Work.Problem` groups the
+  The deadline is the time at which the wait ends by itself, or the time after which the stall is late. Each
+  stall has one. A stall of one ticket never stops another ticket, so the list only tells. `Koba.Work.Problem` groups the
   failures of one run. This module looks at all runs, the drafts, and the computers.
   """
 
@@ -13,6 +13,7 @@ defmodule Koba.Work.Stalls do
   alias Koba.Computers
   alias Koba.Computers.Connections
   alias Koba.Planner.{Item, Plan}
+  alias Koba.Pulls
   alias Koba.Repo
   alias Koba.Work.{Attempt, Question, Run, StallMark}
 
@@ -63,6 +64,8 @@ defmodule Koba.Work.Stalls do
 
     (runs(now) ++ plan_drafts(now) ++ pull_drafts(options[:drafts] || [], now) ++ nodes(now))
     |> Enum.filter(&(only in [nil, ""] or &1.repository == nil or same?(&1.repository, only)))
+    # A stall without a known start has its deadline from this look.
+    |> Enum.map(&Map.update!(&1, :deadline, fn deadline -> deadline || owner_deadline(now) end))
     |> Enum.map(&Map.put(&1, :late, late?(&1, now)))
     |> Enum.sort_by(&{not &1.late, &1.since && DateTime.to_unix(&1.since)})
   end
@@ -128,7 +131,9 @@ defmodule Koba.Work.Stalls do
         "The account of the model is at its limit, so step #{run.queued_step || run.step} waits.",
         actor: "Koba",
         next: "Koba starts the step when the limit ends.",
-        since: run.queued_at
+        since: run.queued_at,
+        # The run does not keep the end of the limit. A wait that is longer than this time is late.
+        deadline: owner_deadline(run.queued_at)
       )
     ]
   end
@@ -148,21 +153,27 @@ defmodule Koba.Work.Stalls do
   end
 
   # Rex does not say if the program works.
-  defp of_attempt(run, %{unanswered_at: %DateTime{} = since} = attempt, _asked, _now)
+  defp of_attempt(run, %{unanswered_at: %DateTime{} = since} = attempt, _asked, now)
        when attempt.state in ~w(starting working) do
     limit = Map.get(Application.get_env(:koba, :work_limits, %{}), :rex, 300)
+    asked = DateTime.add(since, limit)
+    cause = "#{place(run)} does not say if the program of step #{attempt.step} works."
 
-    [
-      stall(
-        run,
-        "node",
-        "#{place(run)} does not say if the program of step #{attempt.step} works.",
-        actor: "Koba",
-        next: "Koba asks again. After the deadline, it asks you.",
-        since: since,
-        deadline: DateTime.add(since, limit)
-      )
-    ]
+    # After the time of Koba, the runner asks the owner. See `Koba.Work.Runner.unanswered?/1`.
+    fields =
+      if DateTime.after?(now, asked),
+        do: [
+          actor: "Owner",
+          next: "Look at #{place(run)}, and then go on or stop on the page of the ticket.",
+          deadline: owner_deadline(asked)
+        ],
+        else: [
+          actor: "Koba",
+          next: "Koba asks again. After the deadline, it asks you.",
+          deadline: asked
+        ]
+
+    [stall(run, "node", cause, [since: since] ++ fields)]
   end
 
   defp of_attempt(run, %{state: "failed", proof: proof} = attempt, asked, now)
@@ -177,8 +188,8 @@ defmodule Koba.Work.Stalls do
             actor: "Owner",
             next:
               "Look at the result on #{place(run)}. Koba does not do this operation again by itself.",
-            since: attempt.finished_at,
-            deadline: owner_deadline(asked || attempt.finished_at)
+            since: ended(attempt),
+            deadline: owner_deadline(asked || ended(attempt))
           )
         ]
 
@@ -215,8 +226,8 @@ defmodule Koba.Work.Stalls do
             step -> "Koba goes back to step #{step}, which makes the missing evidence."
             true -> "Koba asks you, because no step can make this evidence."
           end,
-        since: attempt.finished_at,
-        deadline: deadline(owner?, asked || attempt.finished_at)
+        since: ended(attempt),
+        deadline: deadline(owner?, asked || ended(attempt))
       )
     ]
   end
@@ -233,10 +244,13 @@ defmodule Koba.Work.Stalls do
           do: "Give your decision on the page of the ticket.",
           else: "Koba corrects the change and runs the check again."
         ),
-      since: attempt.finished_at,
-      deadline: deadline(owner?, asked || attempt.finished_at)
+      since: ended(attempt),
+      deadline: deadline(owner?, asked || ended(attempt))
     )
   end
+
+  # An attempt that has no end in its record counts from its start.
+  defp ended(attempt), do: attempt.finished_at || attempt.started_at
 
   defp deadline(true, since), do: owner_deadline(since)
   defp deadline(false, nil), do: nil
@@ -324,7 +338,8 @@ defmodule Koba.Work.Stalls do
         actor: if(draft.assignee, do: "@#{draft.assignee}", else: "Owner"),
         next: "#{draft.next}.",
         since: since,
-        deadline: nil,
+        # The draft is stale after the quiet days, and late after the same days as a draft of a ticket.
+        deadline: since && DateTime.add(since, Pulls.quiet_days() + @draft_late_days, :day),
         item: nil,
         url: draft.url
       }
@@ -394,7 +409,7 @@ defmodule Koba.Work.Stalls do
         actor: "Owner",
         next: "Start the connector on #{computer.name}. Work on other computers goes on.",
         since: DateTime.truncate(computer.last_seen_at, :second),
-        deadline: nil,
+        deadline: owner_deadline(DateTime.truncate(computer.last_seen_at, :second)),
         item: nil,
         url: nil
       }

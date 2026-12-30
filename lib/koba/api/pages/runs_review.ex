@@ -17,17 +17,25 @@ defmodule Koba.Api.Pages.RunsReview do
       tickets_a_day: view.limit,
       tickets_today: view.made_today,
       payment: Usage.payment_text(view.usage),
-      extra_use: view.usage["extra_use"] || "not known"
+      extra_use: view.usage["extra_use"] || "not known",
+      complete_check_works: view.check.works,
+      complete_checks_wait: view.check.waits
     }
 
+    paid? = view.usage["payment"] == "API key"
+
     {:ok, summary,
-     [{"groups", Size.part(shown, &group/1)}, {"limits", Size.part(view.usage["limits"] || [])}]}
+     [
+       {"groups", Size.part(shown, &group(&1, paid?))},
+       {"limits", Size.part(view.usage["limits"] || [])}
+     ]}
   end
 
   defp same?(nil, _repository), do: true
   defp same?(name, repository), do: String.downcase(name) == String.downcase(repository)
 
-  defp group(%{group: group, ticket: ticket}) do
+  # Only an API key pays real dollars. With a subscription, the price of the API is no money of the owner.
+  defp group(%{group: group, ticket: ticket}, paid?) do
     %{
       key: group.key,
       kind: group.kind,
@@ -38,7 +46,8 @@ defmodule Koba.Api.Pages.RunsReview do
       times: group.count,
       tickets: group.data["tickets"] || [],
       seconds: group.data["seconds"],
-      cost_in_usd: group.data["cost"],
+      cost_in_usd: if(paid?, do: group.data["cost"]),
+      tokens: group.data["tokens"],
       cause: group.cause,
       proof: group.proof,
       sure: group.sure,

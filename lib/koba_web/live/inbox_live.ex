@@ -56,10 +56,10 @@ defmodule KobaWeb.InboxLive do
 
   def handle_event("hide-preview", _params, socket), do: {:noreply, assign(socket, preview: nil)}
 
-  def handle_event(_event, _params, %{assigns: %{work: %{allowed?: false}}} = socket),
-    do:
-      {:noreply,
-       put_flash(socket, :error, "Only the owner can change the inbox, on the computer of Koba")}
+  def handle_event(_event, _params, %{assigns: %{work: %{allowed?: false} = work}} = socket) do
+    text = "Only the owner can change the inbox, on the computer of Koba"
+    {:noreply, put_flash(socket, :error, KobaWeb.WorkHook.refusal(work, text))}
+  end
 
   def handle_event("add-source", params, socket) do
     settings = Map.get(params, "settings", %{})
@@ -192,7 +192,10 @@ defmodule KobaWeb.InboxLive do
             <p :if={item.reason && item.state in ["inbox", "proposed"]} class="text-xs">
               {item.reason}.
             </p>
-            <div :if={item.state in ["inbox", "proposed"]} class="flex flex-wrap items-center gap-2">
+            <div
+              :if={@work.allowed? and item.state in ["inbox", "proposed"]}
+              class="flex flex-wrap items-center gap-2"
+            >
               <form id={"inbox-route-#{item.id}"} phx-submit="route" class="flex items-center gap-2">
                 <input type="hidden" name="item" value={item.id} />
                 <select
@@ -241,7 +244,7 @@ defmodule KobaWeb.InboxLive do
               </.button>
             </div>
             <.button
-              :if={item.state == "dismissed"}
+              :if={@work.allowed? and item.state == "dismissed"}
               type="button"
               variant="ghost"
               size="sm"
@@ -289,7 +292,7 @@ defmodule KobaWeb.InboxLive do
                     Preview
                   </.button>
                   <.button
-                    :if={source.state == "on"}
+                    :if={@work.allowed? and source.state == "on"}
                     type="button"
                     variant="outline"
                     size="sm"
@@ -299,6 +302,7 @@ defmodule KobaWeb.InboxLive do
                     Read now
                   </.button>
                   <.button
+                    :if={@work.allowed?}
                     type="button"
                     variant="outline"
                     size="sm"
@@ -309,6 +313,7 @@ defmodule KobaWeb.InboxLive do
                     {if source.state == "on", do: "Turn off", else: "Turn on"}
                   </.button>
                   <.button
+                    :if={@work.allowed?}
                     type="button"
                     variant="ghost"
                     size="sm"
@@ -351,13 +356,23 @@ defmodule KobaWeb.InboxLive do
           </ul>
           <p :if={@sources == []} class="text-muted-foreground">This workspace has no source.</p>
 
-          <form id="inbox-kind" phx-change="kind" class="flex items-center gap-2">
+          <form
+            :if={@work.allowed?}
+            id="inbox-kind"
+            phx-change="kind"
+            class="flex items-center gap-2"
+          >
             <label for="inbox-kind-select" class="font-medium">A new source of the kind</label>
             <select id="inbox-kind-select" name="kind" class={@select}>
               <option :for={kind <- @kinds} value={kind} selected={kind == @kind}>{kind}</option>
             </select>
           </form>
-          <form id="inbox-source-form" phx-submit="add-source" class="flex flex-wrap items-end gap-3">
+          <form
+            :if={@work.allowed?}
+            id="inbox-source-form"
+            phx-submit="add-source"
+            class="flex flex-wrap items-end gap-3"
+          >
             <div class="space-y-1">
               <label for="inbox-source-name" class="font-medium">Name</label>
               <.input id="inbox-source-name" type="text" name="name" value="" maxlength="60" required />
@@ -411,6 +426,7 @@ defmodule KobaWeb.InboxLive do
                 )}
               </span>
               <.button
+                :if={@work.allowed?}
                 type="button"
                 variant="ghost"
                 size="sm"
@@ -423,7 +439,12 @@ defmodule KobaWeb.InboxLive do
             </li>
           </ul>
           <p :if={@rules == []} class="text-muted-foreground">This workspace has no rule.</p>
-          <form id="inbox-rule-form" phx-submit="add-rule" class="flex flex-wrap items-end gap-3">
+          <form
+            :if={@work.allowed?}
+            id="inbox-rule-form"
+            phx-submit="add-rule"
+            class="flex flex-wrap items-end gap-3"
+          >
             <div class="space-y-1">
               <label for="inbox-rule-words" class="font-medium">Words</label>
               <.input id="inbox-rule-words" type="text" name="words" value="" maxlength="200" />

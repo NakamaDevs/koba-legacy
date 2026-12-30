@@ -30,6 +30,14 @@ defmodule KobaWeb.StallComponents do
           <dd class="text-xs text-muted-foreground">Before: {before}</dd>
         </div>
       </dl>
+      <dl id="delivery-measures" class="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <div :for={{id, label, value, note, before} <- measures(@metrics)} id={"number-#{id}"}>
+          <dt class="text-xs text-muted-foreground">{label}</dt>
+          <dd class="text-2xl font-semibold tracking-tight tabular-nums">{value}</dd>
+          <dd :if={note} class="text-xs text-muted-foreground">{note}</dd>
+          <dd class="text-xs text-muted-foreground">Before: {before}</dd>
+        </div>
+      </dl>
       <dl class="grid gap-4 text-sm sm:grid-cols-3">
         <div :for={{id, label, wait} <- waits(@metrics.oldest)} id={"oldest-#{id}"}>
           <dt class="text-xs text-muted-foreground">{label}</dt>
@@ -86,6 +94,28 @@ defmodule KobaWeb.StallComponents do
       {"runs", "Runs", now.runs, before.runs}
     ]
   end
+
+  # The page latency and the cost, each with the same number of the period before. Koba shows no number
+  # that it did not record.
+  defp measures(%{now: now, before: before}) do
+    [
+      {"latency", "Page latency (mean)", latency(now.page),
+       now.page && "Slowest: #{now.page.slowest_ms} ms, #{plural(now.page.requests, "page")}",
+       latency(before.page)},
+      {"cost", "Cost at API prices", money(now.cost), each(now), money(before.cost)}
+    ]
+  end
+
+  defp latency(nil), do: "not known"
+  defp latency(%{mean_ms: ms}), do: "#{ms} ms"
+
+  defp money(nil), do: "not known"
+  defp money(cost), do: "$#{:erlang.float_to_binary(cost / 1, decimals: 2)}"
+
+  defp each(%{cost: cost, finished: finished}) when is_number(cost) and finished > 0,
+    do: "#{money(cost / finished)} for each finished ticket"
+
+  defp each(_period), do: nil
 
   defp value(nil), do: "none"
   defp value(number), do: number

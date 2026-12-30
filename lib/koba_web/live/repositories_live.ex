@@ -30,6 +30,10 @@ defmodule KobaWeb.RepositoriesLive do
     {:noreply, assign(socket, selected: selected)}
   end
 
+  # A server starts no program and changes nothing there. See `docs/specs/k36-sign-in-to-the-server.md`.
+  def handle_event("review-now", _params, %{assigns: %{work: %{server?: true}}} = socket),
+    do: {:noreply, put_flash(socket, :error, Koba.ServerMode.text())}
+
   # A review of only the Linear projects of this repository. See `Koba.Tasks.review_now/1`.
   def handle_event("review-now", %{"repository" => name}, socket) do
     case Koba.Tasks.review_now(name) do
@@ -373,6 +377,42 @@ defmodule KobaWeb.RepositoriesLive do
             >
               {@preview.reason} Select another clone in the list to change this.
             </p>
+            <dl
+              id="preview-facts"
+              class="grid gap-x-4 gap-y-1 sm:grid-cols-[9rem_minmax(0,1fr)] [overflow-wrap:anywhere]"
+            >
+              <dt class="font-medium">Workspace</dt>
+              <dd id="preview-workspace">{@preview.facts.workspace}</dd>
+              <dt class="font-medium">Clone</dt>
+              <dd id="preview-clone">
+                {@preview.facts.clone || "No clone in this workspace"}
+              </dd>
+              <dt class="font-medium">Tracker</dt>
+              <dd id="preview-tracker">
+                {if @preview.facts.tracker == [],
+                  do: "No tracker",
+                  else: Enum.join(@preview.facts.tracker, ", ")}
+              </dd>
+              <dt class="font-medium">Default branch</dt>
+              <dd id="preview-branch">
+                <span :if={@preview.facts.default_branch}>
+                  {@preview.facts.default_branch}, {@preview.facts.branch_source}
+                </span>
+                <span :if={!@preview.facts.default_branch}>Not known</span>
+              </dd>
+              <dt class="font-medium">Workflow</dt>
+              <dd id="preview-workflow">
+                {@preview.facts.workflow} ({@preview.facts.workflow_source})
+              </dd>
+              <dt class="font-medium">Missing inputs</dt>
+              <dd id="preview-missing">
+                <span :if={@preview.facts.missing == []}>Nothing is missing.</span>
+                <ul :if={@preview.facts.missing != []} class="list-disc pl-4">
+                  <li :for={line <- @preview.facts.missing}>{line}</li>
+                </ul>
+              </dd>
+            </dl>
+            <p class="text-muted-foreground">The entry for the settings file:</p>
             <pre
               id="preview-json"
               tabindex="0"

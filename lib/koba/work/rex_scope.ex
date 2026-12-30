@@ -7,6 +7,9 @@ defmodule Koba.Work.RexScope do
 
   @error "The Rex workspace, node or session is different. Inspect the saved location before you continue."
 
+  @doc "The text of a run that waits because its location is different."
+  def error, do: @error
+
   def pin(%Run{place: "rex"} = run) do
     with {:ok, scope} <- identity(run),
          true <- (not run.may_push or allowed?(scope, "push")) || {:error, @error},

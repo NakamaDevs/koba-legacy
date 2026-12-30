@@ -204,7 +204,7 @@ defmodule Koba.ReleaseHistory do
           "title" => fact[:title] || hd(mine).title,
           "url" => fact[:url],
           "kind" => kind(mine, labels),
-          "area" => area(labels, fact[:parts] || [], mine),
+          "area" => area(labels, fact[:parts] || [], mine, fact[:project]),
           "pulls" => for(%{pull: %{} = pull} <- mine, uniq: true, do: pull["number"]),
           "labels" => labels,
           "titles" => mine |> Enum.map(& &1.title) |> Enum.uniq()
@@ -235,7 +235,7 @@ defmodule Koba.ReleaseHistory do
     github = for number <- numbers, number =~ ~r/\A\d+\z/, do: String.to_integer(number)
 
     labels =
-      case Client.labels(repository, github) do
+      case Client.labels(repository, github, Application.get_env(:koba, :tracker_options, [])) do
         {:ok, found} -> found
         _ -> %{}
       end
@@ -246,8 +246,17 @@ defmodule Koba.ReleaseHistory do
 
       saved =
         case saved(repository, key) do
-          {:ok, ticket} -> %{title: ticket.title, url: ticket.url, parts: ticket.parts}
-          _ -> %{}
+          {:ok, ticket} ->
+            %{
+              title: ticket.title,
+              url: ticket.url,
+              parts: ticket.parts,
+              labels: ticket.labels,
+              project: ticket.project
+            }
+
+          _ ->
+            %{}
         end
 
       {number, Map.merge(saved, label, fn _key, old, new -> new || old end)}
@@ -273,12 +282,13 @@ defmodule Koba.ReleaseHistory do
     end
   end
 
-  # The order of the sources: the label `component:*`, then the line `Parts:` of the ticket, then the scope of a
-  # commit. Koba does not guess, so the area can be nil.
-  defp area(labels, parts, changes) do
+  # The order of the sources, from the most exact one: the label `component:*` of GitHub or of Linear, then the line
+  # `Parts:` of the ticket, then the scope of a commit, then the project of Linear. Koba does not guess, so the area
+  # can be nil. See `docs/specs/k100-release-timeline.md`.
+  defp area(labels, parts, changes, project) do
     Enum.find_value(labels, fn label ->
       with "component:" <> name <- String.downcase(label), do: String.trim(name), else: (_ -> nil)
-    end) || List.first(parts) || Enum.find_value(changes, & &1.scope)
+    end) || List.first(parts) || Enum.find_value(changes, & &1.scope) || project
   end
 
   defp time(text) do

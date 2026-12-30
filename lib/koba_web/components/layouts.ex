@@ -83,7 +83,7 @@ defmodule KobaWeb.Layouts do
             navigate={path}
             aria-current={@area == name && "page"}
             class={[
-              "flex min-h-12 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors sm:min-h-10 sm:flex-row sm:gap-1.5 sm:px-2 sm:text-sm",
+              "flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-1 text-xs font-medium transition-colors sm:min-h-10 sm:flex-row sm:gap-1.5 sm:px-2 sm:text-sm",
               if(@area == name,
                 do: "font-semibold text-foreground",
                 else: "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -233,19 +233,24 @@ defmodule KobaWeb.Layouts do
          {"People", ~p"/people", "lucide-users", [KobaWeb.PeopleLive]},
          {"Outbox", ~p"/outbox", "lucide-send", [KobaWeb.OutboxLive]},
          {"Inbox", ~p"/inbox", "lucide-inbox", [KobaWeb.InboxLive]},
-         {"Queue & runs", ~p"/agents", "lucide-list-todo", if(settings?, do: [], else: agent)},
-         {"Releases", ~p"/releases", "lucide-tag", [KobaWeb.ReleasesLive]}
-       ] ++ sessions},
+         {"Queue & runs", ~p"/agents", "lucide-list-todo", if(settings?, do: [], else: agent)}
+       ]},
       {"Tasks", ~p"/tasks", "lucide-list-checks",
        [
          {"Schedules", ~p"/tasks", "lucide-clock", [KobaWeb.TasksLive, KobaWeb.TaskLive]},
-         {"Review of the runs", ~p"/runs-review", "lucide-repeat", [KobaWeb.RunsReviewLive]},
-         {"Slow delivery", ~p"/slow", "lucide-gauge", [KobaWeb.SlowLive]},
          {"Triage", ~p"/triage", "lucide-stethoscope", [KobaWeb.TriageLive]},
          {"Repository tasks", ~p"/repository-tasks", "lucide-terminal",
           [KobaWeb.RepositoryTasksLive]},
          {"Missing fields", ~p"/fields", "lucide-tags", [KobaWeb.FieldsLive]}
        ]},
+      # What ended: the releases, the saved transcripts, and the reviews of the runs (#120).
+      {"History", ~p"/releases", "lucide-archive",
+       [{"Releases", ~p"/releases", "lucide-tag", [KobaWeb.ReleasesLive]}] ++
+         sessions ++
+         [
+           {"Review of the runs", ~p"/runs-review", "lucide-repeat", [KobaWeb.RunsReviewLive]},
+           {"Slow delivery", ~p"/slow", "lucide-gauge", [KobaWeb.SlowLive]}
+         ]},
       {"Settings", ~p"/settings", "lucide-settings-2",
        [
          {"All settings", ~p"/settings", "lucide-settings", [KobaWeb.SettingsLive]},
@@ -254,8 +259,6 @@ defmodule KobaWeb.Layouts do
          {"Map", ~p"/map", "lucide-network", [KobaWeb.MapLive]},
          {"Dependencies", ~p"/dependencies", "lucide-link", [KobaWeb.DependenciesLive]},
          {"Security", ~p"/security", "lucide-lock", [KobaWeb.SecurityLive]},
-         {"Computers", ~p"/computers", "lucide-monitor",
-          [KobaWeb.ComputersLive, KobaWeb.ComputerLive]},
          {"Execution", ~p"/agents?view=settings", "lucide-bot",
           if(settings?, do: agent, else: [])},
          {"Steps", ~p"/steps", "lucide-workflow", [KobaWeb.StepsLive]},
@@ -267,7 +270,12 @@ defmodule KobaWeb.Layouts do
        ] ++
          jido ++
          [{"Accounts", ~p"/accounts", "lucide-user-plus", [KobaWeb.AccountsLive]}] ++
-         access ++ simulator}
+         access ++ simulator},
+      {"Computers", ~p"/computers", "lucide-monitor",
+       [
+         {"Computers", ~p"/computers", "lucide-monitor",
+          [KobaWeb.ComputersLive, KobaWeb.ComputerLive]}
+       ]}
     ]
   end
 

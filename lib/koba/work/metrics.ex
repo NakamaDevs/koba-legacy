@@ -1,14 +1,15 @@
 defmodule Koba.Work.Metrics do
   @moduledoc """
   How much the owner must act: the interruptions for each finished ticket, the failures that Koba ended
-  without the owner, and the oldest wait. Each number has the same number of the period before it, so a
-  page can compare them. It only reads.
+  without the owner, and the oldest wait. With them are the time that Koba needed for a page, and the cost of
+  the attempts. Each number has the same number of the period before it, so a page can compare them. A
+  number that Koba did not record is nil, and never 0. It only reads.
   """
 
   import Ecto.Query, only: [from: 2]
 
   alias Koba.Repo
-  alias Koba.Work.{Attempt, Question, QueueLine, Run}
+  alias Koba.Work.{Attempt, PageTimes, Question, QueueLine, Run}
 
   @days 30
   @good ~w(done nothing_to_do not_needed)
@@ -31,7 +32,8 @@ defmodule Koba.Work.Metrics do
   The numbers of the runs with steps that started in this time. A finished ticket has a good attempt of
   step 20. An interruption is a question for the owner, or a step that the owner did. A recovery is a
   failure that a later good attempt of the run ended. It is unattended when no question and no word
-  of the owner came between them.
+  of the owner came between them. `page` has the mean and the slowest time of a page in this time, and
+  `cost` the dollars at API prices that the attempts of these runs recorded. Each is nil without a record.
   """
   def period(from, to) do
     runs =
@@ -45,7 +47,7 @@ defmodule Koba.Work.Metrics do
       from(a in Attempt,
         where: a.run_id in ^runs and not a.old,
         order_by: [a.run_id, a.position],
-        select: map(a, ~w(run_id position step kind state started_at finished_at)a)
+        select: map(a, ~w(run_id position step kind state cost started_at finished_at)a)
       )
       |> Repo.all()
       |> Enum.group_by(& &1.run_id)
@@ -73,8 +75,21 @@ defmodule Koba.Work.Metrics do
       interruptions_per_finished:
         if(finished == [], do: nil, else: Float.round(interruptions / length(finished), 2)),
       recoveries: length(recoveries),
-      unattended_recoveries: Enum.count(recoveries, & &1)
+      unattended_recoveries: Enum.count(recoveries, & &1),
+      page: PageTimes.read(from, to),
+      cost: cost(attempts)
     }
+  end
+
+  # An attempt without a cost has 0.0, so a sum of 0 is no record of a cost.
+  defp cost(attempts) do
+    sum =
+      for {_id, list} <- attempts,
+          attempt <- list,
+          reduce: 0.0,
+          do: (sum -> sum + (attempt.cost || 0.0))
+
+    if sum > 0, do: Float.round(sum, 2)
   end
 
   # For each end of a row of failures of one step: true when Koba ended it without the owner.

@@ -89,8 +89,8 @@ defmodule Koba.SignInTest do
     for n <- 1..150, do: try!("wrong #{n}", "no_access", later(n))
     list = SignIn.list()
     assert length(list) == 101
-    assert List.last(list) == %{at: @now, result: "signed_in"}
-    assert hd(list) == %{at: later(150), result: "no_access"}
+    assert List.last(list) == %{at: @now, result: "signed_in", way: "service"}
+    assert hd(list) == %{at: later(150), result: "no_access", way: "service"}
     assert Enum.sort_by(list, & &1.at, {:desc, DateTime}) == list
 
     # A row of the last 10 minutes stays, because its start must not work again.
@@ -103,7 +103,7 @@ defmodule Koba.SignInTest do
 
   test "K36-AC10 a try that ended with an error is a refused one" do
     {:ok, _} = SignIn.claim("start", @now)
-    assert SignIn.list() == [%{at: @now, result: "refused"}]
+    assert SignIn.list() == [%{at: @now, result: "refused", way: "service"}]
   end
 
   defp try!(start, result, at) do

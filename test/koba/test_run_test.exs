@@ -460,10 +460,23 @@ defmodule Koba.TestRunTest do
 
     # The parts did not start.
     refute_received {^check, {:data, {:eol, "The parts ran."}}}
+
+    # The page reads the check that works and the line from the files of the script.
+    line = Koba.RunsReview.CheckLine.read(Path.join(root, "cache/koba"))
+    assert %{process: "1", folder: "/another/folder"} = line.works
+    assert [%{process: process}] = line.waits
+    assert process == to_string(waiting)
+
     File.write!(Path.join(root, "free"), "")
     assert_receive {^check, {:data, {:eol, "The other check ended after " <> _}}}, 30_000
     assert_receive {^check, {:data, {:eol, "The parts ran."}}}, 30_000
     assert_receive {^check, {:exit_status, 0}}, 30_000
+
+    # A file of a process that is gone is no check.
+    assert Koba.RunsReview.CheckLine.read(Path.join(root, "cache/koba")) == %{
+             works: nil,
+             waits: []
+           }
   end
 
   # The tasks are the real ones. Only their programs are false, and they need no tool.

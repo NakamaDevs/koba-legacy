@@ -19,6 +19,10 @@ defmodule KobaWeb.FieldsLive do
   def handle_info(_other, socket), do: {:noreply, socket}
 
   @impl true
+  # A server starts no program and changes nothing there. See `docs/specs/k36-sign-in-to-the-server.md`.
+  def handle_event(_event, _params, %{assigns: %{work: %{server?: true}}} = socket),
+    do: {:noreply, put_flash(socket, :error, Koba.ServerMode.text())}
+
   def handle_event("run", %{"repository" => repository} = params, socket) do
     if repository in Fill.repositories() do
       page = self()
@@ -89,6 +93,7 @@ defmodule KobaWeb.FieldsLive do
             <div class="flex items-center gap-2">
               <span :if={@busy == group.name} class="text-sm text-muted-foreground">Koba reads GitHub.</span>
               <.button
+                :if={!@work.server?}
                 variant="outline"
                 size="sm"
                 phx-click="run"
@@ -99,6 +104,7 @@ defmodule KobaWeb.FieldsLive do
                 Dry run
               </.button>
               <.button
+                :if={!@work.server?}
                 size="sm"
                 phx-click="run"
                 phx-value-repository={group.name}
@@ -149,7 +155,10 @@ defmodule KobaWeb.FieldsLive do
                 <span class="text-muted-foreground">{change.reason}</span>
                 <span :if={change.note} class="text-muted-foreground">{change.note}</span>
                 <.button
-                  :if={group.run.state == "preview" and change.state in ["proposed", "question"]}
+                  :if={
+                    !@work.server? and group.run.state == "preview" and
+                      change.state in ["proposed", "question"]
+                  }
                   variant="outline"
                   size="sm"
                   phx-click="leave"
@@ -168,7 +177,7 @@ defmodule KobaWeb.FieldsLive do
 
             <.button
               :if={
-                group.run.state == "preview" and not group.run.dry and
+                !@work.server? and group.run.state == "preview" and not group.run.dry and
                   count(group.run, ["proposed"]) > 0
               }
               id={"fields-accept-#{group.run.id}"}
@@ -180,7 +189,7 @@ defmodule KobaWeb.FieldsLive do
               Accept the proposed changes
             </.button>
             <.button
-              :if={group.run.state == "done" and count(group.run, ["changed"]) > 0}
+              :if={!@work.server? and group.run.state == "done" and count(group.run, ["changed"]) > 0}
               id={"fields-back-#{group.run.id}"}
               variant="outline"
               size="sm"

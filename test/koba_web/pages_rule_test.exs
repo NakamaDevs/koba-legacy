@@ -12,6 +12,10 @@ defmodule KobaWeb.PagesRuleTest do
   # They only open another page.
   @passages ~w(/notifications/:id /notifications/:id/rex)
 
+  # The pages of the accounts (#57): the passkeys, the invites, the sessions, and the guests. The API and MCP
+  # read no data of an account, so these pages have no entry.
+  @accounts ~w(/accounts /account /guest)
+
   # These components have no data of their own, or they are a part of the row of a card.
   @small ~w(button card_content card_description card_header card_title progress lucide link table table_body
             table_cell table_head table_header table_row badge alert alert_title alert_description
@@ -33,6 +37,7 @@ defmodule KobaWeb.PagesRuleTest do
         # K45: the pages of the package Jido Studio. The code and the data of its cards are not from Koba.
         path != "/studio" and not String.starts_with?(path, "/studio/"),
         path not in @passages,
+        path not in @accounts,
         do: {path, view}
   end
 

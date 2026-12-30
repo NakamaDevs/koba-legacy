@@ -14,6 +14,19 @@ defmodule KobaWeb.Guard do
   # owner, so they need the own `Origin`.
   @programs ~w(live api hooks)
 
+  @account_sign_in [
+    {"POST", ["passkey", "start"]},
+    {"POST", ["passkey"]},
+    {"POST", ["github"]},
+    {"GET", ["github", "callback"]},
+    {"GET", ["invite"]},
+    {"POST", ["invite"]},
+    {"GET", ["recovery"]},
+    {"POST", ["recovery"]},
+    {"GET", ["access"]},
+    {"POST", ["access"]}
+  ]
+
   @doc "Calls the function when the request can go on."
   def call(conn, function) do
     if settings = ServerMode.settings(),
@@ -63,8 +76,12 @@ defmodule KobaWeb.Guard do
   # These are open also without a session. With one, `KobaWeb.Access` must keep it for the other open pages.
   defp sign_in?(%{path_info: ["sign-in"]} = conn), do: conn.method in ~w(GET POST)
   defp sign_in?(%{path_info: ["sign-in", "callback"]} = conn), do: conn.method == "GET"
-  # The passkey, GitHub, an invite, a recovery code, and the request for access (#57).
-  defp sign_in?(%{path_info: ["sign-in" | _]} = conn), do: conn.method in ~w(GET POST)
+
+  # The passkey, GitHub, an invite, a recovery code, and the request for access (#57). Only the addresses of
+  # the router are open, so each other address below "sign-in" has the answer of an address that is not there.
+  defp sign_in?(%{path_info: ["sign-in" | rest]} = conn),
+    do: {conn.method, rest} in @account_sign_in
+
   defp sign_in?(_conn), do: false
 
   defp static?(%{path_info: [first | _]} = conn),

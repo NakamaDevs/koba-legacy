@@ -12,6 +12,9 @@ defmodule KobaWeb.AgentsLive do
     socket =
       assign(socket, page_title: "Agents", last_runs: Work.last(), setting: Work.setting())
 
+    # The filter for one computer (#111). No selection shows all computers.
+    socket = assign(socket, computer: nil, computers: Koba.Work.Computer.names())
+
     socket = assign(socket, metrics: Koba.Work.Metrics.read(), service: Koba.Service.read())
 
     socket = places(socket)
@@ -29,7 +32,11 @@ defmodule KobaWeb.AgentsLive do
     {:noreply, if(load?, do: KobaWeb.WorkHook.load_servers(socket), else: socket)}
   end
 
+  # The filter only reads, so each visitor can use it.
   @impl true
+  def handle_event("computer", params, socket),
+    do: {:noreply, KobaWeb.ComputerFilter.select(socket, params)}
+
   def handle_event(_event, _params, %{assigns: %{work: %{allowed?: false}}} = socket),
     do: {:noreply, put_flash(socket, :error, unknown(socket))}
 
@@ -242,7 +249,19 @@ defmodule KobaWeb.AgentsLive do
 
       <.no_work_here :if={@work.server?} />
 
-      <.queue :if={@queue && !@work.settings?} queue={@queue} allowed?={@work.allowed?} />
+      <KobaWeb.ComputerFilter.computer_filter
+        :if={!@work.settings?}
+        names={@computers}
+        selected={@computer}
+      />
+
+      <.queue
+        :if={@queue && !@work.settings?}
+        queue={
+          %{@queue | works: Enum.filter(@queue.works, &Koba.Work.Computer.on?(&1.run, @computer))}
+        }
+        allowed?={@work.allowed?}
+      />
 
       <.card :if={@queue && !@work.settings?} id="pause-all">
         <.card_header>
@@ -273,7 +292,11 @@ defmodule KobaWeb.AgentsLive do
             </.button>
           </div>
           <ul :if={@paused != []} id="paused-runs" class="divide-y text-sm">
-            <li :for={run <- @paused} id={"paused-" <> run.id} class="space-y-1 py-2">
+            <li
+              :for={run <- Koba.Work.Computer.only(@paused, @computer)}
+              id={"paused-" <> run.id}
+              class="space-y-1 py-2"
+            >
               <.link
                 navigate={"/tickets/#{run.repository}/#{run.number}"}
                 class="font-medium underline"
@@ -284,6 +307,7 @@ defmodule KobaWeb.AgentsLive do
                 step {run.step || 1} · {if run.pause == "pausing", do: "pauses", else: "paused"}
               </span>
               <p class="wrap-anywhere text-muted-foreground">{Koba.Work.Pause.text(run)}</p>
+              <KobaWeb.ComputerFilter.computer_name run={run} />
             </li>
           </ul>
           <div :if={@aside != []} class="space-y-1">
@@ -352,15 +376,23 @@ defmodule KobaWeb.AgentsLive do
 
       <.card :if={!@work.settings?} id="agents">
         <.card_header>
-          <.card_title class="text-lg">Last agents ({length(@last_runs)})</.card_title>
+          <.card_title class="text-lg">
+            Last agents ({length(Koba.Work.Computer.only(@last_runs, @computer))})
+          </.card_title>
           <.card_description :if={@last_runs == []}>
             No agent worked on a ticket yet.
           </.card_description>
+          <.card_description
+            :if={@last_runs != [] and Koba.Work.Computer.only(@last_runs, @computer) == []}
+            id="no-agent-on-computer"
+          >
+            None of the last agents worked on {@computer}.
+          </.card_description>
         </.card_header>
-        <.card_content :if={@last_runs != []}>
+        <.card_content :if={Koba.Work.Computer.only(@last_runs, @computer) != []}>
           <ul class="divide-y">
             <li
-              :for={run <- @last_runs}
+              :for={run <- Koba.Work.Computer.only(@last_runs, @computer)}
               data-run={run.id}
               class="flex flex-wrap items-start justify-between gap-4 py-4 first:pt-0 last:pb-0"
             >
@@ -388,10 +420,9 @@ defmodule KobaWeb.AgentsLive do
                   {Koba.Work.StepsList.place_text(run)}
                 </p>
                 <p class="text-xs text-muted-foreground">
-                  {if run.place == "rex",
-                    do: "Rex, #{run.server || "this computer"}",
-                    else: "Headless"}, {local_time(run.started_at)}
+                  {if run.place == "rex", do: "Rex", else: "Headless"}, {local_time(run.started_at)}
                 </p>
+                <p><KobaWeb.ComputerFilter.computer_name run={run} /></p>
               </div>
             </li>
           </ul>

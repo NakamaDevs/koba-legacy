@@ -20,8 +20,10 @@ defmodule KobaWeb.DayLive do
   def handle_info(_event, socket), do: {:noreply, load(socket)}
 
   @impl true
-  def handle_event(_event, _params, %{assigns: %{work: %{allowed?: false}}} = socket),
-    do: {:noreply, put_flash(socket, :error, "This page only reads here.")}
+  def handle_event(_event, _params, %{assigns: %{work: %{allowed?: false} = work}} = socket) do
+    text = KobaWeb.WorkHook.refusal(work, "This page only reads here.")
+    {:noreply, put_flash(socket, :error, text)}
+  end
 
   def handle_event(
         "ticket",

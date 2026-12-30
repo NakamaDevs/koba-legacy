@@ -140,6 +140,10 @@ defmodule KobaWeb.WorkComponents do
   attr :run, :map, default: nil
   attr :work, :map, required: true
 
+  # The words that name where the owner does the test, and a version such as 1.4 or v0.8.2.
+  @device ~r/\b(phones?|iphones?|ipads?|android|ios|tablets?|desktops?|laptops?|computers?|macs?|macos|windows|linux|browsers?|chrome|firefox|safari|watch(es)?|tvs?)\b/i
+  @version ~r/\bv?\d+\.\d+(\.\d+)?\b/
+
   def owner_test(assigns) do
     question = test_question(assigns.asking)
     run = if(question, do: assigns.asking.run) || assigns.run
@@ -152,13 +156,28 @@ defmodule KobaWeb.WorkComponents do
         true -> []
       end
 
+    message = !question && run && run.message
+    sentence = if(Koba.Tickets.Finding.kind(finding) == :to_test, do: finding.quote)
+    words = Enum.join(facts ++ Enum.filter([message, sentence], &is_binary/1), "\n")
+
     assigns =
       assign(assigns,
         question: question,
         run: run,
         facts: facts,
-        message: !question && run && run.message,
-        sentence: if(Koba.Tickets.Finding.kind(finding) == :to_test, do: finding.quote),
+        message: message,
+        sentence: sentence,
+        # What the texts of the ticket do not name. With no text, the other sentence says all of it.
+        absent:
+          if(words == "",
+            do: [],
+            else:
+              for(
+                {name, pattern} <- [{"the device", @device}, {"the version", @version}],
+                not (words =~ pattern),
+                do: name
+              )
+          ),
         source: finding.source_url,
         acts?: (question != nil or run != nil) and assigns.work.allowed?
       )
@@ -199,6 +218,10 @@ defmodule KobaWeb.WorkComponents do
           >
             The steps of the test are missing. The ticket does not say what to test, on which device, or
             which version. Open the issue to find them, or write them there.
+          </p>
+          <p :if={@absent != []} id="owner-test-absent" class="text-amber-800 dark:text-amber-300">
+            These steps of the test are missing: this text does not name {Enum.join(@absent, " or ")}.
+            Open the issue to find them, or write them there.
           </p>
         </div>
         <div :if={@acts?} class="space-y-3">

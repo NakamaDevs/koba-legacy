@@ -183,6 +183,7 @@ defmodule Koba.Api.Pages do
       shows: %{
         "payment" => "limits",
         "review-settings" => "summary",
+        "check-line" => "summary",
         "groups" => "groups"
       }
     },

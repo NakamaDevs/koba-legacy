@@ -629,6 +629,9 @@ defmodule KobaWeb.HomeLive do
           <span :if={@filters["view"] == "due"}> · Due within seven days, including overdue work. Dates use UTC.</span>
           <span :if={@filters["view"] == "decisions"}> · Only recorded decisions about the product, cost or public access.</span>
           <span :if={@filters["view"] == "attention"}> · A check, an agent or a dependency needs attention.</span>
+          <span :if={@filters["view"] == "high"}> · Urgent or high priority.</span>
+          <span :if={@filters["view"] == "active"}> · Work goes on: from the scope to the acceptance. Stuck or stopped work and decisions are not included.</span>
+          <span :if={@filters["view"] == "all"}> · Each open ticket, with each priority and each state.</span>
           <span :if={@choice.show == :current && @cycle_summary.counts.unknown > 0}>
             Cycle unknown for {plural(@cycle_summary.counts.unknown, "ticket")}.
           </span>

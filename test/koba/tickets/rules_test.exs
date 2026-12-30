@@ -218,6 +218,14 @@ defmodule Koba.Tickets.RulesTest do
       assert finding.waiting_for == :person
     end
 
+    test "a wait line that says not the owner does not wait for a person (#75)" do
+      waits_on = "the automated acceptance run of #2, not the owner"
+      finding = Rules.infer(waiting("In QA", waits_on), tags: [])
+
+      assert {finding.state, finding.waiting_for} == {:accepting, :check}
+      assert Koba.Tickets.Finding.text(finding) == "Checking the release"
+    end
+
     test "a status with no wait line quotes the status" do
       finding =
         Rules.infer(issue(board_status: "In QA", board_status_at: @status_at), tags: [])

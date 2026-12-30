@@ -741,8 +741,9 @@ defmodule Koba.Work.Queue do
   defp together(run, files) do
     arguments = ["check-attr", "-z", "merge", "koba-hold", "--" | files]
 
-    with true <- is_binary(run.clone) and File.dir?(run.clone),
-         {text, 0} <- System.cmd("git", arguments, cd: run.clone, stderr_to_stdout: true) do
+    with false <- Koba.ServerMode.on?(),
+         true <- is_binary(run.clone) and File.dir?(run.clone),
+         {text, 0} <- Koba.Program.cmd("git", arguments, cd: run.clone, stderr_to_stdout: true) do
       for [file, name, value] <- text |> String.split(<<0>>) |> Enum.chunk_every(3),
           {name, value} in [{"merge", "union"}, {"koba-hold", "unset"}],
           uniq: true,

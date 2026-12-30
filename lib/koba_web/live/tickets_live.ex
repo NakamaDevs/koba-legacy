@@ -23,6 +23,8 @@ defmodule KobaWeb.TicketsLive do
     {:ok,
      socket
      |> assign(page_title: "Tickets", rest_timer: nil, cleanup: nil, cleanup_report: nil)
+     # The filter for one computer (#111). No selection shows all computers.
+     |> assign(computer: nil, computers: Koba.Work.Computer.names())
      |> rest()}
   end
 
@@ -37,6 +39,13 @@ defmodule KobaWeb.TicketsLive do
   end
 
   @impl true
+  def handle_event("computer", params, socket) do
+    {:noreply,
+     socket
+     |> KobaWeb.ComputerFilter.select(params)
+     |> assign(ticket_computers: Koba.Work.Computer.of_tickets())}
+  end
+
   def handle_event("read_now", _params, socket) do
     socket =
       case "read-tickets" |> Tasks.find() |> Tasks.start() do
@@ -46,6 +55,11 @@ defmodule KobaWeb.TicketsLive do
 
     {:noreply, rest(socket)}
   end
+
+  # A server starts no program and changes nothing there. See `docs/specs/k36-sign-in-to-the-server.md`.
+  def handle_event(event, _params, %{assigns: %{work: %{server?: true}}} = socket)
+      when event in ["cleanup-preview", "cleanup-remove"],
+      do: {:noreply, put_flash(socket, :error, Koba.ServerMode.text())}
 
   # The first press reads the items again and shows what can go. Nothing goes before the confirmation.
   def handle_event("cleanup-preview", %{"repository" => repository} = params, socket) do
@@ -167,6 +181,8 @@ defmodule KobaWeb.TicketsLive do
       unknown: if(only == [], do: [], else: Enum.map(unknown, &{&1, linear(report, &1)})),
       many?: length(board.repositories) > 1,
       done: Cleanup.report(only),
+      # The computer of the newest run of each ticket (#111).
+      ticket_computers: Koba.Work.Computer.of_tickets(),
       closed: Cleanup.open_pulls(only, board.tickets),
       # They belong to no repository, so a selection never has them.
       unplaced: if(only == [], do: Unplaced.report(board.tickets)),
@@ -203,13 +219,30 @@ defmodule KobaWeb.TicketsLive do
     # last one on the page.
     board = Board.with_agents(assigns.report, assigns.work)
     %{shown: shown, waiting: waiting} = Board.list(board, assigns.choice)
+    unfiltered = length(shown)
+
+    # The run that works now is newer than the last read of the list.
+    computer = fn ticket ->
+      case Koba.Work.of(assigns.work.active, ticket) do
+        nil -> Koba.Work.Computer.of(assigns.ticket_computers, ticket)
+        run -> Koba.Work.Computer.name(run)
+      end
+    end
+
+    shown =
+      if assigns.computer,
+        do: Enum.filter(shown, &(computer.(&1) == assigns.computer)),
+        else: shown
+
     tickets = if assigns.all?, do: shown, else: Enum.take(shown, @limit)
+    tickets = Enum.map(tickets, &Map.put(&1, :computer, computer.(&1)))
 
     assigns =
       assign(assigns,
         board: board,
         waiting: waiting,
         count: length(shown),
+        unfiltered: unfiltered,
         here:
           choice_path(
             "/tickets",
@@ -287,6 +320,8 @@ defmodule KobaWeb.TicketsLive do
 
       <KobaWeb.GroupComponents.picker page={~p"/tickets"} selected={@only} />
 
+      <KobaWeb.ComputerFilter.computer_filter names={@computers} selected={@computer} />
+
       <.cycle_filter
         page={~p"/tickets"}
         choice={@choice}
@@ -320,9 +355,9 @@ defmodule KobaWeb.TicketsLive do
       <.card id="tickets">
         <.card_header>
           <.card_title class="text-lg">
-            {if @count == length(@board.tickets),
+            {if @unfiltered == length(@board.tickets),
               do: "All open tickets",
-              else: "Tickets of the current cycle"} ({@count})
+              else: "Tickets of the current cycle"}{if @computer, do: " with work on #{@computer}"} ({@count})
           </.card_title>
         </.card_header>
         <.card_content class="overflow-x-auto">
@@ -352,6 +387,9 @@ defmodule KobaWeb.TicketsLive do
                     {number(ticket.number)} {ticket.title}
                   </.link>
                   <.plan_line ticket={ticket} />
+                  <p :if={ticket.computer}>
+                    <KobaWeb.ComputerFilter.computer_name name={ticket.computer} />
+                  </p>
                   <div class="max-w-md">
                     <.question_line asking={Koba.Work.of(@work.asking, ticket)} />
                   </div>
@@ -427,14 +465,14 @@ defmodule KobaWeb.TicketsLive do
                   </a>
                   <p class="text-xs text-muted-foreground">Closed {ticket.closed_on}</p>
                 </.table_cell>
-                <.leftovers group={ticket} busy?={@cleanup != nil} />
+                <.leftovers group={ticket} busy?={@cleanup != nil} server?={@work.server?} />
               </.table_row>
               <.table_row :for={other <- @done.other} id={"done-other-" <> slug(other.repository)}>
                 <.table_cell>
                   <p :if={@many?}><.repository_name repository={other.repository} /></p>
                   <p class="font-medium">No ticket number in the name</p>
                 </.table_cell>
-                <.leftovers group={other} busy?={@cleanup != nil} />
+                <.leftovers group={other} busy?={@cleanup != nil} server?={@work.server?} />
               </.table_row>
             </.table_body>
           </.table>
@@ -526,6 +564,7 @@ defmodule KobaWeb.TicketsLive do
 
   attr :group, :map, required: true
   attr :busy?, :boolean, default: false
+  attr :server?, :boolean, default: false
 
   defp leftovers(assigns) do
     {verdict, reasons} = assigns.group.verdict
@@ -574,6 +613,7 @@ defmodule KobaWeb.TicketsLive do
       </.badge>
       <p :for={reason <- @reasons} class="text-muted-foreground">{reason}</p>
       <.button
+        :if={!@server?}
         type="button"
         size="sm"
         variant="outline"

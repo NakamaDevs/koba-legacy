@@ -47,6 +47,10 @@ defmodule Koba.Linear.ClientTest do
         previousIdentifiers: ["OLD-9"],
         startedAt: "2026-12-16T08:00:00.000Z",
         state: %{name: "In Review", type: "started"},
+        project: %{id: "p1", name: "Server"},
+        labels: %{
+          nodes: [%{name: "bug", parent: nil}, %{name: "Mobile", parent: %{name: "Component"}}]
+        },
         attachments: %{
           nodes: [%{url: "https://github.com/Example/App/pull/4"}, %{url: "https://example.test"}]
         },
@@ -81,7 +85,11 @@ defmodule Koba.Linear.ClientTest do
 
     assert two.pulls == ["example/app"]
     assert [<<"https://github.com/", _::binary>>] = two.issue.links
-    assert %{board_status: "In review", aliases: ["OLD-9"], labels: ["bug"]} = two.issue
+    assert %{board_status: "In review", aliases: ["OLD-9"]} = two.issue
+
+    # A label in a group has the name of its group, and the issue has the name of its project (#151).
+    assert %{labels: ["bug", "Component:Mobile"], project: "Server"} = two.issue
+    assert %{labels: ["bug"], project: nil} = one.issue
     assert two.issue.board_status_at == ~U[2026-12-16 08:00:00Z]
     assert [%{body: "Note", created_at: ~U[2026-12-15 08:00:00Z]}] = two.issue.comments
   end

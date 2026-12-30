@@ -77,7 +77,8 @@ defmodule Koba.HandoffTest do
   end
 
   describe "K23-AC52 the schema" do
-    @known ~w(result summary decisions files evidence criteria findings data questions artifacts facts)
+    @known ~w(result summary decisions files evidence criteria findings data questions artifacts facts
+             growth acceptance)
 
     test "permits only what Koba knows, and asks for what the later steps need" do
       for step <- 1..20 do

@@ -17,7 +17,11 @@ defmodule KobaWeb.OutboxLive do
   def handle_info(:outbox, socket), do: {:noreply, load(socket)}
   def handle_info(_other, socket), do: {:noreply, socket}
 
+  # A server only reads GitHub and Linear. See decision 24 of `docs/specs/k36-sign-in-to-the-server.md`.
   @impl true
+  def handle_event(_event, _params, %{assigns: %{work: %{server?: true}}} = socket),
+    do: {:noreply, put_flash(socket, :error, Koba.ServerMode.text())}
+
   def handle_event("end", %{"id" => id}, socket),
     do: act(socket, Queue.finish(entry_id(id)), "Koba ended the entry.")
 
@@ -79,7 +83,7 @@ defmodule KobaWeb.OutboxLive do
           </p>
           <p :if={!@summary.oldest} class="text-muted-foreground">Nothing waits.</p>
           <.button
-            :if={@summary.pending > 0}
+            :if={!@work.server? and @summary.pending > 0}
             id="outbox-send"
             variant="outline"
             size="sm"
@@ -119,7 +123,7 @@ defmodule KobaWeb.OutboxLive do
                 </.table_cell>
                 <.table_cell class="whitespace-nowrap text-right">
                   <.button
-                    :if={write.state in ~w(blocked conflict)}
+                    :if={!@work.server? and write.state in ~w(blocked conflict)}
                     variant="outline"
                     size="sm"
                     phx-click="again"
@@ -128,6 +132,7 @@ defmodule KobaWeb.OutboxLive do
                     Try again
                   </.button>
                   <.button
+                    :if={!@work.server?}
                     variant="outline"
                     size="sm"
                     phx-click="end"

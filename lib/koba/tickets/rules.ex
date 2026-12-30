@@ -69,6 +69,8 @@ defmodule Koba.Tickets.Rules do
          )
   # The text of an issue has requirements about the owner, so only this ticket itself can wait.
   @ticket_waits ~r/^((this|the) (ticket|issue) )?(waits|is waiting|is blocked|(stays|remains|is) open)\b.*\bowner\b/i
+  # A wait line that names the owner. "not the owner" says that another actor has the work (#75).
+  @owner_waits ~r/(?<!\bnot )(?<!\bnot the )\bowner\b/i
   @not_built ~r/\bno code\b|\bnot on main\b|\bnot built\b/i
   @open ~r/^open:/i
 
@@ -98,7 +100,7 @@ defmodule Koba.Tickets.Rules do
       quote: quote,
       source_url: source_url,
       since: issue.board_status_at || issue.created_at,
-      waiting_for: if(quote =~ ~r/\bowner\b/i, do: :person, else: waiting_for)
+      waiting_for: if(quote =~ @owner_waits, do: :person, else: waiting_for)
     }
   end
 

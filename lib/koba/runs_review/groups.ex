@@ -8,6 +8,8 @@ defmodule Koba.RunsReview.Groups do
 
   # In characters.
   @text 600
+  # Seconds without a change after which a run that did not start is a finding.
+  @quiet 15 * 60
 
   @doc """
   `rows` are maps with `:run`, `:repository`, `:number`, `:position`, `:step`, `:kind`, `:state`, `:message`,
@@ -24,6 +26,42 @@ defmodule Koba.RunsReview.Groups do
 
     (failures(rows) ++ corrections(runs) ++ returns(runs))
     |> Enum.sort_by(&(-&1.seconds))
+  end
+
+  @doc """
+  The runs that did not start and did not change for 15 minutes, as groups. `runs` are maps with `:repository`,
+  `:number`, `:step`, `:state`, `:message`, `:changed_at`, `:queued_at`, `:held`, and `:pause`. A run that is in
+  the queue or in a pause waits for a known reason, so it is no finding. A run that waits did no work, so its
+  group has no seconds of work and no cost.
+  """
+  def waiting(runs, now, own \\ []) do
+    runs
+    |> Enum.filter(fn run ->
+      run.state == "starting" and run.queued_at == nil and run.held == nil and run.pause == nil and
+        DateTime.diff(now, run.changed_at) >= @quiet and
+        {String.downcase(run.repository), run.number} not in own
+    end)
+    |> Enum.group_by(&{String.downcase(&1.repository), sign(&1.message)})
+    |> Enum.map(fn {{_, sign}, found} ->
+      rows =
+        for run <- found do
+          %{
+            repository: run.repository,
+            number: run.number,
+            at: run.changed_at,
+            seconds: 0,
+            cost: 0.0,
+            tokens: 0,
+            message: "Ticket #{run.number} does not start since #{run.changed_at}. #{run.message}"
+          }
+        end
+
+      step = found |> Enum.map(& &1.step) |> Enum.reject(&is_nil/1) |> Enum.min(fn -> nil end)
+
+      "waiting"
+      |> group(rows, step, sign, "Runs do not start: #{String.slice(sign, 0, 70)}")
+      |> Map.put(:key, key(["waiting", String.downcase(hd(found).repository), sign]))
+    end)
   end
 
   # The same failure of a program in more than one attempt or ticket.

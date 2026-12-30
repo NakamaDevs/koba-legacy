@@ -9,7 +9,10 @@ defmodule Koba.Outbox.Queue do
   - Koba first reads the destination. A write that is already there is delivered, and nothing goes out.
   - After a lost answer, the entry is `claimed`, and the next pass reads the destination before a second send.
   - The number of sends has a limit. Then the entry is `blocked`, and the page says why.
-  - A destination that changed in another way is a `conflict`. Koba never overwrites it.
+  - A destination that changed in another way is a `conflict`. Koba never overwrites it. For this, each
+    entry keeps the state that the destination had (`expected`), and a send goes out only while the destination
+    still has it.
+  - Each entry has a revision: 1 for the first request, and one more for each new request with the same key.
   - A request or an entry in the queue is never a success. Only `delivered` is.
   """
 
@@ -62,6 +65,7 @@ defmodule Koba.Outbox.Queue do
              next_at: now,
              payload: write.payload,
              expected: write.expected,
+             revision: old.revision + 1,
              run_id: write.run_id
            )}
         else
@@ -133,12 +137,24 @@ defmodule Koba.Outbox.Queue do
     end
   end
 
-  @doc "Puts a blocked entry or a conflict back in the queue, after the owner corrected the cause."
+  @doc """
+  Puts a blocked entry or a conflict back in the queue, after the owner corrected the cause. The owner
+  accepts what the destination has now, so the next read of the destination gives the new expected state.
+  """
   def again(id) do
     case get(id) do
       %Write{state: state} = write when state in ~w(blocked conflict ended) ->
         now = DateTime.utc_now(:second)
-        {:ok, save(write, state: "pending", reason: nil, attempts: 0, next_at: now)}
+
+        {:ok,
+         save(write,
+           state: "pending",
+           reason: nil,
+           attempts: 0,
+           next_at: now,
+           expected: %{},
+           revision: write.revision + 1
+         )}
 
       %Write{} ->
         {:error, "This entry is not blocked."}
@@ -189,8 +205,20 @@ defmodule Koba.Outbox.Queue do
 
       :missing ->
         send_once(write, adapter, now)
+
+      # The destination does not have the write, and this is its state now.
+      {:missing, observed} ->
+        write |> expect(observed) |> send_once(adapter, now)
     end
   end
+
+  # The first read of the destination gives the expected state of an entry that has none. The adapter
+  # compares it with the destination before each send.
+  defp expect(%Write{expected: expected} = write, observed)
+       when expected == %{} and is_map(observed) and observed != %{},
+       do: save(write, expected: observed)
+
+  defp expect(write, _observed), do: write
 
   defp send_once(%Write{attempts: attempts} = write, _adapter, _now) when attempts >= @sends,
     do: save(write, state: "blocked", reason: "Koba sent it #{attempts} times without a result.")

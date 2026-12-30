@@ -49,18 +49,21 @@ defmodule KobaWeb.WorkspaceLiveTest do
     assert has_element?(missing, "#item-unavailable")
   end
 
-  test "K55-AC5 the shell keeps three primary areas and contextual links", %{conn: conn} do
+  test "K55-AC5 the shell keeps five primary areas and contextual links", %{conn: conn} do
     for {path, area} <- [
           {"/", "Work"},
           {"/tickets/example/repo/2", "Work"},
           {"/tasks", "Tasks"},
           {"/repository-tasks", "Tasks"},
+          {"/releases", "History"},
+          {"/runs-review", "History"},
           {"/repositories", "Settings"},
           {"/models", "Settings"}
         ] do
       {:ok, page, _} = live(conn, path)
       assert has_element?(page, "#daily-links a[aria-current=page]", area)
-      refute has_element?(page, "#daily-links a:nth-child(4)")
+      assert has_element?(page, "#daily-links a:nth-child(5)")
+      refute has_element?(page, "#daily-links a:nth-child(6)")
       assert has_element?(page, "#context-nav [aria-current=page]")
       assert has_element?(page, "#skip-nav[href='#content']")
     end
@@ -123,6 +126,21 @@ defmodule KobaWeb.WorkspaceLiveTest do
     {:ok, view, _} = live(conn, "/?q=SYNTHeTIC+2&view=all")
     assert has_element?(view, "#work-list [data-item='example/repo/2']")
     refute has_element?(view, "#work-list [data-item='example/repo/1']")
+  end
+
+  test "each view of the priority list says in words what it includes (#128)", %{conn: conn} do
+    for {view, words} <- [
+          {"focus", "Urgent, high or due within seven days"},
+          {"high", "Urgent or high priority."},
+          {"due", "Due within seven days"},
+          {"attention", "needs attention"},
+          {"decisions", "Only recorded decisions"},
+          {"active", "Work goes on"},
+          {"all", "Each open ticket"}
+        ] do
+      {:ok, page, _} = live(conn, "/?view=#{view}")
+      assert {view, has_element?(page, "#work-scope", words)} == {view, true}
+    end
   end
 
   test "K60-AC5 a board status by itself is not a product decision", %{conn: conn} do

@@ -253,7 +253,27 @@ defmodule Koba.Api.Actions do
   # The pages of a server also permit these.
   @server ~w(read_tickets notification_done notifications_done computer_add computer_read computer_remove)a
 
-  @only_page %{
+  # A person changes an account, with the session and the passkey of that person (#57).
+  @account "Only a signed-in person changes a passkey, a recovery code, a session, or an account."
+  @accounts ~w(account/add-passkey account/passkey-created account/remove-passkey account/new-recovery
+               account/end-session accounts/invite-person accounts/new-invite accounts/passkey-used
+               accounts/revoke-invite accounts/answer accounts/remove-person accounts/projects
+               accounts/remove-account)
+
+  # No action does these. A new action needs its own decision about what a program can do.
+  @no_action "No action does this. The owner does it on the page."
+  @pages_only ~w(board/accept board/leave-out board/rest board/take-back board/show-again board/rules
+                 day/ticket day/confirm day/stop dependabot/deliver dependencies/read projects/read security/read
+                 fields/accept fields/back fields/leave inbox/add-source inbox/remove-source inbox/turn-source
+                 inbox/read inbox/add-rule inbox/remove-rule inbox/route inbox/dismiss inbox/restore inbox/draft
+                 inbox/ticket memory/add memory/restore projects/run projects/settle projects/thread
+                 releases/demo-remove releases/fault-remove runs_review/settings sandbox/start
+                 settings/group-create settings/group-change settings/group-delete settings/schedule
+                 simulator/reset task/choice-submit task/choice-reset task/focus-run task/publish-mode
+                 ticket/walkthrough-gap triage/dry-run triage/rule triage/draft triage/again notice/notify-by
+                 work/work-reverse work/work-tab-show work/work-tab-stop work/work-tabs-close)
+
+  @with_reason %{
     "work/work-accept" => "An agent with the key could accept the questions about its own work.",
     "work/work-change-answer" =>
       "An agent must not change the answer of the owner about a control file.",
@@ -266,6 +286,10 @@ defmodule Koba.Api.Actions do
     "models/disable-policy" => "It removes the limits of an agent.",
     "models/paid-rules" => "Only a person can permit a paid API key or a paid profile."
   }
+
+  @only_page @with_reason
+             |> Map.merge(Map.new(@accounts, &{&1, @account}))
+             |> Map.merge(Map.new(@pages_only, &{&1, @no_action}))
 
   resource do
     require_primary_key? false

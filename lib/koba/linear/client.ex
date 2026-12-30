@@ -12,12 +12,12 @@ defmodule Koba.Linear.Client do
   cycle { name number isActive }
   team { cyclesEnabled activeCycle { name number startsAt endsAt } }
   state { name type }
-  project { id }
+  project { id name }
   assignee { isMe name displayName }
   creator { name displayName }
   botActor { name }
   priority
-  labels(first: 20) { nodes { name } }
+  labels(first: 20) { nodes { name parent { name } } }
   attachments(first: 20) { nodes { url } }
   comments(last: 10) { nodes { body url createdAt user { name displayName } botActor { name } } }
   """
@@ -323,6 +323,10 @@ defmodule Koba.Linear.Client do
     end
   end
 
+  # A label in a group of Linear has the form of a label of GitHub: `Component:web`.
+  defp label(%{"name" => name, "parent" => %{"name" => group}}), do: "#{group}:#{name}"
+  defp label(%{"name" => name}), do: name
+
   defp issue(node, statuses) do
     created_at = time(node["createdAt"])
 
@@ -334,7 +338,8 @@ defmodule Koba.Linear.Client do
       url: node["url"],
       created_at: created_at,
       body: node["description"] || "",
-      labels: Enum.map(node["labels"]["nodes"], & &1["name"]),
+      labels: Enum.map(node["labels"]["nodes"], &label/1),
+      project: node["project"] && node["project"]["name"],
       board_status: meaning(node["state"], statuses),
       board_status_at: time(node["startedAt"]) || created_at,
       assigned: assigned(node["assignee"]),

@@ -17,6 +17,9 @@ defmodule Koba.Tickets.Ticket do
     :author_kind,
     # The number and the accounts of the comments that Koba left out, or nil.
     :omitted,
+    # The name of its project in Linear, or nil. With `labels`, it is from a read after #151.
+    :project,
+    labels: [],
     assignees: [],
     aliases: [],
     links: [],

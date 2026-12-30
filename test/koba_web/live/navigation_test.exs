@@ -32,6 +32,40 @@ defmodule KobaWeb.NavigationTest do
     assert overview == layout.("/tickets")
   end
 
+  test "K55-AC1 the menu groups work, tasks, history, setup and computers", %{conn: conn} do
+    {:ok, view, _} = live(%{conn | host: "localhost"}, "/sessions")
+
+    groups = fn page ->
+      page
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#more-pages section > p")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+    end
+
+    assert groups.(view) == ~w(Work Tasks History Settings Computers)
+
+    # The phone bar and the list of all pages mark the group and the page. The desktop list does the same.
+    assert has_element?(view, "#daily-links a[aria-current=page][href='/releases']", "History")
+    assert has_element?(view, "#more-pages a[aria-current=true][href='/sessions']")
+
+    assert has_element?(
+             view,
+             "#context-nav[aria-label=History] a[aria-current=page][href='/sessions']"
+           )
+
+    for path <- ~w(/releases /runs-review /slow) do
+      assert has_element?(view, "#context-nav a[href='#{path}']")
+    end
+
+    start_supervised!(Koba.Computers.Connections)
+    {:ok, view, _} = live(%{conn | host: "localhost"}, "/computers")
+    assert has_element?(view, "#daily-links a[aria-current=page][href='/computers']", "Computers")
+    assert has_element?(view, "#more-pages a[aria-current=true][href='/computers']")
+    assert has_element?(view, "#context-nav[aria-label=Computers] a[aria-current=page]")
+    refute has_element?(view, "#context-nav a[href='/settings']")
+  end
+
   test "K55-AC2 a local owner can find saved sessions", %{conn: conn} do
     {:ok, view, _} = live(%{conn | host: "localhost"}, "/")
     assert has_element?(view, "#more-pages a[href='/sessions']", "Sessions")

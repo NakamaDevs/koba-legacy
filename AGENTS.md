@@ -101,3 +101,4 @@ Keep the generated block in that file when a generator updates it.
 - Use HEEx, stable element IDs, forms from `to_form/2`, verified routes and LiveView streams.
 - Use named hooks and the app bundles for JavaScript. Keep the LiveView in control of the rest of the page.
 - Test behavior with LiveView selectors. Supervise test processes. Do not wait with fixed sleeps.
+- Follow the accessibility rules of that file: a name for each control, the keyboard, and no colour alone.

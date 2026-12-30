@@ -25,4 +25,8 @@ Scenario: K67-AC1 An agent opens this repository
 Scenario: K67-AC2 An agent changes Phoenix code
   Then the guide links to the complete generated rules
   And the reference includes all sections and the generator markers
+
+Scenario: K67-AC3 An agent changes a page
+  Then the reference has the accessibility rules, outside the generated block
+  And the startup guide names them
 ```

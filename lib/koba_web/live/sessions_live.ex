@@ -5,6 +5,7 @@ defmodule KobaWeb.SessionsLive do
   import KobaWeb.SessionComponents, only: [token_count: 1]
 
   alias Koba.{Sessions, Tasks}
+  alias Koba.Work.Computer
   alias KobaWeb.Refresh
 
   @page 50
@@ -14,7 +15,15 @@ defmodule KobaWeb.SessionsLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Sessions.subscribe()
-    {:ok, assign(socket, page_title: "Sessions", absent_limit: @absent)}
+
+    {:ok,
+     assign(socket,
+       page_title: "Sessions",
+       absent_limit: @absent,
+       # The filter for one computer (#111). Koba reads only the sessions of this computer.
+       computer: nil,
+       computers: Computer.names()
+     )}
   end
 
   @impl true
@@ -28,6 +37,9 @@ defmodule KobaWeb.SessionsLive do
     path = if name == "", do: ~p"/sessions", else: ~p"/sessions?#{[repository: name]}"
     {:noreply, push_patch(socket, to: path)}
   end
+
+  def handle_event("computer", params, socket),
+    do: {:noreply, socket |> KobaWeb.ComputerFilter.select(params) |> load()}
 
   def handle_event("more", _params, socket) do
     %{only: only, last: last, count: count} = socket.assigns
@@ -55,8 +67,11 @@ defmodule KobaWeb.SessionsLive do
       last: nil
     )
     |> stream(:rows, [], reset: true)
-    |> add(Sessions.list(only, count + 1), count)
+    |> add(if(here?(socket), do: Sessions.list(only, count + 1), else: []), count)
   end
+
+  # All sessions of this page are on this computer.
+  defp here?(socket), do: socket.assigns.computer in [nil, Computer.here()]
 
   # The list has one row more than the page needs, to know if there are more.
   defp add(socket, sessions, count \\ @page) do
@@ -131,6 +146,16 @@ defmodule KobaWeb.SessionsLive do
         </select>
       </form>
 
+      <KobaWeb.ComputerFilter.computer_filter names={@computers} selected={@computer} />
+
+      <.alert :if={@computer not in [nil, Computer.here()]} id="no-sessions-of-computer">
+        <.lucide name="lucide-info" />
+        <.alert_title>No session of {@computer}</.alert_title>
+        <.alert_description>
+          Koba reads only the sessions in the clones on this computer.
+        </.alert_description>
+      </.alert>
+
       <.card :if={@notices != []} id="notices">
         <%!-- The ID has the repository, so that another selection opens or closes it again. --%>
         <details
@@ -196,6 +221,7 @@ defmodule KobaWeb.SessionsLive do
               </span>
               <span data-column="checkpoints">{plural(row.session.checkpoints, "checkpoint")}</span>
               <span :if={row.session.tokens} data-column="tokens">{token_count(row.session.tokens)}</span>
+              <KobaWeb.ComputerFilter.computer_name name={Computer.here()} />
             </div>
           </article>
         </div>

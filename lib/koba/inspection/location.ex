@@ -83,10 +83,15 @@ defmodule Koba.Inspection.Location do
 
   # `pin` reads the workspace of the repository as it is now. It refuses also after a change of the
   # policy. Then the saved version must still be in the workspace that has the repository.
+  #
+  # A workspace has the same ID with a registry entry and without one. Only a scope from the registry
+  # has a list of actions. Thus a run of the registry is not of a workspace that has no entry for its
+  # repository now, and a run without a registry is not of an entry (K76-AC7).
   defp owned?(%{rex_scope: scope} = run, registry) do
     case RexScope.pin(%{run | may_push: false}) do
       {:ok, %{rex_scope: current}} ->
-        Enum.all?(~w(workspace_id node machine assignment), &(current[&1] == scope[&1]))
+        is_nil(current["actions"]) == is_nil(scope["actions"]) and
+          Enum.all?(~w(workspace_id node machine assignment), &(current[&1] == scope[&1]))
 
       _ ->
         with {:ok, registry} <- registry,

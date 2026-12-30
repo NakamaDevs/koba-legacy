@@ -31,7 +31,16 @@ if ($name eq 'verify:test' && !$ENV{KOBA_VERIFY_NO_LOCK}) {
             chomp $owner;
             print "Another complete check works on this computer: $owner. This one waits in the line.\n";
             my $since = time;
-            flock($lock, LOCK_EX) or die "Cannot wait for the other check.\n";
+            # The page of Koba shows the line. A file that stays after a stop names a process that is gone.
+            my $place = "$cache/koba/verify.line/$$";
+            File::Path::make_path("$cache/koba/verify.line");
+            if (open(my $note, '>', $place)) {
+                print {$note} "process $$ in " . Cwd::getcwd() . "\n";
+                close $note;
+            }
+            my $locked = flock($lock, LOCK_EX);
+            unlink $place;
+            $locked or die "Cannot wait for the other check.\n";
             print 'The other check ended after ' . (time - $since) . " seconds. This one starts now.\n";
         }
         truncate($lock, 0);

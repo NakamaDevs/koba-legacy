@@ -838,10 +838,44 @@ defmodule KobaWeb.StoryComponents do
                   else: []
               }
             />
+            <.try_texts run={@run} tries={@step.tries} />
           </div>
         </details>
       </div>
     </li>
+    """
+  end
+
+  # The text of each tab that Koba saved before a new try took the tab (#72). HEEx escapes the text.
+  attr :run, :map, required: true
+  attr :tries, :list, required: true
+
+  defp try_texts(assigns) do
+    texts =
+      for {label, try} <- assigns.tries,
+          text <- Work.TabText.list(assigns.run, try),
+          do: {label, try, text}
+
+    assigns = assign(assigns, :texts, texts)
+
+    ~H"""
+    <div :if={@texts != []} data-try-texts class="space-y-1">
+      <p class="font-medium">Transcripts of the older tries</p>
+      <details
+        :for={{label, try, text} <- @texts}
+        id={"try-text-#{try.id}-#{DateTime.to_unix(text.at)}"}
+        data-try-text={try.id}
+        phx-mounted={JS.ignore_attributes("open")}
+      >
+        <summary class="cursor-pointer">
+          {label}: the text of its tab, saved {local_time(text.at)}
+        </summary>
+        <p :if={text.cut?} class="mt-1 text-muted-foreground">
+          The text is long. This is only its end.
+        </p>
+        <pre class="mt-1 max-h-96 overflow-auto rounded-md border bg-muted/40 p-2 whitespace-pre-wrap wrap-anywhere">{text.text}</pre>
+      </details>
+    </div>
     """
   end
 

@@ -39,6 +39,8 @@ defmodule Koba.Tickets.Issue do
     :author_kind,
     # The number and the accounts of the comments that `Koba.Trusted` left out, or nil without a list.
     :omitted,
+    # The name of its project in Linear, or nil.
+    :project,
     # The names of the assignees in the tracker.
     assignees: [],
     body: "",

@@ -24,8 +24,10 @@ defmodule KobaWeb.SandboxLive do
   def handle_info(_message, socket), do: {:noreply, socket}
 
   @impl true
-  def handle_event(_event, _params, %{assigns: %{work: %{allowed?: false}}} = socket),
-    do: {:noreply, put_flash(socket, :error, "Koba does not know you, so it changes nothing")}
+  def handle_event(_event, _params, %{assigns: %{work: %{allowed?: false} = work}} = socket) do
+    text = KobaWeb.WorkHook.refusal(work, "Koba does not know you, so it changes nothing")
+    {:noreply, put_flash(socket, :error, text)}
+  end
 
   def handle_event("start", params, socket) do
     case Comparisons.start(params) do

@@ -80,6 +80,37 @@ defmodule Koba.SpecsCheckTest do
              report["list"]
   end
 
+  test "a page reads the file of the command: the sentence and what is not proven", %{root: root} do
+    alias Koba.Specs.Proof
+
+    assert Proof.read([Path.join(root, "none"), root]) == %{state: :none}
+    spec!(root, ~w(K1-AC1 K1-AC2 K1-AC3))
+    assert Proof.read([root]) == %{state: :unchecked}
+
+    File.write!(Path.join(root, "gaps.txt"), "K1-AC2 nobody wrote the test\n")
+    results!(root, [{"K1-AC1 the first one", "passed"}])
+    assert {output, 1} = check(root)
+    assert output =~ Proof.note()
+
+    proof = Proof.file(Path.join(root, "results/specs.json"))
+    assert %{state: :checked, proven: 1, criteria: 3, current?: true} = proof
+
+    assert [
+             %{id: "K1-AC2", reason: "An old gap: nobody wrote the test"},
+             %{id: "K1-AC3", reason: "No test that passed proves it"}
+           ] = proof.open
+
+    # The page looks in the folder where `mise run checks:specs` writes.
+    File.mkdir_p!(Path.join(root, "tmp/test-results"))
+
+    File.cp!(
+      Path.join(root, "results/specs.json"),
+      Path.join(root, "tmp/test-results/specs.json")
+    )
+
+    assert Proof.read([root]) == proof
+  end
+
   test "the identifier is a complete word: K1-AC1 is not in K1-AC10", %{root: root} do
     spec!(root, ~w(K1-AC1 K1-AC10))
     results!(root, [{"K1-AC10 the tenth one", "passed"}])

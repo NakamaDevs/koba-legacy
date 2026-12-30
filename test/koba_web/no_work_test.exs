@@ -17,8 +17,18 @@ defmodule KobaWeb.NoWorkTest do
 
   # What the owner can do there: look at more, read the tickets, and change the computers.
   @reads ~w(select more log open-span open-all open-item cancel search read_now notices-open notices-close
-           notice-done notices-done toggle-work-panel more-work search-work notify-by notify-try)
-  @computers ~w(open close add read read-folder remove)
+           notice-done notices-done toggle-work-panel more-work search-work notify-by notify-try computer proof more-changes cleanup-cancel filter
+           preview hide-preview workspace kind)
+  # A step and the end of a record of recovery go to the computer, or change only a record of Koba.
+  @computers ~w(open close add read read-folder remove step-start end-recovery)
+  # The settings are data of Koba. A change of them starts no program, so the owner of a server can make it.
+  @settings ~w(edit cancel group-create group-change group-delete schedule)
+  # The accounts are for a server: the passkeys, the invites, the guests, and the sessions (#57).
+  @accounts ~w(add-passkey passkey-created passkey-failed remove-passkey new-recovery hide-recovery end-session
+              invite-person new-invite passkey-used hide-invite revoke-invite answer remove-person projects
+              remove-account)
+  # These pages have no hook for the work or for the notifications.
+  @alone [KobaWeb.AccountLive, KobaWeb.GuestLive]
   @programs ~w(git gh rex claude codex perl sh bash env iostat vmstat entire mise curl osascript docker
                terminal-notifier open)
 
@@ -96,11 +106,13 @@ defmodule KobaWeb.NoWorkTest do
     for %{metadata: %{phoenix_live_view: {module, _, _, _}}, path: path} <-
           KobaWeb.Router.__routes__(),
         # The third one only goes to another page. K45: the page about Jido has the status 404 on a server.
+        # The page of a Dependabot task goes to Tasks, because this workspace has no such task.
         module not in [
           KobaWeb.SessionsLive,
           KobaWeb.SessionLive,
           KobaWeb.NoticeLive,
-          KobaWeb.JidoLive
+          KobaWeb.JidoLive,
+          KobaWeb.DependabotLive
         ] and
           inspect(module) =~ "KobaWeb" do
       path =
@@ -120,11 +132,14 @@ defmodule KobaWeb.NoWorkTest do
   defp events(module) do
     file = module |> Module.split() |> List.last() |> Macro.underscore()
 
-    for file <- ["live/#{file}.ex", "work_hook.ex", "notice_hook.ex"],
+    hooks = if module in @alone, do: [], else: ["work_hook.ex", "notice_hook.ex"]
+
+    for file <- ["live/#{file}.ex" | hooks],
         code = File.read!("lib/koba_web/" <> file),
         [head] <- Regex.scan(~r/defp? (?:handle_)?event\(.*?(?:, do:|\bdo\b)/s, code),
         [_, name] <- Regex.scan(~r/"([a-z_-]+)"/, name_part(head)),
-        name not in ["work-", "plan-"],
+        # The start of a name that has more than one end.
+        name not in ["work-", "plan-", "step-"],
         uniq: true,
         do: name
   end
@@ -170,11 +185,25 @@ defmodule KobaWeb.NoWorkTest do
       "on" => "true",
       # What shows a notification. The owner of a server can select it there, as "notice-done".
       "way" => "browser",
-      "index" => "0"
+      "index" => "0",
+      "name" => "one",
+      "login" => "person",
+      "account" => "1"
     }
   end
 
-  defp text(view), do: view |> element("#flash-error") |> render()
+  defp text(view) do
+    if has_element?(view, "#flash-error"),
+      do: view |> element("#flash-error") |> render(),
+      else: "no error"
+  end
+
+  defp free("/settings"), do: @settings ++ @reads
+  # The simulator changes only its invented data, and it is off without `KOBA_SIMULATE`.
+  defp free("/simulator"), do: ["reset" | @reads]
+  defp free("/account" <> _), do: @accounts ++ @reads
+  defp free("/computers" <> _), do: @computers ++ @reads
+  defp free(_path), do: @reads
 
   test "K36-AC16 no event of a page starts a program", %{conn: conn, data: data} = context do
     pages = pages(data)
@@ -193,7 +222,7 @@ defmodule KobaWeb.NoWorkTest do
     # One page for all of its events. The test below removes the computer.
     for {path, names} <- Enum.group_by(sent, &elem(&1, 0), &elem(&1, 1)) do
       {:ok, view, _html} = live(conn, path)
-      free = if path =~ "/computers", do: @computers ++ @reads, else: @reads
+      free = free(path)
 
       for name <- names -- ["remove"], id <- ["1", data.run.id], id == "1" or name =~ "work-" do
         render_hook(view, "lv:clear-flash", %{})
@@ -254,7 +283,7 @@ defmodule KobaWeb.NoWorkTest do
             not String.starts_with?(value, "["),
             do: value
 
-      free = if path =~ "/computers", do: @computers ++ @reads, else: @reads
+      free = free(path)
       # A form of a draft without a button, and it is off.
       assert (Enum.uniq(buttons) -- free) -- ~w(plan-edit plan-add) == [],
              "#{path}: #{inspect(Enum.uniq(buttons) -- free)}"

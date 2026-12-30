@@ -22,4 +22,14 @@ defmodule Koba.StartupGuideTest do
       assert reference =~ "<!-- #{section}-#{marker} -->"
     end
   end
+
+  test "K67-AC3 the rules cover accessibility, outside the generated block" do
+    assert File.read!("AGENTS.md") =~ "accessibility rules"
+
+    [_generated, own] =
+      "docs/phoenix-usage.md" |> File.read!() |> String.split("<!-- usage-rules-end -->")
+
+    assert own =~ "## Accessibility"
+    for word <- ["aria-label", "keyboard", "colour", ~s(role="status")], do: assert(own =~ word)
+  end
 end

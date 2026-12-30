@@ -90,6 +90,33 @@ defmodule Koba.Flow.QueueEngineTest do
     assert %{held: nil, queued_at: nil} = Work.get(run.id)
   end
 
+  # #115: the queue opens while the process that put the step in the queue still works. The server has no tick
+  # here, so only the request of the queue can start the step.
+  test "#115 a step that can leave the queue starts, also when its process still ends its turn",
+       %{root: root, run: run} do
+    Queue.pause()
+    launch!(run)
+    before = held(run, "paused")
+    assert before.message =~ "the queue is paused"
+
+    # The process cannot end before the server gets the answer of its look.
+    waits = for {pid, {id, _, _}} <- :sys.get_state(Server).runners, id == run.id, do: pid
+    stopped = Enum.filter(waits, &(Process.alive?(&1) and :erlang.suspend_process(&1)))
+    Queue.start()
+
+    wait_until(fn ->
+      match?(%{probe: nil}, :sys.get_state(Server)) and
+        elem(Process.info(Process.whereis(Server), :message_queue_len), 1) == 0
+    end)
+
+    Enum.each(stopped, &:erlang.resume_process/1)
+    one_time!(root, run)
+
+    now = Work.get(run.id)
+    assert %{held: nil, queued_at: nil} = now
+    refute now.message == before.message
+  end
+
   test "K54-AC6 a pause and its end at the same time lose no step", %{root: root, run: run} do
     launch!(run)
 

@@ -115,6 +115,90 @@ defmodule KobaWeb.TicketStateLiveTest do
     assert has_element?(home, "#home-example-repo", "2 for you")
   end
 
+  describe "a ticket that is ready for the owner to test (#75)" do
+    defp to_test(waits_on) do
+      comment = %{
+        body: "**Blocked, 2026-12-23. Waits on: #{waits_on}.**",
+        url: "https://example.test/issues/1#c2",
+        created_at: ~U[2026-12-23 08:00:00Z]
+      }
+
+      observe([issue(1, board_status: "Manual testing", comments: [comment])])
+    end
+
+    test "says which steps of the test are missing", %{conn: conn} do
+      to_test("the owner, the passkey sign-in")
+      {:ok, view, _} = live(conn, @page)
+
+      assert has_element?(view, "#owner-test-steps", "the owner, the passkey sign-in")
+      assert has_element?(view, "#owner-test-absent", "the device or the version")
+    end
+
+    test "says nothing more when the text names the device and the version", %{conn: conn} do
+      to_test("the owner, the passkey sign-in on a phone with mobile 0.8.2")
+      {:ok, view, _} = live(conn, @page)
+
+      assert has_element?(view, "#owner-test-steps", "on a phone with mobile 0.8.2")
+      refute has_element?(view, "#owner-test-absent")
+      refute has_element?(view, "#owner-test-missing")
+    end
+
+    test "does not have Start an agent as the first button", %{conn: conn} do
+      to_test("the owner, the passkey sign-in")
+      {:ok, view, _} = live(%{conn | host: "localhost"}, @page)
+
+      assert has_element?(view, "#ticket-actions > a:first-child", "Open the issue")
+      assert has_element?(view, "#ticket-actions > a + button", "Start an agent")
+    end
+
+    test "is not the state when the wait line says not the owner", %{conn: conn} do
+      comment = %{
+        body:
+          "**Blocked, 2026-12-23. Waits on: the automated acceptance run of #2, not the owner.**",
+        url: "https://example.test/issues/1#c2",
+        created_at: ~U[2026-12-23 08:00:00Z]
+      }
+
+      observe([issue(1, board_status: "In QA", comments: [comment])])
+      {:ok, view, _} = live(conn, @page)
+
+      assert has_element?(view, "[data-state-badge]", "Checking the release")
+      refute has_element?(view, "#owner-test")
+    end
+  end
+
+  test "the page says what is not proven, and the limit of the proof (#40)",
+       %{conn: conn} = context do
+    %{tmp_dir: root} = Koba.FolderFixture.folder(context)
+    File.mkdir_p!(Path.join(root, "tmp/test-results"))
+
+    report = %{
+      proven: 1,
+      criteria: 2,
+      other_content: false,
+      list: [
+        %{id: "K1-AC1", title: "The first one", spec: "docs/specs/k1.md", result: "test"},
+        %{id: "K1-AC2", title: "The second one", spec: "docs/specs/k1.md", result: "missing"}
+      ]
+    }
+
+    File.write!(Path.join(root, "tmp/test-results/specs.json"), Jason.encode!(report))
+    agent(clone: root, folder: ".", state: "stopped")
+
+    {:ok, view, _} = live(conn, @page)
+    assert has_element?(view, "#spec-proof-count", "1 of 2 criteria of the specs have proof")
+    assert has_element?(view, "#spec-proof-open [data-not-proven=K1-AC2]", "The second one")
+    refute has_element?(view, "#spec-proof-open [data-not-proven=K1-AC1]")
+
+    assert has_element?(
+             view,
+             "#spec-proof-note",
+             "Passing tests prove the written criteria. They do not prove that the software has no faults."
+           )
+
+    refute render(view) =~ "ertified"
+  end
+
   test "K39-AC8 K39-AC9 Waiting for you has mine first, and each ticket one time", %{conn: conn} do
     mine = [assigned: :me, priority: 2]
     observe([issue(1, assigned: :other), issue(2, mine), issue(3, assigned: :nobody)])

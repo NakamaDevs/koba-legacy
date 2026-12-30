@@ -46,6 +46,10 @@ defmodule KobaWeb.NoticesLive do
 
   # A second click opens the first draft. Only the owner adds the draft to a tracker.
   # A notification without a repository gets the repository that the owner selects (#88).
+  # A server starts no program and changes nothing there. See `docs/specs/k36-sign-in-to-the-server.md`.
+  def handle_event("draft", _params, %{assigns: %{work: %{server?: true}}} = socket),
+    do: {:noreply, put_flash(socket, :error, Koba.ServerMode.text())}
+
   def handle_event("draft", %{"notice" => id} = params, socket),
     do: handle_event("draft", params |> Map.delete("notice") |> Map.put("id", id), socket)
 

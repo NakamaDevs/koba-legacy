@@ -55,6 +55,17 @@ defmodule KobaWeb.GuardTest do
 
   @open ["/sign-in", "/sign-in/callback", "/computer/websocket"]
 
+  # The ways to sign in to an account (#57). Only these methods are open, and each other one is refused.
+  @account_ways %{
+    "/sign-in/passkey/start" => [:post],
+    "/sign-in/passkey" => [:post],
+    "/sign-in/github" => [:post],
+    "/sign-in/github/callback" => [:get],
+    "/sign-in/invite" => [:get, :post],
+    "/sign-in/recovery" => [:get, :post],
+    "/sign-in/access" => [:get, :post]
+  }
+
   test "K36-AC1 without a session, no address gives data", %{conn: conn, settings: settings} do
     now = DateTime.utc_now()
     ended = SignIn.open(settings, DateTime.add(now, -86_400))
@@ -65,7 +76,8 @@ defmodule KobaWeb.GuardTest do
     for id <- [nil, "", "wrong", String.duplicate("a", 43), ended, closed, hash],
         {verb, path} <- addresses(),
         path not in @open,
-        method <- Enum.uniq([verb, :get, :post, :put, :delete, :head, :options, :patch]) do
+        method <- Enum.uniq([verb, :get, :post, :put, :delete, :head, :options, :patch]),
+        method not in Map.get(@account_ways, path, []) do
       about = "#{method} #{path} #{id}"
       own = [{"origin", origin()}, {"content-type", "application/json"}]
       conn = conn |> visitor(id) |> send!(method, fill(path), own)

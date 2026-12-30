@@ -1275,6 +1275,32 @@ defmodule Koba.RunnerTest do
     assert run |> ended() |> steps() |> List.last() == {15, "owner", "done"}
   end
 
+  test "#132 after the limit of a Rex that does not answer, Koba asks the owner", %{root: root} do
+    run = middle!(root, "rex")
+    run = Work.update(run, session: "session:1", block: "block:1", state: "working", step: 7)
+    late = DateTime.add(DateTime.utc_now(:second), -600)
+
+    {:ok, attempt} =
+      Attempts.start(run, Attempts.list(run), 7, "claude", state: "working", block: "block:1")
+
+    Attempts.update(attempt, unanswered_at: late)
+    rex = Application.get_env(:koba, :rex)
+    Application.put_env(:koba, :rex, "koba-missing-rex-synthetic")
+    on_exit(fn -> Application.put_env(:koba, :rex, rex) end)
+
+    Runner.look(run, true)
+
+    assert %{state: "asks", message: message} = Work.get(run.id)
+    assert message =~ "does not say if the program of step 7 works"
+    # The attempt stays open, so the next look can go on.
+    assert %{state: "working", finished_at: nil} = Repo.get(Attempt, attempt.id)
+
+    Application.put_env(:koba, :rex, rex)
+    Runner.look(run, true)
+    assert %{state: "working", message: nil} = Work.get(run.id)
+    assert Repo.get(Attempt, attempt.id).unanswered_at == nil
+  end
+
   test "Rex says if only the program ended", %{root: root} do
     run = %{session: "session:1", block: "block:1", server: nil}
     assert Rex.state(run) == :yes

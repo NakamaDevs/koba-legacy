@@ -37,12 +37,14 @@ defmodule Koba.Analytics do
   defp real(nil, _env), do: nil
 
   defp real(found, env) do
-    with {:ok, target} <- File.read_link(found),
+    with false <- Koba.ServerMode.on?(),
+         {:ok, target} <- File.read_link(found),
          mise = Path.expand(target, Path.dirname(found)),
          "mise" <- Path.basename(mise),
          root = env["MISE_PROJECT_ROOT"],
          options = if(is_binary(root) and File.dir?(root), do: [cd: root], else: []),
-         {output, 0} <- System.cmd(mise, ["which", "duckdb"], [stderr_to_stdout: true] ++ options),
+         {output, 0} <-
+           Koba.Program.cmd(mise, ["which", "duckdb"], [stderr_to_stdout: true] ++ options),
          file = String.trim(output),
          true <- Path.type(file) == :absolute and File.regular?(file) do
       file

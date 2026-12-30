@@ -61,6 +61,13 @@ defmodule KobaWeb.TicketLive do
     socket
     |> assign(ticket: ticket, last: One.last(ticket.repository, ticket.number))
     |> KobaWeb.WorkHook.load_runs(ticket)
+    |> put_proof()
+  end
+
+  # The file of `mise run checks:specs`, from the worktree or the clone (#40). A server has no folder.
+  defp put_proof(%{assigns: %{ticket: ticket, runs: runs, work: work}} = socket) do
+    proof = if(!work.server?, do: Koba.Specs.Proof.read(ticket.repository, runs))
+    assign(socket, proof: proof)
   end
 
   # The page does not wait for the tracker or for the computer of the run.
@@ -228,6 +235,8 @@ defmodule KobaWeb.TicketLive do
       run != nil and not history? and run.worktree == "gone" and
         run.state not in ~w(starting working)
 
+    callout = if(!gone? and !history?, do: asking || early(assigns.runs, assigns.story))
+
     assigns =
       assign(assigns,
         # Not a new `ticket`: LiveView would compare it with the saved one, and not with the last
@@ -252,7 +261,8 @@ defmodule KobaWeb.TicketLive do
         step: Work.step(assigns.work.active, assigns.ticket),
         asking: asking,
         # The page shows a question also when Koba still works on the steps before it.
-        callout: if(!gone? and !history?, do: asking || early(assigns.runs, assigns.story)),
+        callout: callout,
+        owner_test?: owner_test?(%{assigns.ticket | finding: finding}, callout, active),
         history?: history?,
         gone?: gone?,
         closed?: assigns.ticket.finding.rule == "issue_closed",
@@ -312,20 +322,22 @@ defmodule KobaWeb.TicketLive do
           <KobaWeb.CycleComponents.omitted_comments omitted={Map.get(@ticket, :omitted)} />
           <KobaWeb.PeopleComponents.tracker_lines ticket={@ticket} />
         </div>
-        <div class="flex items-center gap-2">
+        <div id="ticket-actions" class="flex items-center gap-2">
           <.work_button
-            :if={!@decides? and !@gone? and !(@closed? and @history?)}
+            :if={!@owner_test? and !@decides? and !@gone? and !(@closed? and @history?)}
             ticket={@ticket}
             work={@work}
-            label={
-              if Koba.Tickets.Finding.kind(@finding) == :to_test,
-                do: "Start an agent",
-                else: "Start"
-            }
           />
           <a href={@ticket.url} class={button_variant(%{variant: "outline", size: "sm"})}>
             Open the issue <.lucide name="lucide-external-link" class="ml-2" />
           </a>
+          <%!-- An agent cannot do the test of the owner, so this button is not the first one (#75). --%>
+          <.work_button
+            :if={@owner_test? and !@decides? and !@gone? and !(@closed? and @history?)}
+            ticket={@ticket}
+            work={@work}
+            label="Start an agent"
+          />
         </div>
       </div>
 
@@ -365,9 +377,7 @@ defmodule KobaWeb.TicketLive do
       <.no_work_here :if={@work.server?} />
 
       <.owner_test
-        :if={
-          owner_test?(%{@ticket | finding: @finding}, @callout, Koba.Work.of(@work.active, @ticket))
-        }
+        :if={@owner_test?}
         ticket={%{@ticket | finding: @finding}}
         asking={@callout}
         run={Koba.Work.of(@work.active, @ticket)}
@@ -448,6 +458,7 @@ defmodule KobaWeb.TicketLive do
         location={@location}
         check={@location_check}
         checking?={@location_checking?}
+        live?={!@work.server?}
       />
 
       <KobaWeb.WalkthroughComponents.walkthrough
@@ -456,6 +467,8 @@ defmodule KobaWeb.TicketLive do
         repository={@ticket.repository}
         act?={@work.allowed?}
       />
+
+      <KobaWeb.ProofComponents.spec_proof :if={@proof} proof={@proof} />
 
       <KobaWeb.ComputerStepsComponents.ticket_steps
         :if={@ticket}

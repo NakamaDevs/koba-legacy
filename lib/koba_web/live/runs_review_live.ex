@@ -126,6 +126,32 @@ defmodule KobaWeb.RunsReviewLive do
         </.card_content>
       </.card>
 
+      <.card id="check-line">
+        <.card_header>
+          <.card_title class="text-lg">The complete check</.card_title>
+          <.card_description>
+            Only one complete check works at a time on this computer, also when an agent or a person
+            starts it outside Koba. The others wait in a line.
+          </.card_description>
+        </.card_header>
+        <.card_content class="space-y-1 text-sm">
+          <p :if={!@view.check.works} id="check-free" class="text-muted-foreground">
+            No complete check works now.
+          </p>
+          <p :if={@view.check.works} id="check-works" class="break-words">
+            Works now: process {@view.check.works.process} in <code>{@view.check.works.folder}</code>
+          </p>
+          <ol :if={@view.check.waits != []} id="check-waits" class="list-decimal space-y-1 pl-5">
+            <li :for={entry <- @view.check.waits} class="break-words">
+              Waits: process {entry.process} in <code>{entry.folder}</code>
+            </li>
+          </ol>
+          <p :if={@view.check.works && @view.check.waits == []} class="text-muted-foreground">
+            No check waits in the line.
+          </p>
+        </.card_content>
+      </.card>
+
       <.card :if={!@work.server?} id="review-settings">
         <.card_header>
           <.card_title class="text-lg">Settings</.card_title>
@@ -169,8 +195,8 @@ defmodule KobaWeb.RunsReviewLive do
         <.card_header>
           <.card_title class="text-lg">What repeats</.card_title>
           <.card_description>
-            The same failure in more than one attempt, a correction without an effect, and a step that
-            goes back in most tickets.
+            The same failure in more than one attempt, a correction without an effect, a step that
+            goes back in most tickets, and a run that does not start for 15 minutes.
           </.card_description>
         </.card_header>
         <.card_content>
@@ -193,7 +219,9 @@ defmodule KobaWeb.RunsReviewLive do
               <p class="text-xs text-muted-foreground">
                 {group.repository}. {group.count} times in {length(group.data["tickets"] || [])} tickets, {minutes(
                   group.data["seconds"]
-                )} of work, ${group.data["cost"]} of sessions. Last time: {local_time(group.last_at)}.
+                )} of work, {RunsReview.use_text(group.data, @view.usage["payment"])}. Last time: {local_time(
+                  group.last_at
+                )}.
               </p>
               <p :if={group.cause} class="break-words">
                 Cause: <span class="font-medium">{group.cause}</span>

@@ -463,6 +463,7 @@ See [writing and formatting stories](docs/design/story-tools.md) for examples.
 - [K86: put a release in the queue](docs/specs/k86-release-in-the-queue.md)
 - [K90: show one true state for each ticket](docs/specs/k90-one-true-state.md)
 - [K97: keep step 8 free of two known failures](docs/specs/k97-step-8-without-the-two-failures.md)
+- [K100: show a timeline of releases with the tickets of each one](docs/specs/k100-release-timeline.md)
 - [All specs, with their issues and releases](docs/specs/README.md)
 - [The project board](docs/project-board.md)
 - `lib/koba/tickets/rules.ex` holds the state rules. They do not use Jido.

@@ -4,7 +4,9 @@ defmodule Koba.Outbox.Tracker do
   and the release on the board. `Koba.TrackerWrites` makes the entries.
 
   `lookup/1` reads the tracker, and `deliver/1` reads it again before it writes. So a second send changes
-  nothing, and Koba never removes what a person gave. The sign-in is the one that Koba already has for the
+  nothing, and Koba never removes what a person gave. A lookup that finds no write also gives the state of
+  the tracker, and the queue keeps it as the expected state of the entry. A later send goes out only while
+  the tracker still has this state. If not, the entry is a conflict. The sign-in is the one that Koba already has for the
   tracker. It is never in an entry.
   """
 
@@ -60,23 +62,80 @@ defmodule Koba.Outbox.Tracker do
   @done ["done", "closed", "complete", "completed"]
 
   @doc """
-  What the tracker has now: `{:done, result}` when the write is there, `:missing` when Koba must send it,
-  `{:conflict, text}`, `{:blocked, text}`, or `{:unavailable, text}` when the tracker gives no answer.
+  What the tracker has now: `{:done, result}` when the write is there, `{:missing, observed}` when Koba must
+  send it, `{:conflict, text}`, `{:blocked, text}`, or `{:unavailable, text}` when the tracker gives no answer.
   """
   def lookup(%Write{} = write) do
-    with {:ok, found} <- read(write), do: state(write, found)
+    with {:ok, found} <- read(write) do
+      case state(write, found) do
+        :missing -> unchanged(write, found)
+        other -> other
+      end
+    end
   end
 
   @doc "Sends the write. `{:ok, result}`, or the reason: `:lost` when nobody knows if the tracker has it."
   def deliver(%Write{} = write) do
     with {:ok, found} <- read(write) do
       case state(write, found) do
-        :missing -> send_write(write, found)
+        :missing -> with {:missing, _} <- unchanged(write, found), do: send_write(write, found)
         {:done, result} -> {:ok, result}
         other -> other
       end
     end
   end
+
+  ## The expected state
+
+  @doc """
+  The part of the tracker that a write depends on, with the time of the read. It has no sign-in and no text
+  of the issue.
+  """
+  def observed(%Write{action: action}, %{tracker: :github} = found) do
+    item = item(found)
+
+    case action do
+      "status" -> %{"issue" => found.issue["state"], "status" => item && item["status"]["name"]}
+      "release" -> %{"release" => item && item["release"]["text"]}
+      _ -> %{"issue" => found.issue["state"], "assigned" => mine?(found)}
+    end
+    |> Map.put("read_at", DateTime.to_iso8601(DateTime.utc_now(:second)))
+  end
+
+  def observed(%Write{action: action}, %{tracker: :linear, issue: issue, viewer: viewer}) do
+    if action in ~w(assign unassign) do
+      %{"assigned" => issue["assignee"]["id"] == viewer["id"]}
+    else
+      %{}
+    end
+    |> Map.merge(%{
+      "state" => issue["state"]["name"],
+      "read_at" => DateTime.to_iso8601(DateTime.utc_now(:second))
+    })
+  end
+
+  # An entry without an expected state has its first read now. In each other case, the tracker must still
+  # have the expected state. A change by another person is a conflict, and Koba does not overwrite it.
+  defp unchanged(%Write{expected: expected} = write, found) do
+    observed = observed(write, found)
+    was = Map.delete(expected || %{}, "read_at")
+    now = Map.delete(observed, "read_at")
+
+    if was == %{} or was == now do
+      {:missing, observed}
+    else
+      changes =
+        for {name, value} <- Enum.sort(was), now[name] != value do
+          "#{name} was #{word(value)}, and it is #{word(now[name])}"
+        end
+
+      {:conflict,
+       "The tracker changed after Koba read it at #{expected["read_at"]}: #{Enum.join(changes, "; ")}."}
+    end
+  end
+
+  defp word(nil), do: "empty"
+  defp word(value), do: to_string(value)
 
   ## The read
 

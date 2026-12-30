@@ -10,6 +10,13 @@ defmodule KobaWeb.RepositoriesLiveTest do
     assert has_element?(view, "#preview-error", "owner/name")
     view |> form("#preview-form", preview: %{repository: "example/demo"}) |> render_submit()
     assert has_element?(view, "#preview-json", "example/demo")
+    # The same entry in words, with what Koba does not have (#123).
+    assert has_element?(view, "#preview-clone", "No clone in this workspace")
+    assert has_element?(view, "#preview-tracker", "GitHub issues of example/demo")
+    assert has_element?(view, "#preview-branch", "Not known")
+    assert has_element?(view, "#preview-workflow", "the branch main")
+    assert has_element?(view, "#preview-missing li", "A clone of this repository")
+    assert has_element?(view, "#preview-workspace")
     assert has_element?(view, "#preview-next", "clone")
     assert has_element?(view, "#preview-copy")
     refute Koba.Config.find(Koba.Workspace.config(), "example/demo")

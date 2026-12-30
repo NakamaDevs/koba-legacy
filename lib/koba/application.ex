@@ -83,6 +83,7 @@ defmodule Koba.Application do
           # A review can be due at once, and its model needs this process.
           {Task.Supervisor, name: Koba.Work.Programs},
           {Keeper, Koba.Work.Sampler},
+          {Keeper, Koba.Work.PageTimes},
           {Keeper, Koba.Analytics.Collector},
           # The checks of step 9 work here, and a stopped workflow goes on with the same worker (#140).
           {Keeper, Koba.Workflow.CheckPool},

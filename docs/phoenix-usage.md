@@ -406,3 +406,18 @@ And **never** do this:
 <!-- phoenix:liveview-end -->
 
 <!-- usage-rules-end -->
+
+## Accessibility
+
+These rules are for each page and each component of Koba. They are not a part of the generated block above.
+
+- Use the element that has the function: `<button>` for an action, `<.link>` for an address, and `<.input>` in a form.
+  Do not put `phx-click` on a `div` or a `span`.
+- Give each control a name: its text, a `<label>` for an input, or `aria-label` for a button that has only an icon.
+- Hide an icon that only decorates with `aria-hidden="true"`. Give each image an `alt` text.
+- Give each page one `h1`, and keep the levels of the headings in order.
+- Do not give information only with a colour. Add a text or an icon with a name.
+- Make each action work with the keyboard only. Keep the focus ring, and keep the focus in an open dialog.
+- Put a text that changes by itself, such as a state or an error, in an element with `role="status"` or `role="alert"`.
+- Keep the contrast of the theme colours. Look at a new page in the light theme and in the dark theme.
+- In a test, find a control by its ID, its label, or its role, and assert the name that a screen reader says.

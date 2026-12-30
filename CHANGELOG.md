@@ -124,6 +124,25 @@
 
 ### Fixed
 
+- The complete test run is green again: the guard opens only the exact sign-in addresses, a server refuses the events of Outbox and Fields, each page event has its place, and only one module starts a program (#160, #162, #164)
+- A run whose repository moved to another workspace hides its Rex location again (#122)
+- The review of the runs shows the percentage of each limit of the subscription, and it shows the price of the sessions as money only when an API key pays (#152)
+- The review of the runs finds a run that does not start for 15 minutes, and its page shows the complete check that works and the checks that wait in the line (#152)
+- A ticket whose wait line says "not the owner" is not "Ready for you to test" any more, and the card of the test says when the text does not name the device or the version (#75)
+- On a ticket page that is ready for the owner to test, "Open the issue" is the first button and "Start an agent" comes after it (#75)
+- The views All, High priority and In progress of the priority list say in words what they include (#128)
+- The page of a ticket shows the proof of the criteria of the specs: how many have proof, each criterion that is not proven, and the sentence that passing tests do not prove that the software has no faults (#40)
+- The pages Tickets, Sessions and Queue & runs show the computer of each row, and a filter shows only one computer (#111)
+- The menu has the groups Work, Tasks, History, Settings and Computers (#120)
+- The preview of one repository shows the workspace, the clone, the tracker, the default branch, the workflow and the missing inputs in words (#123)
+- The page of a ticket shows the saved text of the tab of each older try (#72)
+- Each stall on Home now has a deadline, and Koba asks you when a node gives no answer after its deadline (#132)
+- Queue & runs now compares the page latency and the cost at API prices with the 30 days before, and says "not known" without a record (#132)
+- Each new write of the outbox now has a revision and the expected state of the tracker, and a tracker that changed in between is a conflict (#141)
+- The area of a change in a release also comes from the labels and the project of Linear, and the timeline of releases has its spec and its tests (#151)
+- Tests have the three cases of the terminal that shows the code of a new computer (#73)
+- The development reference has rules for accessibility, and the startup guide names them (#147)
+- A step that can leave the queue starts at once, also when the request comes while its process still ends its turn (#115)
 - A fact of the analytics now has the resource peaks, the test duration and the host class of its attempt, and an older analytics file keeps its rows (#145).
 - A notification without a run, each new decision, and the answer of `koba show`, the API and MCP for a ticket now have the workspace ID. A migration adds the column to the decisions (#122).
 - No page shows the name of a ticket state. Home, the lists, the ticket page, the Cycle page, the field `text` of the API and `bin/koba` use the same words, for example "Building", "Running tests" and "Not started". The field `state` of the API keeps its value (#75).

@@ -107,6 +107,44 @@ defmodule Mix.Tasks.Koba.ConnectorTest do
     assert Connector.add(code.text, options(one)) == :ok
   end
 
+  describe "#73 the text before the question for the code" do
+    @shows "This terminal cannot hide the text, so it SHOWS the code while you type it."
+    @hides "The code of the page Computers (the terminal does not show it):"
+
+    test "without TERM, the command says that the terminal shows the code" do
+      for term <- [nil, ""] do
+        text = Mix.Tasks.Koba.Connector.question(true, :ok, term)
+        assert text =~ @shows
+        assert String.ends_with?(text, "The code of the page Computers:")
+      end
+    end
+
+    test "with TERM=dumb, the command says that the terminal shows the code" do
+      text = Mix.Tasks.Koba.Connector.question(true, :ok, "dumb")
+      assert text =~ @shows
+      assert text =~ "clear it afterward"
+      refute text =~ "does not show it"
+    end
+
+    test "with TERM=xterm-256color, the command says that the terminal hides the code" do
+      assert Mix.Tasks.Koba.Connector.question(true, :ok, "xterm-256color") == @hides
+    end
+
+    test "a terminal that refuses the raw mode shows the code, with each TERM" do
+      for term <- [nil, "dumb", "xterm-256color"],
+          mode <- [{:error, :already_started}, {:error, :enotsup}] do
+        assert Mix.Tasks.Koba.Connector.question(true, mode, term) =~ @shows
+      end
+    end
+
+    test "without a terminal, the command gives no warning, with each TERM" do
+      for term <- [nil, "dumb", "xterm-256color"] do
+        assert Mix.Tasks.Koba.Connector.question(false, :no_terminal, term) ==
+                 "The code of the page Computers:"
+      end
+    end
+  end
+
   test "K34-AC10 a code is not an option, and the error does not repeat it" do
     for arguments <- [["--add", "ABCD-EFGH"], ["--code", "ABCD-EFGH"], ["ABCD-EFGH"]] do
       error = assert_raise Mix.Error, fn -> Mix.Tasks.Koba.Connector.run(arguments) end

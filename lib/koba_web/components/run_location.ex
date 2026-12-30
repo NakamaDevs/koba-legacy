@@ -8,6 +8,7 @@ defmodule KobaWeb.RunLocation do
   attr :location, :map, required: true
   attr :check, :map, default: nil, doc: "the result of `Koba.Inspection.Live.check/1`, or nil"
   attr :checking?, :boolean, default: false
+  attr :live?, :boolean, default: true, doc: "false on a server, which asks Rex nothing"
 
   def run_location(assigns) do
     ~H"""
@@ -29,7 +30,7 @@ defmodule KobaWeb.RunLocation do
             <dd id={"run-location-#{id}"} class="[overflow-wrap:anywhere]">{value || "Unknown"}</dd>
           </div>
         </dl>
-        <div id="run-location-live" class="space-y-2">
+        <div :if={@live?} id="run-location-live" class="space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="font-medium">Live check</h3>
             <button

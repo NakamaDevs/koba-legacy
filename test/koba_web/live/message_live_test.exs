@@ -6,7 +6,7 @@ defmodule KobaWeb.MessageLiveTest do
   use KobaWeb.ConnCase, async: false
 
   import Koba.AgentFixture
-  import Koba.ApiFixture, only: [issue: 1, issue: 2, observe!: 1, run!: 3]
+  import Koba.ApiFixture, only: [issue: 1, observe!: 1, run!: 3]
   import Phoenix.LiveViewTest
 
   alias Koba.{GitFixture, Repo, Work}

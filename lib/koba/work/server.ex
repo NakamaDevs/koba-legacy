@@ -136,6 +136,8 @@ defmodule Koba.Work.Server do
       programs: %{},
       # The processes that take a run with steps to its next step: the ID, the step, and the start.
       runners: %{},
+      # The runs that had a place while their process still ended its turn (#115).
+      missed: MapSet.new(),
       # The supervisor owns recovery, not the request that triggered the step.
       recovering: %{},
       reads: MapSet.new(),
@@ -689,8 +691,12 @@ defmodule Koba.Work.Server do
     {:noreply, state}
   end
 
-  # These runs have a place now. Their process asks for it one more time, with a lock.
+  # These runs have a place now. Their process asks for it one more time, with a lock. A run whose process still
+  # works cannot start here, so the end of this process asks for the look again (#115).
   defp info({:places, ids}, state) do
+    busy = for id <- ids, Enum.any?(state.runners, fn {_, {run, _, _}} -> run == id end), do: id
+    state = %{state | missed: Enum.into(busy, state.missed)}
+
     ready =
       for id <- ids,
           not Enum.any?(state.runners, fn {_, {run, _, _}} -> run == id end),
@@ -752,9 +758,19 @@ defmodule Koba.Work.Server do
         {recovery, recovering} = Map.pop(state.recovering, pid)
         state = %{state | runners: runners, recovering: recovering}
 
-        {:noreply, recover(state, runner, reason, recovery)}
+        {:noreply, state |> recover(runner, reason, recovery) |> missed(runner)}
     end
   end
+
+  # The process of a run ended, and a look found a place for this run before. So Koba looks again now.
+  defp missed(state, {id, _step, _since}) do
+    if MapSet.member?(state.missed, id) and
+         not Enum.any?(state.runners, fn {_, {run, _, _}} -> run == id end),
+       do: places(%{state | missed: MapSet.delete(state.missed, id)}),
+       else: state
+  end
+
+  defp missed(state, nil), do: state
 
   defp recover(state, nil, _reason, _recovery), do: state
 

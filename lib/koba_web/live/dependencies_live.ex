@@ -57,8 +57,10 @@ defmodule KobaWeb.DependenciesLive do
       else: {:noreply, put_flash(socket, :error, "This Koba reads no files of repositories.")}
   end
 
-  def handle_event(_event, _params, socket),
-    do: {:noreply, put_flash(socket, :error, "This page only reads here.")}
+  def handle_event(_event, _params, socket) do
+    text = KobaWeb.WorkHook.refusal(socket.assigns.work, "This page only reads here.")
+    {:noreply, put_flash(socket, :error, text)}
+  end
 
   defp kind(kind), do: @kinds[kind] || kind
 

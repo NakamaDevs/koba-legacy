@@ -3,7 +3,7 @@ defmodule Koba.Setup.Preview do
 
   import Ecto.Query, only: [from: 2]
 
-  alias Koba.{Command, Config, Repo, Work}
+  alias Koba.{Command, Config, Flow, Repo, Work}
   alias Koba.Computers.Message
   alias Koba.Work.Run
   alias Koba.Workspace.Local
@@ -34,6 +34,7 @@ defmodule Koba.Setup.Preview do
              path: path,
              # Why Koba selected this clone by itself, or nil.
              reason: reason,
+             facts: words(report, result),
              json: Jason.encode!(result, pretty: true)
            }}
         end
@@ -45,6 +46,60 @@ defmodule Koba.Setup.Preview do
 
   def build(%{config_error: nil}, _fields), do: {:error, "Enter a repository as owner/name."}
   def build(_report, _fields), do: {:error, "Correct the workspace settings first."}
+
+  # The entry in words: the workspace, the clone, the tracker, the default branch, the workflow, and the
+  # inputs that Koba does not have (#123).
+  defp words(report, entry) do
+    directory = entry["path"] && Path.join(root(), entry["path"])
+    clone? = directory != nil and File.exists?(Path.join(directory, ".git"))
+    saved = entry["default_branch"]
+    # The rule of `Koba.Workspace.default_branch/3`: the saved value, then the clone.
+    branch = saved || (clone? && Local.default(directory)) || nil
+
+    projects =
+      for %{"name" => name} <- entry["linear_projects"] || [], do: "Linear project #{name}"
+
+    github = if entry["github_issues"], do: ["GitHub issues of #{entry["repository"]}"], else: []
+    tracker = github ++ projects
+    flow? = entry["flow"] != nil or report.config["flow"] != nil
+
+    stages =
+      report.config
+      |> Map.put("repositories", [entry])
+      |> Flow.stages(entry["repository"], branch || "main")
+      |> Enum.map_join(", then ", fn
+        %{"kind" => "production", "name" => name} -> "the tag #{name}"
+        %{"name" => name} -> "the branch #{name}"
+      end)
+
+    %{
+      workspace: root(),
+      clone: entry["path"],
+      tracker: tracker,
+      default_branch: branch,
+      branch_source:
+        cond do
+          saved -> "from the saved entry"
+          branch -> "from the clone"
+          true -> nil
+        end,
+      workflow: stages,
+      workflow_source:
+        if(flow?, do: "from the settings", else: "no flow is set, so only the default branch"),
+      missing:
+        Enum.filter(
+          [
+            entry["path"] == nil && "A clone of this repository in this workspace.",
+            (entry["path"] != nil and not clone? and saved == nil) &&
+              "A clone that Git can read. Koba found no repository in the folder #{entry["path"]}.",
+            tracker == [] && "A tracker: GitHub issues or a Linear project.",
+            branch == nil &&
+              "The default branch. Koba reads it from the clone, or you set default_branch."
+          ],
+          & &1
+        )
+    }
+  end
 
   def names(report) do
     report.repositories

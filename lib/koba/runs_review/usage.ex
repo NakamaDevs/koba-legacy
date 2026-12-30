@@ -18,14 +18,29 @@ defmodule Koba.RunsReview.Usage do
     events = report()
     source = key_source(events) || kept_source()
 
+    events
+    |> report_of()
+    |> Map.merge(%{
+      "payment" => payment(source),
+      "read_at" => DateTime.to_iso8601(DateTime.utc_now(:second))
+    })
+  end
+
+  @doc """
+  The limits and the use above the plan from the events of the report. Claude Code gives the limits as a list
+  in `rate_limits.limits`, and the use above the plan next to this list. The use above the plan is no limit.
+  """
+  def report_of(events) do
     usage = Enum.find_value(events, &find(&1, "usage_report")) || %{}
-    extra = get_in(usage, ["extra_usage", "is_enabled"])
+    rates = usage["rate_limits"]
+    {extra, rates} = if is_map(rates), do: Map.pop(rates, "extra_usage"), else: {nil, rates}
+    extra = if is_map(extra), do: extra, else: usage["extra_usage"]
+    extra = if is_map(extra), do: extra["is_enabled"]
 
     %{
-      "payment" => payment(source),
-      "limits" => limits(usage["rate_limits"]),
-      "extra_use" => if(is_boolean(extra), do: extra, else: @unknown),
-      "read_at" => DateTime.to_iso8601(DateTime.utc_now(:second))
+      "limits" =>
+        limits(if(is_map(rates) and is_list(rates["limits"]), do: rates["limits"], else: rates)),
+      "extra_use" => if(is_boolean(extra), do: extra, else: @unknown)
     }
   end
 
@@ -91,10 +106,22 @@ defmodule Koba.RunsReview.Usage do
     percent = first(limit, ~w(used_percentage percent_used used_percent utilization percent))
 
     %{
-      "name" => to_string(first(limit, ~w(name type window)) || @unknown),
+      "name" => name(limit),
       "percent" => if(is_number(percent), do: percent(percent), else: @unknown),
       "resets_at" => to_string(first(limit, ~w(resets_at reset_at resets)) || @unknown)
     }
+  end
+
+  # A limit for one model has the name of the model.
+  defp name(limit) do
+    name = to_string(first(limit, ~w(name kind type window)) || @unknown)
+
+    case get_in(limit, ["scope", "model", "display_name"]) do
+      "" <> model -> "#{name} (#{model})"
+      _ -> name
+    end
+  rescue
+    _ -> @unknown
   end
 
   # Some reports give a part of 1, and others a percentage.
