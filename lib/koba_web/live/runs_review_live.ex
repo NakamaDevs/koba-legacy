@@ -16,11 +16,17 @@ defmodule KobaWeb.RunsReviewLive do
   def handle_event(_event, _params, %{assigns: %{work: %{server?: true}}} = socket),
     do: {:noreply, put_flash(socket, :error, Koba.ServerMode.text())}
 
-  def handle_event("settings", %{"minutes" => minutes, "limit" => limit}, socket) do
+  def handle_event(
+        "settings",
+        %{"minutes" => minutes, "limit" => limit, "weekly" => weekly},
+        socket
+      ) do
     with {minutes, ""} <- Integer.parse(minutes),
          {limit, ""} <- Integer.parse(limit),
+         {weekly, ""} <- Integer.parse(weekly),
          :ok <- RunsReview.set_minutes(minutes),
-         :ok <- RunsReview.set_limit(limit) do
+         :ok <- RunsReview.set_limit(limit),
+         :ok <- RunsReview.set_weekly(weekly) do
       {:noreply, socket |> put_flash(:info, "Saved") |> load()}
     else
       {:error, text} -> {:noreply, put_flash(socket, :error, text)}
@@ -53,7 +59,12 @@ defmodule KobaWeb.RunsReviewLive do
 
     assign(socket,
       view: view,
-      form: to_form(%{"minutes" => to_string(view.minutes), "limit" => to_string(view.limit)})
+      form:
+        to_form(%{
+          "minutes" => to_string(view.minutes),
+          "limit" => to_string(view.limit),
+          "weekly" => to_string(view.weekly)
+        })
     )
   end
 
@@ -157,7 +168,21 @@ defmodule KobaWeb.RunsReviewLive do
           <.card_title class="text-lg">Settings</.card_title>
           <.card_description>
             {@view.made_today} of {@view.limit} new tickets of today are made.
+            <span id="weekly-now">
+              The weekly limit of the subscription is now at {if @view.weekly_now,
+                do: "#{@view.weekly_now} percent",
+                else: "a percentage that is not known"}.
+            </span>
+            Claude Code gives only the percentage of the limits of one week, and no number for one day. So
+            the limit for the use of the subscription is a weekly percentage.
           </.card_description>
+          <p
+            :if={@view.stop}
+            id="review-stopped"
+            class="text-sm font-medium text-amber-700 dark:text-amber-400"
+          >
+            {@view.stop}.
+          </p>
         </.card_header>
         <.card_content>
           <.form
@@ -185,6 +210,10 @@ defmodule KobaWeb.RunsReviewLive do
             <label class="grid gap-1 text-sm">
               <span>New tickets for one day, at most</span>
               <.input field={@form[:limit]} type="number" min="0" max="20" class="w-24" />
+            </label>
+            <label class="grid gap-1 text-sm">
+              <span>Stop the review when the weekly limit is above this percentage</span>
+              <.input field={@form[:weekly]} type="number" min="1" max="100" class="w-24" />
             </label>
             <.button type="submit" variant="outline">Save</.button>
           </.form>

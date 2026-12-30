@@ -179,7 +179,7 @@ defmodule KobaWeb.SlowLive do
                 <.table_head>Waited for a person</.table_head>
                 <.table_head>Repeated checks</.table_head>
                 <.table_head>Corrections</.table_head>
-                <.table_head>Cost</.table_head>
+                <.table_head>Use of the sessions</.table_head>
               </.table_row>
             </.table_header>
             <.table_body>
@@ -203,7 +203,7 @@ defmodule KobaWeb.SlowLive do
                   )}
                 </.table_cell>
                 <.table_cell>{Slow.duration(project.corrections)}</.table_cell>
-                <.table_cell>${project.cost}</.table_cell>
+                <.table_cell>{project.use}</.table_cell>
               </.table_row>
             </.table_body>
           </.table>

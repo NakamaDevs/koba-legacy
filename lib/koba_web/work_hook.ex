@@ -11,6 +11,13 @@ defmodule KobaWeb.WorkHook do
   alias Koba.{Board, ServerMode, Work}
   alias Koba.Work.Messages
 
+  # The page reads a terminal that it shows again each `@read_every` ms. One read costs one `rex capture`.
+  @read_every 1000
+  # After a key, the page reads two times: soon, and one more time later (#146).
+  @after_key [150, 850]
+  # A read that gave no answer in this time does not hold the next one.
+  @read_limit 10_000
+
   def on_mount(:default, _params, session, socket) do
     if connected?(socket), do: Work.subscribe()
 
@@ -41,6 +48,8 @@ defmodule KobaWeb.WorkHook do
     {:cont,
      socket
      |> assign(work: work)
+     # The timers and the reads in progress of the terminals. They change nothing on the page.
+     |> put_private(:work_reads, %{timers: %{}, keys: %{}, reading: %{}})
      |> attach_hook(:work_events, :handle_event, &event/3)
      |> attach_hook(:work_info, :handle_info, &info/2)}
   end
@@ -67,7 +76,28 @@ defmodule KobaWeb.WorkHook do
   defp info({:work_screen, id, screen, prompt}, socket) do
     work = socket.assigns.work
     prompts = if prompt, do: Map.put(work.prompts, id, prompt), else: Map.delete(work.prompts, id)
-    {:halt, put(socket, screens: Map.put(work.screens, id, screen), prompts: prompts)}
+
+    {:halt,
+     socket
+     |> put(screens: Map.put(work.screens, id, screen), prompts: prompts)
+     |> reads(:reading, &Map.delete(&1, id))
+     |> watch(id)}
+  end
+
+  # The timed read of a terminal that the page shows. It stops when the page hides the terminal or the
+  # run ends.
+  defp info({:work_tick, id}, socket) do
+    socket = reads(socket, :timers, &Map.delete(&1, id))
+
+    case shown(socket, id) do
+      nil -> {:halt, socket}
+      run -> {:halt, socket |> read(run) |> watch(id)}
+    end
+  end
+
+  defp info({:work_read, id}, socket) do
+    run = shown(socket, id)
+    {:halt, if(run, do: read(socket, run), else: socket)}
   end
 
   # An answer for an older question does not count.
@@ -90,6 +120,10 @@ defmodule KobaWeb.WorkHook do
       put(socket, active: Work.active(), asking: Work.asking(), queue: Work.Queue.waiting())
 
     work = socket.assigns.work
+    active = for {_ticket, run} <- work.active, do: run.id
+
+    socket =
+      Enum.reduce(Map.keys(socket.private.work_reads.timers) -- active, socket, &unwatch(&2, &1))
 
     socket =
       if work.start && busy?(work, work.start.ticket), do: put(socket, start: nil), else: socket
@@ -294,7 +328,7 @@ defmodule KobaWeb.WorkHook do
   defp event("work-key", %{"id" => id, "key" => key} = params, socket)
        when key in ~w(1 2 3 4 up down enter escape) do
     {result, socket} = decide(socket, id, params["prompt"], &Work.key(&1, key))
-    if result == :ok, do: screen(Work.get(id), 700)
+    socket = if result == :ok, do: read_after_key(socket, id), else: socket
     {:halt, error(socket, result)}
   end
 
@@ -303,7 +337,7 @@ defmodule KobaWeb.WorkHook do
 
     socket =
       if result == :ok,
-        do: put(socket, screens: Map.delete(socket.assigns.work.screens, id)),
+        do: socket |> put(screens: Map.delete(socket.assigns.work.screens, id)) |> unwatch(id),
         else: socket
 
     done(socket, result, "The agent starts")
@@ -331,18 +365,17 @@ defmodule KobaWeb.WorkHook do
     {:halt, changed(socket)}
   end
 
-  defp event("work-screen", %{"id" => id}, socket) do
-    screen(Work.get(id), 0)
-    {:halt, socket}
-  end
+  defp event("work-screen", %{"id" => id}, socket), do: {:halt, read(socket, Work.get(id))}
 
   defp event("work-hide", %{"id" => id}, socket),
     do:
       {:halt,
-       put(socket,
+       socket
+       |> put(
          screens: Map.delete(socket.assigns.work.screens, id),
          prompts: Map.delete(socket.assigns.work.prompts, id)
-       )}
+       )
+       |> unwatch(id)}
 
   defp event("work-show", %{"id" => id} = params, socket) do
     case Work.get(id) do
@@ -562,10 +595,11 @@ defmodule KobaWeb.WorkHook do
   def show_question(socket) do
     with [%{place: "rex", state: "asks"} = run | _] <- socket.assigns.runs,
          true <- connected?(socket) and socket.assigns.work.allowed?,
-         false <- is_map_key(socket.assigns.work.screens, run.id),
-         do: screen(run, 0)
-
-    socket
+         false <- is_map_key(socket.assigns.work.screens, run.id) do
+      read(socket, run)
+    else
+      _ -> socket
+    end
   end
 
   # An answer is only for the pane and the text that the page showed, and it counts one time. A page with
@@ -587,7 +621,7 @@ defmodule KobaWeb.WorkHook do
         {error, socket}
 
       _ ->
-        if run && run.finished_at == nil, do: screen(run, 0)
+        socket = if run && run.finished_at == nil, do: read(socket, run), else: socket
         {{:error, "The terminal question changed. Read it again before you answer."}, socket}
     end
   end
@@ -605,12 +639,69 @@ defmodule KobaWeb.WorkHook do
   defp prompt_id(pane, text),
     do: :crypto.hash(:sha256, :erlang.term_to_binary({pane, text})) |> Base.encode16(case: :lower)
 
-  defp screen(run, wait) do
+  # Starts one read of the terminal. While a read is in progress, it starts no second one.
+  defp read(socket, nil), do: socket
+
+  defp read(socket, run) do
+    now = System.monotonic_time(:millisecond)
+
+    case socket.private.work_reads.reading[run.id] do
+      started when is_integer(started) and now - started < @read_limit ->
+        socket
+
+      _ ->
+        screen(run)
+        reads(socket, :reading, &Map.put(&1, run.id, now))
+    end
+  end
+
+  # The run of a terminal that the page shows, or nil when the terminal is hidden or the run ended.
+  defp shown(socket, id) do
+    with true <- is_map_key(socket.assigns.work.screens, id),
+         %{place: "rex", finished_at: nil} = run <- Work.get(id) do
+      run
+    else
+      _ -> nil
+    end
+  end
+
+  # One timer for each terminal that this page shows. A page that is not connected, a page that cannot
+  # act and a server start none.
+  defp watch(socket, id) do
+    work = socket.assigns.work
+
+    if connected?(socket) and work.allowed? and not work.server? and
+         not is_map_key(socket.private.work_reads.timers, id) and shown(socket, id) != nil do
+      timer = Process.send_after(self(), {:work_tick, id}, @read_every)
+      reads(socket, :timers, &Map.put(&1, id, timer))
+    else
+      socket
+    end
+  end
+
+  defp unwatch(socket, id) do
+    %{timers: timers, keys: keys} = socket.private.work_reads
+    Enum.each(List.wrap(timers[id]) ++ Map.get(keys, id, []), &Process.cancel_timer/1)
+
+    socket
+    |> reads(:timers, &Map.delete(&1, id))
+    |> reads(:keys, &Map.delete(&1, id))
+  end
+
+  # The reads after a key replace the reads of the key before it.
+  defp read_after_key(socket, id) do
+    Enum.each(Map.get(socket.private.work_reads.keys, id, []), &Process.cancel_timer/1)
+    timers = for wait <- @after_key, do: Process.send_after(self(), {:work_read, id}, wait)
+    reads(socket, :keys, &Map.put(&1, id, timers))
+  end
+
+  defp reads(socket, key, change),
+    do: put_private(socket, :work_reads, Map.update!(socket.private.work_reads, key, change))
+
+  defp screen(run) do
     page = self()
 
     Task.Supervisor.start_child(Koba.Work.Programs, fn ->
-      Process.sleep(wait)
-
       run = Work.get(run.id)
       pane = pane(run)
 

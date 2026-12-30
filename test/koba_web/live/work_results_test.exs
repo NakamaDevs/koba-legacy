@@ -192,7 +192,8 @@ defmodule KobaWeb.WorkResultsTest do
           attempt: "attempt-id",
           run: "run-id",
           observed_seconds: 48,
-          baseline_seconds: 12
+          baseline_seconds: 12,
+          revision: "81f85af" <> String.duplicate("0", 33)
         }
       ]
     }
@@ -200,6 +201,10 @@ defmodule KobaWeb.WorkResultsTest do
     args = %{sample: {:ready, data}, repository: "example/repo"}
     html = render_component(&KobaWeb.DeliveryComponents.timings/1, args)
     doc = LazyHTML.from_fragment(html)
+    # #145: the line of a repair shows the revision of its attempt.
+    assert doc |> LazyHTML.query("#repair-measured [data-repair-revision]") |> LazyHTML.text() =~
+             "Commit 81f85af"
+
     [link, draft] = doc |> LazyHTML.query("#repair-measured a") |> LazyHTML.attribute("href")
     assert draft == "/plan?repos=example%2Frepo#plan-item-42"
     assert link =~ "/tickets/example/repo/7?"
@@ -277,8 +282,12 @@ defmodule KobaWeb.WorkResultsTest do
     assert text.(doc, "#work-health [data-health='example/new']") =~ "Not known"
     assert text.(doc, "#work-health") =~ ~r/User-visible checks\s*Not known/
 
-    # No project names a health page: Koba says that it does not know, and not that all is good.
+    # No project names a health page: Koba says exactly that, and not that all is good.
     doc = render.(%{sample: {:ready, %{data | health: []}}})
+    assert text.(doc, "#work-health") =~ ~r/Application health\s*No project names a health page/
+
+    # Koba could not read the list of the health pages.
+    doc = render.(%{sample: {:ready, %{data | health: nil}}})
     assert text.(doc, "#work-health") =~ ~r/Application health\s*Not known/
   end
 

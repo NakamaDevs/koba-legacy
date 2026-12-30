@@ -173,7 +173,8 @@ defmodule KobaWeb.QueueComponents do
       <.card_header>
         <.card_title class="text-lg">Daily queue limit</.card_title>
         <.card_description>
-          At the limit, Koba pauses new tickets. The agents used ${Queue.money(@queue.cost)} today.
+          At the limit, Koba pauses new tickets. The limit counts the price of the API, also when a
+          subscription pays. Today: {@queue[:use] || Queue.use_text()}.
         </.card_description>
       </.card_header>
       <.card_content>

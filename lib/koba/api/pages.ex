@@ -394,8 +394,8 @@ defmodule Koba.Api.Pages do
       address: "/models",
       read: {Places, :models},
       about:
-        "The model of Claude for each step, and what each step and model cost: tries, failures, time, and " <>
-          "dollars at API prices",
+        "The model of Claude for each step, and what each step and model used: tries, failures, time, and " <>
+          "the use of the sessions. A subscription has tokens, and only an API key has dollars",
       parts: ~w(subscriptions models costs),
       fields: [],
       shows: %{
@@ -422,11 +422,15 @@ defmodule Koba.Api.Pages do
       name: "computers",
       address: "/computers",
       read: {Places, :computers},
-      about: "The computers, their connections and the clones in each named root. Inventory only",
-      parts: ["computers", "targets"],
+      about:
+        "The computers, their connections and the clones in each named root, the environments of this " <>
+          "computer (worktrees with their own services, and virtual machines), and what belongs to no environment",
+      parts: ["computers", "targets", "environments", "leftovers"],
       fields: [],
       shows: %{
         "computer-*" => "computers",
+        "environments" => "environments",
+        "leftovers" => "leftovers",
         "target-inventory" => "targets",
         ".computer_connection" => "computers",
         ".computer_rex" => "computers"

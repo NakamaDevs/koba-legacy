@@ -1,0 +1,193 @@
+# #118: measured numbers of the engines
+
+Date: 2026-12-30. One kind of computer only. The first part is the engine Tart. The second part is the engine
+smolvm, which the owner asked for on the same day, and a table that compares the two.
+
+# Part 1: the engine Tart
+
+## The computer
+
+- A Mac with Apple Silicon (Apple M1 Max), 10 processor cores, 64 GiB of memory, macOS 27.3.
+- Tart 2.32.1. Not installed: `smolvm`, QEMU, Lima, Firecracker. Installed and not used, because their guests
+  share one kernel: OrbStack 2.3.2 and Docker 29.10.2.
+- Image: `ghcr.io/cirruslabs/ubuntu:latest`,
+  `sha256:aea9de7faa787bb6552026acd4d822b7b42105fef992406b540616f61b9168d9`. Ubuntu with Linux 7.0.0-56 for
+  aarch64. The download was 12 minutes 39 seconds, one time.
+- Guest limits: 2 processors, 2048 MiB of memory, a disk of 20 GB of which 4.4 GB are used.
+
+## What ran
+
+The code of Koba ran each step: `Koba.Sandbox.Machines` with the engine `Koba.Sandbox.Tart` and the real
+program `tart`. The database was a test database, and the record of the machine was a line in
+`work_environments`. Two runs of create, command, sleep, wake and remove, and one trial of a comparison.
+
+## Numbers
+
+| Measure | Run 1 | Run 2 | Trial of a comparison |
+|---|---|---|---|
+| Create: clone, start, until the first command | 6.4 s | 6.7 s | 6.8 s |
+| One short command (`uname`) | 50 ms | 119 ms | |
+| Sleep (the guest stops) | 0.28 s | 0.28 s | 0.27 s |
+| Wake (start from the disk, until the first command) | 6.3 s | 7.0 s | 6.8 s |
+| Remove | 0.35 s | 0.37 s | |
+| Used memory in the guest, without work | 311 MB | 360 MB | 292 MB |
+| Memory of the machine process on the host, awake | 1.08 GB | 1.72 GB | |
+| Memory of the machine process on the host, asleep | 0, no process | 0, no process | |
+| Free space of the host that a new machine used | 21 MB | 366 MB, with a file of 300 MiB in the guest | |
+| Free space of the host that came back after the removal | 22 MB | 333 MB | 26 MB |
+
+- The clone of the image alone was 0.09 s and about 1 MB of the host, because it is copy-on-write.
+- Run 2 wrote a file of 300 MiB in the guest before the sleep. After the wake, the file was there with
+  314572800 bytes. The time of the start of the guest was new, so the programs of the guest did not go on.
+- The free space of the host changed by other programs at the same time. In run 2 the difference between the
+  start and the end was 32 MB.
+- At the end of each run, `tart list` had no machine of Koba, and Koba found no machine without a line.
+
+## Isolation, as seen
+
+- `/Users` does not exist in the guest, and the guest has no variable with a token, a secret or an API key.
+- The guest reached `https://example.com` (HTTP 200). So the network has no list of permitted hosts.
+- `tart suspend` gave "You can only suspend macOS VMs". So the sleep of a Linux guest is a stop.
+
+## The trial of a comparison
+
+`Koba.Sandbox.MachineTrial` made a machine, copied the files of one revision of this repository into it, and
+ran `mise run check:stories` two times. Both checks failed with the status 127: `exec: mise: not found`. The
+image has no mise. This is the correct result for this image, and it is not a result of the test plan.
+
+## Not measured
+
+- How many machines work at the same time, and how many sleep.
+- A Linux server, and another Mac.
+- A full check in a machine, and a comparison of its time with the time without a machine.
+- PostgreSQL in a machine.
+
+# Part 2: the engine smolvm
+
+The owner decided on 2026-12-30 that Tart is too large, that it stays as the second engine because it can
+give a macOS guest, and that the first engine must be a light machine. The first candidate of #118 is smolvm.
+
+## The candidates
+
+Sources: the repository and the documentation of each project, read on 2026-12-30.
+
+| | smolvm | krunvm | Apple `container` | Tart (for comparison) |
+|---|---|---|---|---|
+| Base | libkrun on Hypervisor.framework, KVM on Linux | libkrun on Hypervisor.framework, KVM on Linux | Apple Virtualization and Containerization | Apple Virtualization |
+| Hosts | Mac with Apple Silicon, Linux x86_64 and arm64, Windows | Mac with Apple Silicon, Linux x86_64 and arm64 | Mac with Apple Silicon and macOS 26 only | Mac with Apple Silicon only |
+| Install without root | Yes: a release archive in the home folder, or a Homebrew tap | A Homebrew tap. It also needs `buildah`, and reports say that it needs its own case-sensitive APFS volume | No: the package asks for the administrator password and writes to `/usr/local` | Yes: Homebrew |
+| Service | None | None | Yes: `container system start` | None |
+| Download | 48 MB | Not checked | 171 MB | 74 MB installed |
+| Its own kernel for each guest | Yes | Yes | Yes | Yes |
+| Start time that the project states | Less than 200 ms until a command can run, less than 1 s for a machine | "Fast boot time", no number | Less than 1 s, as reports of its announcement say | Not checked |
+| Command in the guest | `smolvm machine exec --name N -- WORDS` | `krunvm start N WORDS` | `container exec N WORDS` | `tart exec N WORDS`, with an agent in the image |
+| Limits | `--cpus`, `--mem`, and a list of hosts with `--allow-host` | `--cpus`, `--mem`. No list of hosts in its README | `--cpus`, `--memory`. A list of hosts: not checked | `--cpu`, `--memory`, Softnet for the network |
+| Pause that keeps the programs | Yes: `pause` and `resume` save the memory | Not in its README | Not in its documentation that was read | Only for a macOS guest |
+| Guests | Linux | Linux | Linux | Linux and macOS |
+| Licence | Apache-2.0 | Apache-2.0 | Apache-2.0 | Fair Source |
+
+smolvm is the selection. It is the only candidate that needs no administrator, runs on a Mac and on Linux,
+keeps the programs of a paused machine, and has a list of permitted hosts. Apple `container` cannot be
+installed for the current user only. The documentation of krunvm shows no pause and no list of hosts, and
+krunvm was not installed or tried.
+
+## The install
+
+- smolvm 1.45.0 of 2026-12-22. The newer releases were less than 7 days old, and the rule of the organization
+  is 7 days. The archive `smolvm-1.45.0-darwin-arm64.tar.gz` had the SHA-256
+  `7f0328dabfa551dea0193de2dc4a95fbd35019dfa776bb39cc274906d5c1efb8`, the same as `checksums.sha256` of the
+  release. The program is signed and notarized.
+- The install script did not run. The files of the archive went to `~/.smolvm` by hand, with one link
+  `~/.local/bin/smolvm`. No `sudo`, no service, and no change of a shell file or of `mise.toml`.
+- On the disk: `~/.smolvm` 150 MB, `~/Library/Caches/smolvm` 295 MB (two prepared copies of the image with
+  116 MB and 124 MB, and 55 MB of the guest agent), `~/Library/Application Support/smolvm` 4 MB (the database
+  of the machines, and a record of use that stays on the computer).
+- Image: `ubuntu:24.04` of Docker Hub, for arm64
+  `sha256:90aa95dc2dc1c90f4757324b71c82f19bcafc69e46b22ac44fa3aeef7541a563`. The guest ran Linux 6.18.67, the
+  kernel of smolvm. The first start downloaded the image in about 10 seconds.
+- Guest limits: 2 processors, 2048 MiB of memory.
+
+## What ran
+
+First by hand: create, start, a command, pause, resume, stop, and delete. Then the code of Koba ran each
+step: `Koba.Sandbox.Machines` with the engine `Koba.Sandbox.Smolvm` and the real program. The database was a
+test database. Two runs, one trial of a comparison, and two machines for the list of hosts.
+
+## Numbers of smolvm
+
+| Measure | Run 1 | Run 2 | Trial of a comparison |
+|---|---|---|---|
+| Create: start, until the first command | 2.4 s | 1.2 s | 1.1 s |
+| One short command (`uname`) | 87 ms | 90 ms | |
+| Sleep (pause: the memory and the disk are saved) | 0.91 s | 2.2 s, with the file of 300 MiB | 0.92 s |
+| Wake (resume, until the first command) | 0.80 s | 1.2 s | 0.76 s |
+| Remove | 0.20 s | 0.14 s | |
+| Used memory in the guest, without work | 51 MB | 49 MB | 71 MB |
+| Memory of the machine process on the host, awake | 173 MB | 169 MB | |
+| Memory of the machine process on the host, asleep | 0, no process | 0, no process | |
+| Folder of a new machine on the host | 128 MB | 128 MB, and 440 MB with a file of 300 MiB | |
+| Free space of the host that came back after the removal | 1 MB | 329 MB | 41 MB |
+
+- An earlier run of the same script gave 1.9 s and 1.1 s for create, 0.92 s and 2.7 s for sleep, and 0.77 s
+  and 1.3 s for wake.
+- Run 2 started a program in the guest that counts one time each second, and wrote a file of 300 MiB. Before
+  the sleep, the count was 5 and the guest was up for 9.2 s. After a sleep of 5 seconds and the wake, the
+  count was 6, the guest was up for 19.1 s, and the file had 314572800 bytes. 3 seconds later the count was 9.
+  So the programs of the guest go on.
+- The free space of the host changed by other programs at the same time, more than a new machine uses. So
+  the free space that a new machine used is not in the table. After each run, the folder of the machines of
+  smolvm was empty.
+- At the end, `smolvm machine ls` had no machine, and Koba found no machine without a line.
+
+## Isolation of smolvm, as seen
+
+- `/Users` does not exist in the guest. The guest has no mounted folder of the host. Its variables are
+  `HOME`, `LANG`, `PATH`, `PWD` and `TERM` only, so it has no variable with a token, a secret or an API key.
+- Without `config :koba, :machine_hosts`, the guest reached `example.com` (HTTP 200), `github.com` and
+  `1.1.1.1`.
+- With the list `["example.com"]`, the guest reached `example.com` (HTTP 200). `github.com` gave "Name or
+  service not known", and `1.1.1.1` gave "Connection refused". The result was the same after a sleep and a
+  wake. The list is fixed when Koba makes the machine.
+- With an empty list, the guest had no network: "Temporary failure in name resolution" and "Network is
+  unreachable".
+
+## The trial of a comparison with smolvm
+
+`Koba.Sandbox.MachineTrial` made a machine, copied the files of one revision of this repository into it, and
+ran `mise run check:stories` two times. Both checks failed with the status 127: `exec: mise: not found`. The
+image has no mise. This is the same result as with Tart.
+
+## The two engines
+
+| Measure | smolvm 1.45.0 | Tart 2.32.1 |
+|---|---|---|
+| Install on the disk | 150 MB | 74 MB |
+| Image on the disk | 116 MB for each prepared copy | 5.1 GB |
+| First download of the image | About 10 s | 12 min 39 s |
+| Create, until the first command | 1.1 s to 2.4 s | 6.4 s to 6.8 s |
+| One short command | 87 ms to 90 ms | 50 ms to 119 ms |
+| Sleep | 0.9 s to 2.7 s, a pause | 0.27 s to 0.28 s, a stop |
+| Wake, until the first command | 0.76 s to 1.3 s | 6.3 s to 7.0 s |
+| Programs after a wake | They go on | They start again |
+| Remove | 0.14 s to 0.20 s | 0.35 s to 0.37 s |
+| Used memory in the guest, without work | 49 MB to 71 MB | 292 MB to 360 MB |
+| Memory on the host, awake | 169 MB to 173 MB | 1.08 GB to 1.72 GB |
+| Memory on the host, asleep | 0, no process | 0, no process |
+| Disk of a new machine | 128 MB, a copy of the prepared image | About 1 MB to 21 MB, a copy-on-write clone |
+| Disk of a machine that sleeps | Its disk and its saved memory | Its disk |
+| List of permitted hosts | Yes | No |
+| Guest reads the home folder or a variable of the host | No | No |
+| Guests | Linux | Linux and macOS |
+| Hosts | Mac with Apple Silicon, Linux with KVM | Mac with Apple Silicon |
+
+The two images are not the same. The image of Tart is a full Ubuntu with its services, and the image of
+smolvm is the small Ubuntu of a container. So a part of the difference in memory and disk is the image, and
+not the engine.
+
+## Not measured with smolvm
+
+- All points of "Not measured" above.
+- smolvm on Linux with KVM. Its documentation says that it runs there.
+- A sleep of a machine with much used memory. The pause saves the memory, so its time and its disk grow.
+- A list of hosts that changes while a machine runs. `smolvm machine update` can do it, and Koba does not
+  use it.

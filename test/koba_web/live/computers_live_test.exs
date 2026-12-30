@@ -363,6 +363,117 @@ defmodule KobaWeb.ComputersLiveTest do
     assert has_element?(page, "[data-clone='work/app']")
   end
 
+  describe "the environments of this computer (#118)" do
+    setup do
+      owner = self()
+      {:ok, machines} = Agent.start_link(fn -> %{"koba-repo-7-9" => true} end)
+
+      # A false Tart. No test starts a machine.
+      runner = fn words, _options ->
+        send(owner, {:tart, words})
+
+        case words do
+          ["tart", "clone", _image, name] -> Agent.update(machines, &Map.put(&1, name, false))
+          ["perl" | rest] -> Agent.update(machines, &Map.put(&1, List.last(rest), true))
+          ["tart", "stop", name] -> Agent.update(machines, &Map.replace(&1, name, false))
+          ["tart", "delete", name] -> Agent.update(machines, &Map.delete(&1, name))
+          _ -> :ok
+        end
+
+        case words do
+          ["tart", "list" | _] ->
+            rows =
+              for {name, running} <- Agent.get(machines, & &1),
+                  do: %{"Name" => name, "Running" => running, "Size" => 2}
+
+            {Jason.encode!(rows), 0}
+
+          _ ->
+            {"", 0}
+        end
+      end
+
+      Koba.ApiFixture.home!()
+      Application.put_env(:koba, :tart_installed, true)
+      Application.put_env(:koba, :tart_runner, runner)
+      Application.put_env(:koba, :work_databases, [])
+
+      on_exit(fn ->
+        Application.put_env(:koba, :tart_installed, false)
+        Application.delete_env(:koba, :tart_runner)
+        Application.delete_env(:koba, :work_databases)
+      end)
+
+      :ok
+    end
+
+    test "K118-AC11 the page lists them, and creates, sleeps, wakes and removes a machine", %{
+      conn: conn
+    } do
+      folder = Path.join([Koba.Work.home(), ".koba", "tmp", "repo_145_5"])
+      File.mkdir_p!(folder)
+
+      Repo.insert!(%Koba.Work.Environment{
+        slot: 1,
+        worktree: "|/work/repo-7",
+        repository: "example/repo",
+        number: "7",
+        name: "repo_7_1",
+        database: "koba_repo_7_1",
+        port: 21_010,
+        ports: 10,
+        added_at: DateTime.utc_now()
+      })
+
+      {:ok, view, _html} = live(conn, ~p"/computers")
+      assert has_element?(view, "#machine-engine", "tart")
+      assert has_element?(view, "#machine-engines", "tart")
+      assert has_element?(view, "#environment-1[data-state=worktree]", "example/repo#7")
+      refute has_element?(view, "#environment-1 button")
+      assert has_element?(view, "#leftover-repo_145_5", "a temporary folder")
+      assert has_element?(view, "#leftover-koba-repo-7-9", "a machine")
+
+      view
+      |> form("#environment-form", %{repository: "example/repo", number: "118"})
+      |> render_submit()
+
+      assert render_async(view) =~ "koba-repo-118-2"
+      assert has_element?(view, "#environment-2[data-state=ready]", "RAM limit 2048 MiB")
+      assert_received {:tart, ["tart", "clone", _, "koba-repo-118-2"]}
+
+      view |> element("#environment-sleep-2") |> render_click()
+      render_async(view)
+      assert has_element?(view, "#environment-2[data-state=sleeps]")
+      view |> element("#environment-wake-2") |> render_click()
+      render_async(view)
+      assert has_element?(view, "#environment-2[data-state=ready]")
+      view |> element("#environment-remove-2") |> render_click()
+      render_async(view)
+      refute has_element?(view, "#environment-2")
+      assert_received {:tart, ["tart", "delete", "koba-repo-118-2"]}
+
+      view |> element("#leftover-remove-repo_145_5") |> render_click()
+      render_async(view)
+      refute File.exists?(folder)
+      view |> element("#leftover-remove-koba-repo-7-9") |> render_click()
+      render_async(view)
+      refute has_element?(view, "#leftovers")
+      assert has_element?(view, "#environment-1")
+    end
+
+    test "K118-AC12 without the engine, the page says so and has no button to create", %{
+      conn: conn
+    } do
+      Application.put_env(:koba, :tart_installed, false)
+      {:ok, view, _html} = live(conn, ~p"/computers")
+      assert has_element?(view, "#no-machine-engine", "No virtual machine engine is installed")
+      refute has_element?(view, "#environment-form")
+      assert render_hook(view, "environment-create", %{"repository" => "a/b", "number" => "1"})
+      assert render_async(view) =~ "No virtual machine engine is installed"
+      refute_received {:tart, ["tart", "clone" | _]}
+    end
+  end
+
   test "an unknown computer goes back to the list", %{conn: conn} do
     for id <- [Ecto.UUID.generate(), "x"],
         do:

@@ -563,10 +563,24 @@ defmodule Koba.Api.Pages.Places do
     computers = Computers.list()
     connected = Connections.list()
 
-    {:ok, %{computers: length(computers), connected: length(connected)},
+    {:ok,
+     %{
+       computers: length(computers),
+       connected: length(connected),
+       # Nil when this computer has no virtual machine engine.
+       machine_engine: Koba.Sandbox.Machines.engine(),
+       # All installed engines, the preferred one first.
+       machine_engines: Koba.Sandbox.Machines.engines()
+     },
      [
        {"computers", Size.part(computers, &computer(&1, connected))},
-       {"targets", Size.part(Inventory.rows(computers, connected))}
+       {"targets", Size.part(Inventory.rows(computers, connected))},
+       {"environments", Size.part(Koba.Sandbox.Machines.list())},
+       {"leftovers",
+        Size.part(
+          Enum.map(Koba.Work.Environment.leftovers(), &Map.put(&1, :kind, "folder")) ++
+            Enum.map(Koba.Sandbox.Machines.leftovers(), &Map.put(&1, :kind, "machine"))
+        )}
      ]}
   end
 

@@ -5,8 +5,8 @@ defmodule Koba.RunsReview do
 
   A program first finds what repeats (`Koba.RunsReview.Groups`). Without a changed run, and without a new
   group, no model works. Then one session without tools says the cause of each group
-  (`Koba.RunsReview.Judge`). One cause makes one ticket in the repository of the cause, and the ticket goes to
-  the first place of the queue. The correction is a ticket as each other one, with the same steps and the same
+  (`Koba.RunsReview.Judge`). One cause makes one ticket in the repository of the cause, also when the cause is
+  in more than one step, and the ticket goes to the first place of the queue. The correction is a ticket as each other one, with the same steps and the same
   gate. A group whose correction did not help does not start a correction again.
 
   From time to time, the same run also looks at one full repository for what can go away
@@ -17,7 +17,7 @@ defmodule Koba.RunsReview do
   import Ecto.Query, only: [from: 2]
 
   alias Koba.{Planner, Repo, Tasks, Work, Workspace}
-  alias Koba.Planner.{Item, Plan, Source}
+  alias Koba.Planner.{Item, Plan, Source, Tracker}
   alias Koba.RunsReview.{CheckLine, Group, Groups, Judge, Simplify, Usage}
   alias Koba.Tasks.Program
   alias Koba.Work.{Attempt, Queue, Run}
@@ -69,6 +69,37 @@ defmodule Koba.RunsReview do
   def set_limit(limit) when limit in 0..20, do: Tasks.put_option(@id, "tickets_a_day", limit)
   def set_limit(_), do: {:error, "The limit is a number from 0 to 20"}
 
+  @doc """
+  The percentage of the weekly limit of the subscription above which the review uses no model. Claude Code
+  gives only the percentage of the limits of one week, and no number for one day, so this limit is weekly.
+  """
+  def weekly, do: Tasks.option(@id, "weekly_percent", 90)
+
+  def set_weekly(percent) when percent in 1..100,
+    do: Tasks.put_option(@id, "weekly_percent", percent)
+
+  def set_weekly(_), do: {:error, "The weekly limit is a percentage from 1 to 100"}
+
+  @doc "The highest percentage of the weekly limits in a report of the use, or nil when the report has none."
+  def weekly_now(usage) do
+    for(
+      %{"name" => "" <> name, "percent" => percent} <- usage["limits"] || [],
+      is_number(percent) and name =~ "week",
+      do: percent
+    )
+    |> Enum.max(fn -> nil end)
+  end
+
+  @doc "Why the review uses no model now, or nil when the weekly limit of the subscription permits it."
+  def stop_text(usage) do
+    now = weekly_now(usage)
+
+    if now != nil and now > weekly(),
+      do:
+        "The weekly limit of the subscription is at #{now} percent, and the review stops above " <>
+          "#{weekly()} percent. Koba used no model"
+  end
+
   ## The run
 
   def run(run, _task) do
@@ -79,7 +110,7 @@ defmodule Koba.RunsReview do
 
     case Program.step(run, "read", fn _ -> read(since, now) end) do
       {:ok, _text, found} ->
-        look(run, found, usage["payment"])
+        look(run, found, usage["payment"], stop_text(usage))
         Tasks.put_option(@id, "looked_at", DateTime.to_iso8601(now))
 
       {:skip, text} ->
@@ -91,10 +122,11 @@ defmodule Koba.RunsReview do
     end
   end
 
-  defp look(run, %{rows: rows} = found, payment) do
+  # `stop` is the text of `stop_text/1`. With it, the two steps that use a model do not work.
+  defp look(run, %{rows: rows} = found, payment, stop) do
     {:ok, _, groups} = Program.step(run, "group", fn _ -> group(found, payment) end)
-    Program.step(run, "judge", fn _ -> judge(groups, payment) end)
-    Program.step(run, "simplify", fn _ -> Simplify.look() end)
+    Program.step(run, "judge", fn _ -> judge(groups, payment, stop) end)
+    Program.step(run, "simplify", fn _ -> if stop, do: {:skip, stop}, else: Simplify.look() end)
     Program.step(run, "tickets", fn _ -> tickets() end)
     Program.step(run, "measure", fn _ -> measure(rows) end)
     :ok
@@ -248,37 +280,97 @@ defmodule Koba.RunsReview do
     )
   end
 
-  # A group gets a new judgement only when it is much more frequent.
-  defp judge(groups, payment) do
+  @doc """
+  Says the cause of each new group with one session of a model. A group gets a new judgement only when it is
+  much more frequent. With `stop`, the text of `stop_text/1`, no model works. A group that has the cause of
+  another group gets the cause key of that group, so the two groups share one ticket.
+  """
+  def judge(groups, payment, stop \\ nil) do
     new =
       Enum.filter(groups, fn group ->
         group.state in ["found", "limit"] and
           (group.cause == nil or group.count >= 2 * (group.judged_count || group.count))
       end)
 
-    if new == [] do
-      {:skip, "No new group. Koba used no model"}
-    else
-      with {:ok, answers, cost} <- Judge.ask(Tasks.option(@id, "model", @model), new) do
-        for group <- new, answer = answers[group.key] do
-          change(group,
-            cause: answer["cause"],
-            proof: String.slice(answer["proof"] || "", 0, 1_000),
-            sure: answer["sure"],
-            judged_count: group.count
-          )
-        end
+    cond do
+      new == [] ->
+        {:skip, "No new group. Koba used no model"}
 
-        {:ok,
-         "#{map_size(answers)} of #{length(new)} groups have a cause. " <>
-           "Use: #{Usage.cost_text([{payment, cost, nil}])}"}
-      end
+      stop ->
+        {:skip, stop}
+
+      true ->
+        known = known(new)
+
+        with {:ok, answers, cost} <- Judge.ask(Tasks.option(@id, "model", @model), new, known) do
+          for group <- new, answer = answers[group.key] do
+            change(group,
+              cause: answer["cause"],
+              proof: String.slice(answer["proof"] || "", 0, 1_000),
+              sure: answer["sure"],
+              judged_count: group.count,
+              cause_key: cause_key(group, answers, new ++ known)
+            )
+          end
+
+          {:ok,
+           "#{map_size(answers)} of #{length(new)} groups have a cause. " <>
+             "Use: #{Usage.cost_text([{payment, cost, nil}])}"}
+        end
+    end
+  end
+
+  # The groups that have a cause already. The judge says when a new group has the cause of one of them.
+  defp known(new) do
+    keys = Enum.map(new, & &1.key)
+
+    Repo.all(
+      from g in Group,
+        where:
+          not is_nil(g.cause) and g.kind != "simplification" and g.key not in ^keys and
+            g.state in ["found", "limit", "ticket", "helped", "came_back"],
+        order_by: [desc: g.last_at],
+        limit: 40
+    )
+  end
+
+  # The cause key of a group is the key of the first group of its cause. A cause is in one repository, so a
+  # group with another repository of the cause keeps its own ticket.
+  defp cause_key(group, answers, all) do
+    same =
+      for {key, %{"same_as" => "" <> other}} <- answers, other != key, into: %{}, do: {key, other}
+
+    by_key = Map.new(all, &{&1.key, &1})
+    cause = fn one -> (answers[one.key] || %{})["cause"] || one.cause end
+
+    with first when first != group.key <- first(group.key, same, []),
+         %Group{} = other <- by_key[first],
+         true <-
+           target(%{group | cause: cause.(group)}) == target(%{other | cause: cause.(other)}) do
+      other.cause_key || other.key
+    else
+      # The group is the first of its cause, or the answer names no group that Koba knows.
+      _ -> group.cause_key
+    end
+  end
+
+  # Follows `same_as` to its end. When the answers make a circle, the smallest key of the circle is the first.
+  defp first(key, same, seen) do
+    case same[key] do
+      nil ->
+        key
+
+      other ->
+        if other in [key | seen],
+          do: Enum.min([other | Enum.take_while([key | seen], &(&1 != other))]),
+          else: first(other, same, [key | seen])
     end
   end
 
   @doc """
   Makes the tickets of the groups that have a cause, and of the proposals of the look at a full repository,
-  until the limit of new tickets for one day. The group with the most work is first.
+  until the limit of new tickets for one day. The group with the most work is first. The groups with one
+  cause make one ticket. A group whose cause has a ticket already makes no second one.
   """
   def tickets do
     groups =
@@ -289,16 +381,22 @@ defmodule Koba.RunsReview do
           order_by: [desc: fragment("(?->>'seconds')::bigint", g.data)]
       )
 
-    made =
-      Enum.reduce(groups, 0, fn group, made ->
+    {made, _joined} =
+      Enum.reduce(groups, {0, []}, fn group, {made, joined} ->
         cond do
+          group.key in joined ->
+            {made, joined}
+
           group.cause in @owner ->
             change(group,
               state: "owner",
               note: "Koba makes no ticket for this cause. Only you can decide it."
             )
 
-            made
+            {made, joined}
+
+          join(group) ->
+            {made, joined}
 
           made_today() >= limit() ->
             change(group,
@@ -307,10 +405,16 @@ defmodule Koba.RunsReview do
                 "The limit of new tickets for one day is #{limit()}. Koba tries again tomorrow."
             )
 
-            made
+            {made, joined}
 
           true ->
-            case ticket(group) do
+            others =
+              Enum.filter(groups, fn other ->
+                other.key != group.key and other.kind != "simplification" and
+                  other.cause not in @owner and plan_key(other) == plan_key(group)
+              end)
+
+            case ticket(group, others) do
               {:ok, text} ->
                 change(group,
                   state: "ticket",
@@ -319,11 +423,20 @@ defmodule Koba.RunsReview do
                   ticketed_at: DateTime.utc_now(:second)
                 )
 
-                made + 1
+                # Only the first group counts for the limit of one day, because the cause has one ticket.
+                for other <- others do
+                  change(other,
+                    state: "ticket",
+                    ticket_count: other.count,
+                    note: "The cause is the same as for step #{group.step}. #{text}"
+                  )
+                end
+
+                {made + 1, Enum.map(others, & &1.key) ++ joined}
 
               {:error, text} ->
                 change(group, note: "Koba could not make the ticket: #{text}")
-                made
+                {made, joined}
             end
         end
       end)
@@ -331,16 +444,67 @@ defmodule Koba.RunsReview do
     {:ok, if(made == 1, do: "1 new ticket", else: "#{made} new tickets")}
   end
 
+  @doc "The key of the plan that has the ticket of a group. The groups with one cause have one key."
+  def plan_key(group), do: "runs:" <> (group.cause_key || group.key)
+
+  # When another group made the ticket of this cause: this group gets that ticket, and Koba makes no second
+  # one. A cause that comes back after its correction gets a link to the ticket, and no new correction.
+  defp join(%{kind: "simplification"}), do: nil
+
+  defp join(group) do
+    cause = group.cause_key || group.key
+
+    made? =
+      Repo.exists?(
+        from g in Group,
+          where:
+            (g.cause_key == ^cause or g.key == ^cause) and g.key != ^group.key and
+              g.state in ["ticket", "helped", "came_back"]
+      )
+
+    with true <- made?,
+         %{} = plan <- Source.plan(plan_key(group)),
+         %{number: "" <> number} <- Source.item(plan) do
+      done = corrected_at(group)
+
+      if done && DateTime.compare(group.last_at, done) == :gt do
+        change(group,
+          state: "came_back",
+          measured_at: DateTime.utc_now(:second),
+          note:
+            "This cause came back after the correction of ticket #{number}. Koba makes no second " <>
+              "ticket, and it does not start the correction again."
+        )
+      else
+        change(group,
+          state: "ticket",
+          ticket_count: group.count,
+          note:
+            "Ticket #{number} corrects the same cause, so Koba made no second ticket. " <>
+              wrote(Tracker.comment(plan.repository, number, comment(group, plan.repository)))
+        )
+      end
+    else
+      _ -> nil
+    end
+  end
+
+  defp wrote(:ok), do: "Koba wrote this step to the ticket."
+  defp wrote(_error), do: "Koba could not write this step to the ticket."
+
+  defp comment(group, target),
+    do: "The review of the runs found the same cause in one more step. #{also(group, target)}"
+
   def made_today do
     start = DateTime.new!(Date.utc_today(), ~T[00:00:00], "Etc/UTC")
     Repo.aggregate(from(g in Group, where: g.ticketed_at >= ^start), :count)
   end
 
-  # One cause has one ticket: the key of the group is the key of the plan.
-  defp ticket(group) do
+  # One cause has one ticket: the key of the cause is the key of the plan.
+  defp ticket(group, others) do
     target = target(group)
 
-    with {:ok, plan, _} <- Source.draft(source(group, target)),
+    with {:ok, plan, _} <- Source.draft(source(group, target, others)),
          %{} = item <- Source.item(plan) || {:error, "The draft of this group is gone"},
          {:ok, item} <- create(plan, item, status(group)) do
       if group.kind == "simplification",
@@ -371,11 +535,13 @@ defmodule Koba.RunsReview do
   def use_text(data, _payment), do: "#{data["tokens"] || 0} tokens of sessions"
 
   @doc "The source of a group for `Koba.Planner.Source`. A private repository gives no name and no text to another one."
-  def source(%{kind: "simplification"} = group, target) do
+  def source(group, target, others \\ [])
+
+  def source(%{kind: "simplification"} = group, target, _others) do
     data = group.data
 
     %{
-      key: "runs:" <> group.key,
+      key: plan_key(group),
       kind: "look at the full repository",
       repository: target,
       title: group.title,
@@ -389,33 +555,54 @@ defmodule Koba.RunsReview do
     }
   end
 
-  def source(group, target) do
-    same? = String.downcase(target) == String.downcase(group.repository)
-    open? = same? or not Workspace.public?(target)
+  def source(group, target, others) do
+    open? = open?(group, target)
     data = group.data
 
     measurement =
       "Before the correction: #{group.count} times in #{length(data["tickets"] || [])} tickets, " <>
         "#{data["seconds"]} seconds of work, #{use_text(data, data["payment"])}, in the last #{@days} days."
 
+    # The other steps that have the same cause. They are first, so that a long proof does not remove them.
+    also = Enum.map(others, &also(&1, target))
+
+    steps =
+      if others != [],
+        do: " The cause is in the steps #{Enum.map_join([group | others], ", ", & &1.step)}."
+
     %{
-      key: "runs:" <> group.key,
+      key: plan_key(group),
       kind: "review of the runs",
       repository: target,
       title: if(open?, do: group.title, else: "Step #{group.step} of the runs repeats a problem"),
-      text: "Cause: #{group.cause} (#{group.sure}). #{if open?, do: group.proof} #{measurement}",
+      text:
+        "Cause: #{group.cause} (#{group.sure}).#{steps} #{if open?, do: group.proof} #{measurement}",
       time: group.last_at,
       evidence:
         if(open?,
           do:
             Enum.join(
-              ["Tickets: #{Enum.join(data["tickets"] || [], ", ")}" | data["texts"] || []],
+              also ++ ["Tickets: #{Enum.join(data["tickets"] || [], ", ")}" | data["texts"] || []],
               "\n\n"
             ),
-          else: measurement
+          else: Enum.join([measurement | also], "\n\n")
         ),
       path: "/runs-review"
     }
+  end
+
+  # A private repository gives no name and no text to a public one.
+  defp open?(group, target),
+    do:
+      String.downcase(target) == String.downcase(group.repository) or
+        not Workspace.public?(target)
+
+  defp also(group, target) do
+    data = group.data
+
+    "Also step #{group.step}: #{group.count} times in #{length(data["tickets"] || [])} tickets, " <>
+      "#{data["seconds"]} seconds of work, #{use_text(data, data["payment"])}, in the last #{@days} days." <>
+      if(open?(group, target), do: " #{group.title}", else: "")
   end
 
   defp create(_plan, %{state: state} = item, _status) when state in ["backlog", "todo"],
@@ -492,7 +679,7 @@ defmodule Koba.RunsReview do
         String.downcase(row.repository) == String.downcase(group.repository)
 
   defp corrected_at(group) do
-    with %{} = plan <- Source.plan("runs:" <> group.key),
+    with %{} = plan <- Source.plan(plan_key(group)),
          %{number: "" <> number} <- Source.item(plan),
          %{finished_at: %DateTime{} = time} <-
            Enum.find(Work.runs(plan.repository, number), &(&1.state == "done")) do
@@ -509,13 +696,14 @@ defmodule Koba.RunsReview do
   @doc "The groups with their tickets, the newest first, and the settings."
   def view do
     groups = Repo.all(from g in Group, order_by: [desc: g.last_at], limit: 200)
-    plans = Source.plans(Enum.map(groups, &("runs:" <> &1.key)))
+    plans = Source.plans(Enum.map(groups, &plan_key/1))
     last = Program.last_result(@id)
+    usage = (last && last.result["usage"]) || %{}
 
     %{
       groups:
         for group <- groups do
-          plan = plans["runs:" <> group.key]
+          plan = plans[plan_key(group)]
           item = plan && Source.item(plan)
 
           %{
@@ -531,7 +719,10 @@ defmodule Koba.RunsReview do
             plan_path: plan && Source.path(plan)
           }
         end,
-      usage: (last && last.result["usage"]) || %{},
+      usage: usage,
+      weekly: weekly(),
+      weekly_now: weekly_now(usage),
+      stop: stop_text(usage),
       check: CheckLine.read(),
       looked_at: looked_at(),
       minutes: minutes(),

@@ -179,6 +179,12 @@ defmodule KobaWeb.SandboxLive do
                 class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
               >
                 <option value="worktree">worktree: a measured run on this computer</option>
+                <option
+                  :for={engine <- Comparisons.engines() -- ~w(worktree synthetic)}
+                  value={engine}
+                >
+                  {engine}: a virtual machine for each trial, with its own kernel
+                </option>
                 <option value="synthetic" selected={@simulated?}>
                   synthetic: a demonstration, invented data
                 </option>
@@ -361,6 +367,20 @@ defmodule KobaWeb.SandboxLive do
                 </dd>
                 <dt class="text-muted-foreground">Disk</dt>
                 <dd>{size(summary.measurements.disk_bytes)}</dd>
+                <dt class="text-muted-foreground">Memory, idle</dt>
+                <dd>{size(summary.measurements.idle_bytes)}</dd>
+                <dt class="text-muted-foreground">Sleep</dt>
+                <dd>{time(summary.measurements.sleep_us)}</dd>
+                <dt class="text-muted-foreground">Wake</dt>
+                <dd>{time(summary.measurements.wake_us)}</dd>
+                <dt class="text-muted-foreground">Recovered storage</dt>
+                <dd>{size(summary.measurements.recovered_bytes)}</dd>
+                <dt class="text-muted-foreground">Isolation</dt>
+                <dd>
+                  {if summary.measurements.isolation,
+                    do: "a virtual machine with its own kernel",
+                    else: "none: a process of the host"}
+                </dd>
                 <dt class="text-muted-foreground">Tokens</dt>
                 <dd>{count(summary.measurements.tokens)}</dd>
                 <dt class="text-muted-foreground">Cost</dt>

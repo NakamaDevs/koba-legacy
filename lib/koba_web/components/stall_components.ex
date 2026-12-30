@@ -102,20 +102,18 @@ defmodule KobaWeb.StallComponents do
       {"latency", "Page latency (mean)", latency(now.page),
        now.page && "Slowest: #{now.page.slowest_ms} ms, #{plural(now.page.requests, "page")}",
        latency(before.page)},
-      {"cost", "Cost at API prices", money(now.cost), each(now), money(before.cost)}
+      {"cost", "Use of the sessions", used(now), each(now), used(before)}
     ]
   end
 
   defp latency(nil), do: "not known"
   defp latency(%{mean_ms: ms}), do: "#{ms} ms"
 
-  defp money(nil), do: "not known"
-  defp money(cost), do: "$#{:erlang.float_to_binary(cost / 1, decimals: 2)}"
+  # `Koba.Work.Metrics` gives this text: a subscription shows tokens, and never money (#168).
+  defp used(period), do: period[:use] || "not known"
 
-  defp each(%{cost: cost, finished: finished}) when is_number(cost) and finished > 0,
-    do: "#{money(cost / finished)} for each finished ticket"
-
-  defp each(_period), do: nil
+  defp each(period),
+    do: if(period[:use_each], do: "For each finished ticket: #{period.use_each}")
 
   defp value(nil), do: "none"
   defp value(number), do: number

@@ -303,6 +303,165 @@ defmodule Koba.RunsReviewTest do
       File.write!(Path.join(root, "plan.json"), Jason.encode!(answer))
     end
 
+    defp group!(key, step, fields \\ []) do
+      Repo.insert!(
+        struct(
+          %Group{
+            key: key,
+            kind: "failure",
+            repository: "example/repo",
+            step: step,
+            title: "Step #{step} fails again and again: the number of jobs is empty",
+            count: 3,
+            # The group with the most work is first.
+            data: %{
+              "tickets" => ["1", "2"],
+              "seconds" => 600 - step,
+              "cost" => 1.0,
+              "tokens" => 1_000,
+              "texts" => ["The number of jobs is empty in step #{step}"],
+              "payment" => "subscription"
+            },
+            first_at: @start,
+            last_at: @start,
+            updated_at: @start
+          },
+          fields
+        )
+      )
+    end
+
+    defp judges!(root, answers) do
+      groups =
+        for {key, same} <- answers do
+          %{
+            key: key,
+            cause: "repository",
+            proof: "The check gets no number of jobs.",
+            sure: "high",
+            same_as: same
+          }
+        end
+
+      answer = %{is_error: false, structured_output: %{groups: groups}, total_cost_usd: 0.1}
+      File.write!(Path.join(root, "plan.json"), Jason.encode!(answer))
+    end
+
+    defp tracker!(test) do
+      Req.Test.stub(__MODULE__, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test, {:tracker, conn.request_path, Jason.decode!(body)})
+
+        if String.ends_with?(conn.request_path, "/issues"),
+          do: Req.Test.json(conn, %{number: 12, node_id: "I12", html_url: "https://t.test/12"}),
+          else: Req.Test.json(conn, %{data: %{}})
+      end)
+    end
+
+    test "#168 one cause in two steps makes one ticket, also when it comes back", %{root: root} do
+      tracker!(self())
+      first = group!("aaaa", 9)
+      second = group!("bbbb", 12)
+
+      # The judge says that the group of step 12 has the cause of the group of step 9.
+      judges!(root, %{"aaaa" => "", "bbbb" => "aaaa"})
+      assert {:ok, "2 of 2 groups have a cause." <> _} = RunsReview.judge([first, second], nil)
+      assert File.read!(Path.join(root, "plan.args")) =~ "same_as"
+      assert %{cause_key: nil} = Repo.get!(Group, "aaaa")
+      assert %{cause_key: "aaaa"} = Repo.get!(Group, "bbbb")
+
+      assert {:ok, "1 new ticket"} = RunsReview.tickets()
+      assert [%{state: "ticket"}, %{state: "ticket"}] = Repo.all(Group)
+      assert RunsReview.made_today() == 1
+      assert Repo.get!(Group, "bbbb").note =~ "The cause is the same as for step 9. Ticket 12"
+
+      assert_received {:tracker, "/repos/example/repo/issues", %{"body" => body}}
+      refute_received {:tracker, "/repos/example/repo/issues", _}
+      assert body =~ "The cause is in the steps 9, 12."
+      assert body =~ "Also step 12: 3 times in 2 tickets"
+      assert %{items: [%{number: "12"}]} = Planner.Source.plan("runs:aaaa")
+      assert Planner.Source.plan("runs:bbbb") == nil
+
+      # A third step with the same cause in a later look gets the open ticket, and Koba writes it there.
+      third = group!("cccc", 14)
+      judges!(root, %{"cccc" => "bbbb"})
+      assert {:ok, _} = RunsReview.judge([third], nil)
+      assert File.read!(Path.join(root, "plan.prompt")) =~ "<known>"
+      assert %{cause_key: "aaaa"} = Repo.get!(Group, "cccc")
+      assert {:ok, "0 new tickets"} = RunsReview.tickets()
+      assert %{state: "ticket", note: note} = Repo.get!(Group, "cccc")
+      assert note =~ "Ticket 12 corrects the same cause, so Koba made no second ticket."
+
+      assert_received {:tracker, "/repos/example/repo/issues/12/comments",
+                       %{"body" => "The review of the runs found the same cause" <> _}}
+
+      # The run of the ticket is done, and then the cause comes back in one more step: no second ticket.
+      done = ~U[2026-01-06 10:00:00Z]
+
+      Repo.insert!(%Run{
+        id: Ecto.UUID.generate(),
+        repository: "example/repo",
+        number: "12",
+        title: "Synthetic",
+        place: "headless",
+        mode: "steps",
+        clone: "repo",
+        folder: ".",
+        branch: "main",
+        state: "done",
+        started_at: @start,
+        changed_at: done,
+        finished_at: done
+      })
+
+      group!("dddd", 16, cause: "repository", cause_key: "aaaa", last_at: DateTime.add(done, 60))
+      assert {:ok, "0 new tickets"} = RunsReview.tickets()
+      assert %{state: "came_back", note: note} = Repo.get!(Group, "dddd")
+      assert note =~ "This cause came back after the correction of ticket 12."
+      refute_received {:tracker, "/repos/example/repo/issues" <> _, _}
+      assert RunsReview.made_today() == 1
+
+      # The page has the same ticket for each group of the cause.
+      for %{ticket: ticket} <- RunsReview.view().groups, do: assert(ticket.number == "12")
+    end
+
+    test "#168 above the weekly limit of the subscription, the review uses no model", %{
+      root: root
+    } do
+      usage = %{
+        "limits" => [
+          %{"name" => "weekly_all", "percent" => 80},
+          %{"name" => "weekly_scoped (Model A)", "percent" => 92},
+          # A limit of some hours is not the weekly limit.
+          %{"name" => "session", "percent" => 99},
+          %{"name" => "weekly_other", "percent" => "not known"}
+        ]
+      }
+
+      assert RunsReview.weekly() == 90
+      assert RunsReview.weekly_now(usage) == 92
+      assert RunsReview.weekly_now(%{}) == nil
+      # Without a percentage, Koba does not know the limit, so the review works.
+      assert RunsReview.stop_text(%{}) == nil
+
+      stop = RunsReview.stop_text(usage)
+      assert stop =~ "is at 92 percent, and the review stops above 90 percent. Koba used no model"
+
+      group = group!("aaaa", 9)
+      judges!(root, %{"aaaa" => ""})
+      assert {:skip, ^stop} = RunsReview.judge([group], "subscription", stop)
+      refute File.exists?(Path.join(root, "plan.args"))
+      assert %{cause: nil} = Repo.get!(Group, "aaaa")
+
+      assert RunsReview.set_weekly(0) ==
+               {:error, "The weekly limit is a percentage from 1 to 100"}
+
+      assert :ok = RunsReview.set_weekly(95)
+      assert RunsReview.stop_text(usage) == nil
+      assert {:ok, _} = RunsReview.judge([group], "subscription", RunsReview.stop_text(usage))
+      Tasks.put_option(RunsReview.id(), "weekly_percent", 90)
+    end
+
     test "K88-AC10 a session that can only read files proposes at most 3, and a look is not due again",
          %{
            root: root
@@ -458,6 +617,70 @@ defmodule Koba.RunsReviewTest do
     ]
 
     assert Usage.parts(tries) == [{"subscription", 1.0, 120}]
+  end
+
+  test "#168 a sum without a record of its payment shows no money when a subscription pays for the account" do
+    part = [{nil, 26.47, 1_200}]
+    assert Usage.cost_text(part, "subscription") == "1200 tokens, a subscription pays"
+    assert Usage.cost_text(part, "API key") == "$26.47 at API prices, what pays: not known"
+    assert Usage.each([{nil, 3.0, 500}, {nil, 1.0, 700}], 2) == [{nil, 2.0, 600}]
+
+    now = DateTime.utc_now(:second)
+
+    run =
+      Repo.insert!(%Run{
+        id: Ecto.UUID.generate(),
+        repository: "example/repo",
+        number: "1",
+        title: "Synthetic",
+        place: "headless",
+        mode: "steps",
+        clone: "repo",
+        folder: ".",
+        branch: "main",
+        state: "ended",
+        started_at: now,
+        changed_at: now,
+        finished_at: now
+      })
+
+    # A try from before Koba recorded what pays.
+    Repo.insert!(%Koba.Work.Attempt{
+      run_id: run.id,
+      position: 1,
+      step: 20,
+      attempt: 1,
+      kind: "claude",
+      state: "done",
+      model: "claude-opus-4-8",
+      cost: 4.0,
+      tokens_in: 900,
+      tokens_out: 100,
+      started_at: now,
+      finished_at: now
+    })
+
+    texts = fn ->
+      metrics = Koba.Work.Metrics.read(DateTime.add(now, 60)).now
+      row = Enum.find(Koba.Work.Models.report(), &(&1.key == "20"))
+
+      [
+        Koba.Work.Queue.use_text(),
+        metrics.use,
+        metrics.use_each,
+        row.use,
+        row.use_of_a_try,
+        Usage.run_text(run)
+      ]
+    end
+
+    for text <- texts.(), do: assert(text == "$4.00 at API prices, what pays: not known")
+
+    # The last look of the review says that a subscription pays for the account.
+    look = Koba.Tasks.open(RunsReview.id(), "schedule")
+    Koba.Tasks.Program.keep(look, %{"usage" => %{"payment" => "subscription"}})
+
+    for text <- texts.(), do: assert(text == "1000 tokens, a subscription pays")
   end
 
   test "#168 a run that does not start for 15 minutes starts a look, and the queue says that it waits" do

@@ -21,6 +21,10 @@ defmodule Koba.RunsReview.Group do
     field :proof, :string
     field :sure, :string
 
+    # The key of the first group of the same cause, when the judge said that this group has the cause of
+    # another one. The groups with one cause key share one ticket.
+    field :cause_key, :string
+
     # "found", "ticket", "owner" when only the owner can decide, "limit" when the day has no ticket left,
     # "helped", or "came_back" after a correction that did not help
     field :state, :string, default: "found"

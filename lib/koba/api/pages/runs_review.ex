@@ -16,6 +16,10 @@ defmodule Koba.Api.Pages.RunsReview do
       every_minutes: view.minutes,
       tickets_a_day: view.limit,
       tickets_today: view.made_today,
+      # Claude Code gives no number for one day, so this limit is a percentage of the limits of one week.
+      stops_above_weekly_percent: view.weekly,
+      weekly_percent_now: view.weekly_now || "not known",
+      uses_no_model_because: view.stop,
       payment: Usage.payment_text(view.usage),
       extra_use: view.usage["extra_use"] || "not known",
       complete_check_works: view.check.works,

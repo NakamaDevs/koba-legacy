@@ -39,7 +39,8 @@ defmodule Koba.Api.Pages.Slow do
       failed_and_passed_without_a_change: Enum.take(project.second_try, 20),
       corrections_seconds: project.corrections || "no data",
       small_steps_on_a_large_model: project.small_on_large || "no data",
-      cost_in_usd: project.cost
+      cost_in_usd: project.cost,
+      use: project.use
     }
   end
 end

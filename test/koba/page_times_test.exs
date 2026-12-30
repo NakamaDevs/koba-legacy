@@ -84,7 +84,10 @@ defmodule Koba.PageTimesTest do
 
     page = page(metrics)
     assert text(page, "number-latency") =~ "50 ms Slowest: 100 ms, 4 pages Before: 300 ms"
-    assert text(page, "number-cost") =~ "$4.00 $2.00 for each finished ticket Before: not known"
+    # No look of the review said what pays, so the price of the API has its words (#168).
+    assert text(page, "number-cost") =~
+             "$4.00 at API prices, what pays: not known For each finished ticket: $2.00 at API prices, " <>
+               "what pays: not known Before: not known"
   end
 
   test "the observer counts only a page", %{conn: _conn} do

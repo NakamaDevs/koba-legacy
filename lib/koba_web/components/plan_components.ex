@@ -371,9 +371,10 @@ defmodule KobaWeb.PlanComponents do
   defp written_for(item), do: Enum.join(item.written_for, ", ")
 
   defp summary(plan) do
+    # The session of the planner has no record of its payment and of its tokens (#168).
     cost =
       if plan.cost > 0,
-        do: ", $#{:erlang.float_to_binary(plan.cost, decimals: 2)} at API prices",
+        do: ", #{Koba.RunsReview.Usage.cost_text([{nil, plan.cost, nil}])}",
         else: ""
 
     "#{local_time(plan.created_at)}, #{plural(length(plan.items), "item")}#{cost}"

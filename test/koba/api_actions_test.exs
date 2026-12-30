@@ -96,6 +96,11 @@ defmodule Koba.ApiActionsTest do
     # Without confirm, the action names what can go, as the preview of the page does.
     {"cleanup_remove", ~w(tickets/cleanup-preview tickets/cleanup-remove)},
     {"computer_recovery_end", ~w(computer/end-recovery)},
+    {"environment_create", ~w(computers/environment-create)},
+    {"environment_sleep", ~w(computers/environment-sleep)},
+    {"environment_wake", ~w(computers/environment-wake)},
+    {"environment_remove", ~w(computers/environment-remove)},
+    {"environment_leftover_remove", ~w(computers/leftover-remove)},
     {"draft_keep", ~w(stalls_component/keep)},
     {"draft_discard", ~w(stalls_component/discard)},
     {"memory_correct", ~w(memory/correct)},

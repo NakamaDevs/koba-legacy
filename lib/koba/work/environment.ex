@@ -31,6 +31,11 @@ defmodule Koba.Work.Environment do
     field :port, :integer
     field :ports, :integer
     field :added_at, :utc_datetime_usec
+    # A virtual machine. See `Koba.Sandbox.Machines`. All four are nil for a worktree.
+    field :engine, :string
+    field :state, :string
+    field :used_at, :utc_datetime_usec
+    field :memory_mib, :integer
   end
 
   # Below the ports that an operating system gives to a client by itself.
@@ -167,6 +172,12 @@ defmodule Koba.Work.Environment do
       :ok
   end
 
+  # A machine has no folder and no database on this computer. Its engine removes it with its disk.
+  defp release(%{engine: "" <> _} = row) do
+    Koba.Sandbox.Machines.remove(row.slot)
+    :ok
+  end
+
   defp release(row) do
     if is_nil(row.server) do
       File.rm_rf(folder(row))
@@ -182,7 +193,56 @@ defmodule Koba.Work.Environment do
   end
 
   # The name has only small letters, digits, and `_`, so this is always a folder of Koba.
-  defp folder(row), do: Path.join([Work.home(), ".koba", "tmp", row.name])
+  defp folder(row), do: Path.join(root(), row.name)
+
+  defp root, do: Path.join([Work.home(), ".koba", "tmp"])
+
+  @doc """
+  The temporary folders on this computer that have no line in `work_environments`, for example after a crash.
+  Each one has its name, its bytes, and the time of its last change. Koba only offers to remove them.
+  """
+  def leftovers do
+    names = MapSet.new(Repo.all(from(e in __MODULE__, where: is_nil(e.server), select: e.name)))
+
+    for name <- list(root()), leftover?(name), name not in names do
+      stat = File.lstat!(Path.join(root(), name), time: :posix)
+      %{name: name, changed_at: DateTime.from_unix!(stat.mtime)}
+    end
+  rescue
+    _ -> []
+  end
+
+  @doc """
+  Removes one temporary folder that has no line, and the database of its name when it exists. Gives
+  `{:ok, bytes}` with the measured size of the folder, or `{:error, message}`. A folder with a line stays.
+  """
+  def remove_leftover(name) do
+    if Enum.any?(leftovers(), &(&1.name == name)) do
+      folder = Path.join(root(), name)
+      bytes = Koba.Sandbox.Worktree.disk(folder)
+      File.rm_rf(folder)
+      Enum.each(servers(), &drop(&1, "koba_" <> name))
+
+      if File.exists?(folder),
+        do: {:error, "Koba could not remove the folder."},
+        else: {:ok, bytes}
+    else
+      {:error, "No temporary folder without an environment has this name."}
+    end
+  end
+
+  defp list(folder) do
+    case File.ls(folder) do
+      {:ok, names} -> Enum.sort(names)
+      _ -> []
+    end
+  end
+
+  # Only a real folder with a name that Koba makes. A link is not followed.
+  defp leftover?(name) do
+    name =~ ~r/\A[a-z0-9_]{1,80}\z/ and
+      match?({:ok, %{type: :directory}}, File.lstat(Path.join(root(), name)))
+  end
 
   # A missing program, a server that does not answer, and a database that is not there are all no problem.
   defp drop(server, database) do

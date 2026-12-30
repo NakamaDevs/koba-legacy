@@ -94,6 +94,23 @@ defmodule Koba.Analytics.RepairsTest do
     assert [%{id: ^id, status: "resolved"}] = repairs()
   end
 
+  test "#145 a repair from before the facts had a revision gets the revision of its attempt", %{
+    spec: {_, settings} = spec
+  } do
+    config = settings[:config]
+    for i <- 1..5, do: run(i, 10)
+    for i <- 6..10, do: run(i, 25)
+    start_supervised!(spec)
+    assert [%{revision: revision, attempt: attempt}] = repairs()
+    assert revision == String.duplicate("a", 40)
+    stop_supervised!(Collector)
+
+    sql = "UPDATE repairs SET revision = NULL"
+    assert {_, 0} = System.cmd(config.executable, [config.path, "-c", sql])
+    start_supervised!(spec)
+    assert [%{revision: ^revision, attempt: ^attempt}] = repairs()
+  end
+
   test "a single slow sample and mixed stages, places or repositories cannot create work", %{
     spec: spec
   } do

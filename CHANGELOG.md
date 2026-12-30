@@ -126,6 +126,17 @@
 
 ### Fixed
 
+- Evidence for #146: a trial compares a browser terminal (LiveGhostty), the inspect-only pane and the native Rex link for latency, phone keys and reconnect. It recommends the inspect-only pane with a timed read. See `evidence/gh146/terminal-trial.md`.
+- The ticket page reads a shown terminal again each second, and it reads 150 ms and 850 ms after a key button (#146)
+- The analytics facts have the same workspace ID as the runs. The rows of an older analytics file get this ID one time, and a repair keeps its draft (#122)
+- Overview says "No project names a health page" when no koba.json names one. "Not known" stays for a read that Koba could not make (#145)
+- A repair has the revision of its newest attempt, also a repair from before the facts had revisions, and Overview shows it (#145)
+- A subscription shows tokens and no money on Queue & runs, Models, Slow, the drafts of the planner, a task page, and the steps of a ticket, also for old tries without a payment record (#168)
+- The review of the runs makes one ticket for one cause in more than one step, and a cause that comes back gets a link to the same ticket (#168)
+- The review of the runs uses no model when the weekly limit of the subscription is above a percentage that the page sets, 90 by default (#168)
+- The page Computers lists each environment of this computer and offers to remove a temporary folder or a machine that belongs to no ticket. Koba makes a virtual machine for a ticket, lets it sleep, wakes it and removes it, from the page, the command and MCP (#118)
+- Koba has a light virtual machine engine, smolvm, as the first engine. A sleep keeps the programs of the guest, and the network can have a list of permitted hosts. Tart is the second engine (#118)
+- The page Comparisons offers a virtual machine engine when one is installed: each trial gets its own virtual machine, and the report shows idle memory, sleep, wake and recovered storage (#226)
 - The pages show plain words for the state of a task run, of the ticket of a triage event, and of a look at a destination (#75)
 - The page of a computer stays when it gets an event with an unknown name
 - On a server, a run without a Rex server has the name "Another computer", not "This computer" (#111)

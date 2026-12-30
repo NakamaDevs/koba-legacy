@@ -44,7 +44,7 @@ defmodule Koba.Analytics.Collector do
   @impl true
   def init(options) do
     Work.subscribe()
-    {config, workspace} = settings(options)
+    {config, workspace, legacy} = settings(options)
     Process.send_after(self(), :reconcile, @reconcile)
 
     {:ok,
@@ -52,6 +52,8 @@ defmodule Koba.Analytics.Collector do
        %{
          config: config,
          workspace: workspace,
+         # The name that the rows of an older file have. Nil when it is the workspace ID.
+         legacy: legacy,
          cache: :loading,
          task: nil,
          timer: nil,
@@ -99,7 +101,7 @@ defmodule Koba.Analytics.Collector do
 
     args =
       state
-      |> Map.take([:config, :workspace, :batch, :queue, :since, :health, :reader])
+      |> Map.take([:config, :workspace, :legacy, :batch, :queue, :since, :health, :reader])
       |> Map.put(:health_due, due)
 
     task = Task.Supervisor.async_nolink(Koba.Work.Programs, fn -> refresh(args) end)
@@ -149,19 +151,18 @@ defmodule Koba.Analytics.Collector do
     %{state | cache: result}
   end
 
+  # The file keeps the name that it had before #122, so an update of Koba uses the same file. The facts have
+  # the workspace ID that the runs have. `legacy` is the name of the rows from before the change.
   defp settings(options) do
-    id =
-      Keyword.get_lazy(options, :workspace, fn ->
-        root = [Path.expand(Workspace.config_path()), Repo.config()[:database]] |> Enum.join("|")
+    named = Keyword.get(options, :workspace) || System.get_env("KOBA_ANALYTICS_WORKSPACE")
 
-        System.get_env("KOBA_ANALYTICS_WORKSPACE") ||
-          "ws-" <> String.slice(Base.encode16(:crypto.hash(:sha256, root), case: :lower), 0, 24)
-      end)
+    key = named || file_key()
+    id = named || workspace_id() || key
 
     config =
       Keyword.get_lazy(options, :config, fn ->
         base = Path.join(System.user_home!(), ".koba/analytics")
-        file = Base.encode16(:crypto.hash(:sha256, id), case: :lower) <> ".duckdb"
+        file = Base.encode16(:crypto.hash(:sha256, key), case: :lower) <> ".duckdb"
 
         %{
           path: System.get_env("KOBA_ANALYTICS_FILE") || Path.join(base, file),
@@ -170,7 +171,23 @@ defmodule Koba.Analytics.Collector do
         }
       end)
 
-    {config, id}
+    legacy = Keyword.get(options, :legacy, key)
+    {config, id, if(legacy != id, do: legacy)}
+  end
+
+  defp file_key do
+    root = [Path.expand(Workspace.config_path()), Repo.config()[:database]] |> Enum.join("|")
+    "ws-" <> String.slice(Base.encode16(:crypto.hash(:sha256, root), case: :lower), 0, 24)
+  end
+
+  # The same ID as a run, a task and a notification have. Nil when the root has more than one workspace.
+  defp workspace_id do
+    case Application.get_env(:koba, :workspace) do
+      "" <> root -> Koba.Workspaces.Identity.id(root)
+      _ -> nil
+    end
+  rescue
+    _ -> nil
   end
 
   defp refresh(%{config: config, workspace: workspace} = args) do
@@ -179,6 +196,7 @@ defmodule Koba.Analytics.Collector do
     with true <- is_binary(config.executable) and File.regular?(config.executable),
          true <- Path.type(config.path) == :absolute,
          :ok <- ensure_directory(Path.dirname(config.path)),
+         :ok <- adopt(args),
          :ok <- copy(args, now, nil),
          {:ok, summary} <- Analytics.summary(config, %{workspace: workspace}) do
       repairs = Analytics.Budget.account(repairs(config, workspace))
@@ -217,6 +235,33 @@ defmodule Koba.Analytics.Collector do
     end
   end
 
+  # Only a full replay looks for rows with the old name: the start, and the sample after a failure.
+  defp adopt(%{since: nil, legacy: "" <> legacy, config: config, workspace: workspace}) do
+    with true <- File.regular?(config.path),
+         {:ok, names} <- Analytics.Store.workspaces(config),
+         true <- legacy in names do
+      relink(config, legacy, workspace)
+      Analytics.Store.rename(config, legacy, workspace)
+    else
+      _ -> :ok
+    end
+  end
+
+  defp adopt(_args), do: :ok
+
+  # The ID of a repair has the workspace in it. The draft of a repair keeps its link.
+  defp relink(config, legacy, workspace) do
+    with {:ok, repairs} <- Analytics.Store.repairs(config, legacy) do
+      for %{repository: repository, origin: origin, step: step, id: old} <- repairs do
+        new = Koba.Workflow.Projection.digest({workspace, repository, origin, step})
+
+        Repo.update_all(from(l in "analytics_repair_items", where: l.repair_id == ^old),
+          set: [repair_id: new]
+        )
+      end
+    end
+  end
+
   defp ensure_directory(dir) do
     if File.dir?(dir) do
       :ok
@@ -231,13 +276,16 @@ defmodule Koba.Analytics.Collector do
     facts =
       Enum.map(rows, fn row ->
         Map.merge(row, %{
-          workspace: args.workspace,
+          workspace: row.workspace || args.workspace,
           observed_at: now,
           queued_at: args.queue[row.attempt]
         })
       end)
 
-    with :ok <- Analytics.collect(args.config, facts) do
+    moved = Enum.filter(facts, &(&1.workspace != args.workspace))
+
+    with :ok <- Analytics.Store.move(args.config, args.workspace, moved),
+         :ok <- Analytics.collect(args.config, facts) do
       if length(rows) == args.batch, do: copy(args, now, List.last(rows).attempt), else: :ok
     end
   end
@@ -250,6 +298,8 @@ defmodule Koba.Analytics.Collector do
         order_by: [asc: a.id],
         limit: ^limit,
         select: %{
+          # The workspace of the run. A run from before #122 has none, and its fact gets the one of the root.
+          workspace: coalesce(a.workspace_id, r.workspace_id),
           repository: r.repository,
           number: r.number,
           run: r.id,

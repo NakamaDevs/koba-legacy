@@ -190,8 +190,6 @@ defmodule KobaWeb.ModelsLive do
   defp time(seconds) when seconds >= 60, do: "#{div(seconds, 60)} min"
   defp time(seconds), do: "#{seconds} s"
 
-  defp dollars(cost), do: "$" <> :erlang.float_to_binary(cost * 1.0, decimals: 2)
-
   @impl true
   def render(assigns) do
     ~H"""
@@ -281,11 +279,11 @@ defmodule KobaWeb.ModelsLive do
 
       <.card id="models-report">
         <.card_header>
-          <.card_title class="text-lg">Cost of each step and model</.card_title>
+          <.card_title class="text-lg">Use of each step and model</.card_title>
           <.card_description :if={@rows == []}>No step with Claude ended yet.</.card_description>
           <.card_description :if={@rows != []}>
-            All tries of all runs on this Koba. The cost is at API prices, so with a subscription it is not
-            a bill. "Corrected" is a try that ended well, but its result was not good enough later.
+            All tries of all runs on this Koba. A subscription shows tokens, and only an API key shows
+            dollars. "Corrected" is a try that ended well, but its result was not good enough later.
           </.card_description>
         </.card_header>
         <.card_content :if={@rows != []} class="overflow-x-auto">
@@ -298,8 +296,8 @@ defmodule KobaWeb.ModelsLive do
                 <.table_head class="text-right">Failed</.table_head>
                 <.table_head class="text-right">Corrected</.table_head>
                 <.table_head class="text-right">Time</.table_head>
-                <.table_head class="text-right">Cost</.table_head>
-                <.table_head class="text-right">Cost of a try</.table_head>
+                <.table_head class="text-right">Use</.table_head>
+                <.table_head class="text-right">Use of a try</.table_head>
               </.table_row>
             </.table_header>
             <.table_body>
@@ -317,8 +315,8 @@ defmodule KobaWeb.ModelsLive do
                 <.table_cell class="text-right">{row.failed}</.table_cell>
                 <.table_cell class="text-right">{row.corrected}</.table_cell>
                 <.table_cell class="text-right whitespace-nowrap">{time(row.seconds)}</.table_cell>
-                <.table_cell class="text-right">{dollars(row.cost)}</.table_cell>
-                <.table_cell class="text-right">{dollars(row.cost / row.tries)}</.table_cell>
+                <.table_cell class="text-right">{row.use}</.table_cell>
+                <.table_cell class="text-right">{row.use_of_a_try}</.table_cell>
               </.table_row>
             </.table_body>
           </.table>

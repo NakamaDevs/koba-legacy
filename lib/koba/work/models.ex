@@ -9,6 +9,7 @@ defmodule Koba.Work.Models do
   import Ecto.Query, only: [from: 2]
 
   alias Koba.{Repo, Work}
+  alias Koba.RunsReview.Usage
   alias Koba.Sessions.Session
   alias Koba.Tickets.Progress
   alias Koba.Work.Attempt
@@ -102,11 +103,12 @@ defmodule Koba.Work.Models do
 
   @doc """
   One row for each step and model, with all tries that ended: how many runs and tries, how many failed or
-  were corrected later, the seconds of work, and the cost.
+  were corrected later, the seconds of work, the cost at API prices, and the text of the use.
   """
   def report do
     attempts = Repo.all(query())
     known = known(attempts)
+    account = Usage.account()
 
     rows =
       for {_run, attempts} <- Enum.group_by(attempts, & &1.run_id),
@@ -123,7 +125,7 @@ defmodule Koba.Work.Models do
 
     rows
     |> Enum.group_by(&elem(&1, 0))
-    |> Enum.map(fn {{key, model}, rows} -> row(key, model, rows) end)
+    |> Enum.map(fn {{key, model}, rows} -> row(key, model, rows, account) end)
     |> Enum.sort_by(&{order(&1.key), &1.model || "~"})
   end
 
@@ -140,6 +142,9 @@ defmodule Koba.Work.Models do
         asked_model: a.asked_model,
         model: a.model,
         cost: a.cost,
+        payment: a.payment,
+        tokens_in: a.tokens_in,
+        tokens_out: a.tokens_out,
         worked: a.worked,
         finished_at: a.finished_at,
         proof: type(fragment("jsonb_build_object('missing', ?->'missing')", a.proof), :map)
@@ -160,8 +165,9 @@ defmodule Koba.Work.Models do
     |> Map.new()
   end
 
-  defp row(key, model, rows) do
+  defp row(key, model, rows, account) do
     attempts = Enum.map(rows, &elem(&1, 1))
+    parts = Usage.parts(attempts)
 
     %{
       key: key,
@@ -175,7 +181,10 @@ defmodule Koba.Work.Models do
           attempt.state not in ~w(failed stopped) and corrected?(attempt, later)
         end),
       seconds: attempts |> Enum.map(& &1.worked) |> Enum.sum(),
-      cost: attempts |> Enum.map(& &1.cost) |> Enum.sum()
+      cost: attempts |> Enum.map(& &1.cost) |> Enum.sum(),
+      # One function decides this text: a subscription shows tokens, and never money (#168).
+      use: Usage.cost_text(parts, account),
+      use_of_a_try: parts |> Usage.each(length(attempts)) |> Usage.cost_text(account)
     }
   end
 

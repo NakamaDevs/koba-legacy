@@ -13,13 +13,14 @@ defmodule Koba.Sandbox.Comparisons do
   no commit, and reports only the bytes that it measured.
 
   The engine `worktree` is a measured run on this computer, without a guest. The engine `synthetic` is a
-  demonstration, and each page that shows it says so.
+  demonstration, and each page that shows it says so. When this computer has a virtual machine engine, its
+  name is a third engine: each trial then has its own machine. See `Koba.Sandbox.MachineTrial`.
   """
 
   import Ecto.Query, only: [from: 2]
 
   alias Koba.{Command, Repo, Sandbox, Work, Workspace}
-  alias Koba.Sandbox.{Comparison, Synthetic, Worktree}
+  alias Koba.Sandbox.{Comparison, Machines, MachineTrial, Synthetic, Worktree}
   alias Koba.Work.StepsFile
 
   @topic "sandbox"
@@ -29,7 +30,8 @@ defmodule Koba.Sandbox.Comparisons do
   def subscribe, do: Phoenix.PubSub.subscribe(Koba.PubSub, @topic)
   defp broadcast, do: Phoenix.PubSub.broadcast(Koba.PubSub, @topic, :sandbox_changed)
 
-  def engines, do: @engines
+  @doc "The engines of this computer. The virtual machine engine is there only when it is installed."
+  def engines, do: @engines ++ List.wrap(Machines.engine())
 
   def list(limit \\ 20),
     do: Repo.all(from c in Comparison, order_by: [desc: c.started_at], limit: ^limit)
@@ -50,7 +52,7 @@ defmodule Koba.Sandbox.Comparisons do
   server.
   """
   def start(fields) do
-    engine = if fields["engine"] in @engines, do: fields["engine"], else: "worktree"
+    engine = if fields["engine"] in engines(), do: fields["engine"], else: "worktree"
     ticket = String.trim(to_string(fields["ticket"] || ""))
 
     with true <-
@@ -96,7 +98,7 @@ defmodule Koba.Sandbox.Comparisons do
      }}
   end
 
-  defp input("worktree", fields, ticket) do
+  defp input(engine, fields, ticket) do
     repository = to_string(fields["repository"] || "")
     task = String.trim(to_string(fields["task"] || ""))
     names = fields["candidates"] |> to_string() |> String.split(~r/[\s,]+/, trim: true)
@@ -112,9 +114,9 @@ defmodule Koba.Sandbox.Comparisons do
          {:ok, control} <- revision(clone, blank(fields["control"]) || default),
          {:ok, revisions} <- revisions(clone, names) do
       candidates =
-        [%{id: "control", patch: "control", engine: "worktree"}] ++
+        [%{id: "control", patch: "control", engine: engine}] ++
           for {_revision, index} <- Enum.with_index(revisions, 1),
-              do: %{id: "candidate-#{index}", patch: "candidate-#{index}", engine: "worktree"}
+              do: %{id: "candidate-#{index}", patch: "candidate-#{index}", engine: engine}
 
       sources =
         Map.new([
@@ -128,7 +130,7 @@ defmodule Koba.Sandbox.Comparisons do
            ticket: ticket,
            revision: control,
            fixture: "the tests of #{String.slice(repository, 0, 100)}",
-           image: "sha256:" <> host_digest(),
+           image: "sha256:" <> if(engine == "worktree", do: host_digest(), else: image_digest()),
            seed: number(fields["seed"], 1..100_000, 1_000),
            plan: task,
            host: host(),
@@ -136,7 +138,7 @@ defmodule Koba.Sandbox.Comparisons do
            cpu: System.schedulers_online(),
            memory_bytes: number(fields["memory"], 64..1_048_576, 8_192) * 1_048_576,
            storage_bytes: number(fields["storage"], 16..1_048_576, 4_096) * 1_048_576,
-           network: "host",
+           network: if(engine == "worktree", do: "host", else: "guest"),
            cache: "cold then warm",
            timeout_ms: number(fields["minutes"], 1..60, 20) * 60_000,
            rounds: number(fields["rounds"], 2..10, 2)
@@ -183,6 +185,26 @@ defmodule Koba.Sandbox.Comparisons do
 
     :crypto.hash(:sha256, "#{:erlang.system_info(:system_architecture)} #{mise}")
     |> Base.encode16(case: :lower)
+  end
+
+  # The digest of the image of the guests. Tart keeps a pulled image in a folder with the name of its digest.
+  # For another engine, the digest is the one of the names of the engine and of its image.
+  defp image_digest do
+    engine = Koba.Sandbox.Engine.current()
+
+    image =
+      if engine == Koba.Sandbox.Tart,
+        do: engine.image(),
+        else: "#{engine.name()} #{engine.image()}"
+
+    path = Path.join([Work.home(), ".tart", "cache", "OCIs", String.replace(image, ":", "/")])
+
+    with {:ok, target} <- File.read_link(path),
+         [_, digest] <- Regex.run(~r/sha256:([0-9a-f]{64})\z/, target) do
+      digest
+    else
+      _ -> :crypto.hash(:sha256, image) |> Base.encode16(case: :lower)
+    end
   end
 
   defp number(text, range, default) do
@@ -241,14 +263,14 @@ defmodule Koba.Sandbox.Comparisons do
     Task.Supervisor.start_child(Koba.Work.Programs, fn ->
       # One process for one comparison. A second one ends at once.
       if :global.register_name({__MODULE__, comparison.id}, self()) == :yes do
-        if comparison.engine == "worktree" do
+        if comparison.engine != "synthetic" do
           {:ok, clone} = Work.folder(comparison.repository)
+          input = %{clone: clone, sources: comparison.sources, task: comparison.task}
 
-          Worktree.prepare(plan.key, %{
-            clone: clone,
-            sources: comparison.sources,
-            task: comparison.task
-          })
+          if comparison.engine == "worktree",
+            do: Worktree.prepare(plan.key, input),
+            else:
+              MachineTrial.prepare(plan.key, Map.put(input, :repository, comparison.repository))
         end
 
         trials(comparison.id, plan, provider(comparison.engine))
@@ -258,6 +280,7 @@ defmodule Koba.Sandbox.Comparisons do
 
   defp provider("synthetic"), do: Synthetic
   defp provider("worktree"), do: Worktree
+  defp provider(_machine_engine), do: MachineTrial
 
   # One trial at a time, and each result goes to the database before the next trial starts. One failure
   # does not stop the others.
@@ -335,7 +358,7 @@ defmodule Koba.Sandbox.Comparisons do
     do: {:error, "Select a candidate after the last trial of the comparison."}
 
   # The difference of the candidate from the control, as a text that stays after the clean-up.
-  defp patch(%Comparison{engine: "worktree"} = comparison, candidate) do
+  defp patch(%Comparison{engine: engine} = comparison, candidate) when engine != "synthetic" do
     with {:ok, clone} <- Work.folder(comparison.repository),
          {text, 0} <-
            git(clone, ["diff", comparison.sources["control"], comparison.sources[candidate]]) do
@@ -352,8 +375,8 @@ defmodule Koba.Sandbox.Comparisons do
     do: "Synthetic data. The candidate #{candidate} has no real patch."
 
   @doc "The difference of a candidate from the control now, for the page. Nil for the control."
-  def difference(%Comparison{engine: "worktree"} = comparison, candidate)
-      when candidate != "control" do
+  def difference(%Comparison{engine: engine} = comparison, candidate)
+      when candidate != "control" and engine != "synthetic" do
     with {:ok, clone} <- Work.folder(comparison.repository),
          {text, 0} <-
            git(clone, [

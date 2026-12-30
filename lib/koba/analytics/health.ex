@@ -4,7 +4,8 @@ defmodule Koba.Analytics.Health do
 
   A read is one GET of one page. It says if the application answers, and it is not a delivery fact: the
   reads are in their own table of the analytics file. The file has no address, only a short hash of it.
-  A project without a health page, or without a read, has the result "not known".
+  A project with a health page and without a read has the result "not known". When no project names a
+  health page, Koba makes no read and no table, and the page says so.
   Koba has no read of a user-visible check, so that result is always "not known".
   """
   alias Koba.Analytics.Store
@@ -57,6 +58,7 @@ defmodule Koba.Analytics.Health do
   @doc """
   Read the pages when a read is due, save the reads, and give one entry for each project with a page.
   An error never stops the sample of the delivery facts: the entry then says "not known".
+  An empty list says that no project names a health page. Nil says that Koba could not find that out.
   """
   def sample(%{config: config, workspace: workspace} = args, now) do
     targets = args.health.() |> Enum.filter(&target?/1) |> Enum.take(@max_pages)
@@ -76,9 +78,9 @@ defmodule Koba.Analytics.Health do
     |> Enum.sort()
     |> Enum.map(fn {repository, pages} -> entry(repository, pages, rows) end)
   rescue
-    _ -> []
+    _ -> nil
   catch
-    :exit, _ -> []
+    :exit, _ -> nil
   end
 
   defp target?(%{repository: repository, address: address, page: page}),

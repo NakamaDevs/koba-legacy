@@ -446,7 +446,12 @@ defmodule KobaWeb.TaskLive do
       else
         [
           {"Tokens in and out", "#{numbers.input_tokens} / #{numbers.output_tokens}"},
-          {"Cost at API prices", "$#{:erlang.float_to_binary(numbers.cost / 1, decimals: 2)}"}
+          # One function decides this text: a subscription shows tokens, and never money (#168).
+          {"Use of the sessions",
+           Koba.RunsReview.Usage.cost_text([
+             {get_in(run.result || %{}, ["usage", "payment"]), numbers.cost,
+              numbers.input_tokens + numbers.output_tokens}
+           ])}
         ]
       end
   end

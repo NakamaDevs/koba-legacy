@@ -15,6 +15,7 @@ defmodule Koba.Delivery.Slow do
   import Ecto.Query, only: [from: 2]
 
   alias Koba.{Repo, Workspace}
+  alias Koba.RunsReview.Usage
   alias Koba.Work.{Attempt, Run}
 
   @weeks 4
@@ -106,6 +107,9 @@ defmodule Koba.Delivery.Slow do
       state: attempt.state,
       model: attempt.model || attempt.asked_model,
       cost: attempt.cost || 0.0,
+      payment: attempt.payment,
+      tokens_in: attempt.tokens_in,
+      tokens_out: attempt.tokens_out,
       started_at: attempt.started_at,
       finished_at: attempt.finished_at,
       commit: proof["commit"],
@@ -160,7 +164,9 @@ defmodule Koba.Delivery.Slow do
       second_try: second_try(timed),
       corrections: sum(for {%{kind: "fix"}, seconds} <- timed, do: seconds),
       small_on_large: small_on_large(attempts),
-      cost: attempts |> Enum.map(& &1.cost) |> Enum.sum() |> Float.round(2)
+      cost: attempts |> Enum.map(& &1.cost) |> Enum.sum() |> Float.round(2),
+      # One function decides this text: a subscription shows tokens, and never money (#168).
+      use: attempts |> Usage.parts() |> Usage.cost_text()
     }
   end
 
@@ -235,6 +241,7 @@ defmodule Koba.Delivery.Slow do
         attempts: length(list),
         steps: list |> Enum.map(& &1.step) |> Enum.uniq() |> Enum.sort(),
         cost: list |> Enum.map(& &1.cost) |> Enum.sum() |> Float.round(2),
+        use: list |> Usage.parts() |> Usage.cost_text(),
         seconds: sum(for attempt <- list, seconds = seconds(attempt), do: seconds)
       }
     end
@@ -405,7 +412,7 @@ defmodule Koba.Delivery.Slow do
               title: "Small steps used a large model",
               numbers:
                 "#{row.attempts} attempts of the steps #{Enum.join(row.steps, ", ")} used a large model. " <>
-                  "They cost $#{row.cost} and #{duration(seconds)}.",
+                  "Their use: #{row.use}. Their time: #{duration(seconds)}.",
               cause:
                 "These steps read little and decide little, and the profile gives them the largest model.",
               correction:

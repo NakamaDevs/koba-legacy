@@ -247,6 +247,66 @@ defmodule Koba.Analytics.Store do
     _ -> {:error, :database}
   end
 
+  @doc """
+  Give the rows of the name `old` the workspace ID `new` (#122). The file of a Koba from before the change
+  has the old name in each row. A row that the new ID already has is not made again.
+  """
+  def rename(config, old, new) do
+    old = value(old)
+    new = value(new)
+
+    moves =
+      Enum.map_join(
+        [
+          {"facts", ~w(repository number run attempt)},
+          {"repairs", ~w(repository origin step)},
+          {"health", ~w(repository page observed_at)}
+        ],
+        " ",
+        fn {table, keys} ->
+          same = Enum.map_join(keys, " AND ", &"n.#{&1}=o.#{&1}")
+
+          "DELETE FROM #{table} AS o WHERE o.workspace=#{old} AND EXISTS " <>
+            "(SELECT 1 FROM #{table} AS n WHERE n.workspace=#{new} AND #{same}); " <>
+            "UPDATE #{table} SET workspace=#{new} WHERE workspace=#{old};"
+        end
+      )
+
+    sql =
+      @table <>
+        @metadata <>
+        @health <>
+        Koba.Analytics.Repairs.table() <>
+        "BEGIN TRANSACTION; " <> moves <> " COMMIT; SELECT 1 AS ok;"
+
+    with {:ok, _} <- execute(config, sql, false), do: :ok
+  rescue
+    _ -> {:error, :database}
+  end
+
+  @doc """
+  The facts of `default` that are of the same attempts as `facts` get the workspace ID of their run (#122).
+  So a replay makes no second row for an attempt of a different workspace.
+  """
+  def move(_config, _default, []), do: :ok
+
+  def move(config, default, facts) do
+    values =
+      Enum.map_join(facts, ",", fn fact ->
+        "(" <> Enum.map_join([fact.workspace, fact.run, fact.attempt], ",", &value/1) <> ")"
+      end)
+
+    sql =
+      "BEGIN TRANSACTION; UPDATE facts AS f SET workspace=v.workspace FROM (VALUES #{values}) AS v(workspace, run, attempt) " <>
+        "WHERE f.workspace=#{value(default)} AND f.run=v.run AND f.attempt=v.attempt AND NOT EXISTS " <>
+        "(SELECT 1 FROM facts AS n WHERE n.workspace=v.workspace AND n.repository=f.repository AND n.number=f.number " <>
+        "AND n.run=f.run AND n.attempt=f.attempt); COMMIT; SELECT 1 AS ok;"
+
+    with {:ok, _} <- execute(config, @table <> @metadata <> sql, false), do: :ok
+  rescue
+    _ -> {:error, :database}
+  end
+
   @doc "Adds the newer columns to an older file, so a read of it does not fail."
   def prepare(config) do
     with {:ok, _} <- execute(config, @table <> @metadata <> "SELECT 1 AS ok;", false), do: :ok

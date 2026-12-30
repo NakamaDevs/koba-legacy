@@ -24,12 +24,13 @@ defmodule Koba.RunsReview.Judge do
         "type" => "array",
         "items" => %{
           "type" => "object",
-          "required" => ["key", "cause", "proof", "sure"],
+          "required" => ["key", "cause", "proof", "sure", "same_as"],
           "properties" => %{
             "key" => %{"type" => "string"},
             "cause" => %{"type" => "string", "enum" => @causes},
             "proof" => %{"type" => "string"},
-            "sure" => %{"type" => "string", "enum" => ["low", "medium", "high"]}
+            "sure" => %{"type" => "string", "enum" => ["low", "medium", "high"]},
+            "same_as" => %{"type" => "string"}
           }
         }
       }
@@ -56,7 +57,14 @@ defmodule Koba.RunsReview.Judge do
   - "not known": the evidence does not show the cause.
 
   "proof" says in one or two plain sentences what in the evidence shows the cause. "sure" says how sure you are.
-  Use only the evidence. Return each key one time. Do not repeat keys, tokens, or paths of a computer.
+
+  One cause can show in more than one step. The message can have <known>: groups that have a cause already.
+  "same_as": when one correction ends this group and another group of <data> or of <known>, because they have
+  the same root cause, give the key of that other group. For groups of <data> with one cause, give the key of
+  the first of them in each of the others. Otherwise give an empty text. The same kind of cause is not enough:
+  the defect must be the same one.
+
+  Use only the evidence. Return each key one time. Do not repeat tokens or paths of a computer.
   """
 
   def causes, do: @causes
@@ -67,22 +75,44 @@ defmodule Koba.RunsReview.Judge do
       ["--json-schema", Jason.encode!(@schema), "--system-prompt", @system]
   end
 
-  @doc "Gives `{:ok, answers by key, cost}` or `{:error, text}`."
-  def ask(model, groups) do
+  @doc """
+  Gives `{:ok, answers by key, cost}` or `{:error, text}`. `known` has the groups that have a cause already.
+  An answer keeps `same_as` only when it is the key of another group of the message.
+  """
+  def ask(model, groups, known \\ []) do
     data = for group <- groups, do: evidence(group)
 
+    before =
+      for group <- known do
+        %{
+          key: group.key,
+          what: group.title,
+          step: group.step,
+          cause: group.cause,
+          proof: group.proof
+        }
+      end
+
     text =
-      "Say the cause of each group.\n\n<data>\n#{Jason.encode!(data, pretty: true)}\n</data>\n"
+      "Say the cause of each group.\n\n<data>\n#{Jason.encode!(data, pretty: true)}\n</data>\n" <>
+        if(before == [],
+          do: "",
+          else: "\n<known>\n#{Jason.encode!(before, pretty: true)}\n</known>\n"
+        )
 
     case "runs"
          |> Model.name("review")
-         |> Model.run(command(model), text, timeout: 300)
+         |> Model.run(command(model), text, timeout: 300, env: Koba.Work.environment())
          |> Planner.answer("groups") do
       {:ok, %{"groups" => answers}, cost} ->
         keys = Enum.map(groups, & &1.key)
+        all = keys ++ Enum.map(known, & &1.key)
 
-        {:ok, for(%{"key" => key} = answer <- answers, key in keys, into: %{}, do: {key, answer}),
-         cost}
+        {:ok,
+         for %{"key" => key} = answer <- answers, key in keys, into: %{} do
+           same = answer["same_as"]
+           {key, Map.put(answer, "same_as", if(same in all and same != key, do: same))}
+         end, cost}
 
       {:error, text} ->
         {:error, text}

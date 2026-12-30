@@ -9,6 +9,7 @@ defmodule Koba.Work.Metrics do
   import Ecto.Query, only: [from: 2]
 
   alias Koba.Repo
+  alias Koba.RunsReview.Usage
   alias Koba.Work.{Attempt, PageTimes, Question, QueueLine, Run}
 
   @days 30
@@ -34,6 +35,8 @@ defmodule Koba.Work.Metrics do
   failure that a later good attempt of the run ended. It is unattended when no question and no word
   of the owner came between them. `page` has the mean and the slowest time of a page in this time, and
   `cost` the dollars at API prices that the attempts of these runs recorded. Each is nil without a record.
+  `use` and `use_each` have the text of `Koba.RunsReview.Usage.cost_text/1` for all tickets and for one
+  finished ticket, because only an API key pays these dollars.
   """
   def period(from, to) do
     runs =
@@ -47,7 +50,11 @@ defmodule Koba.Work.Metrics do
       from(a in Attempt,
         where: a.run_id in ^runs and not a.old,
         order_by: [a.run_id, a.position],
-        select: map(a, ~w(run_id position step kind state cost started_at finished_at)a)
+        select:
+          map(
+            a,
+            ~w(run_id position step kind state cost payment tokens_in tokens_out started_at finished_at)a
+          )
       )
       |> Repo.all()
       |> Enum.group_by(& &1.run_id)
@@ -79,6 +86,7 @@ defmodule Koba.Work.Metrics do
       page: PageTimes.read(from, to),
       cost: cost(attempts)
     }
+    |> Map.merge(used(attempts, length(finished)))
   end
 
   # An attempt without a cost has 0.0, so a sum of 0 is no record of a cost.
@@ -90,6 +98,17 @@ defmodule Koba.Work.Metrics do
           do: (sum -> sum + (attempt.cost || 0.0))
 
     if sum > 0, do: Float.round(sum, 2)
+  end
+
+  # An attempt without a cost and without tokens is no record of a use.
+  defp used(attempts, finished) do
+    parts = attempts |> Map.values() |> Enum.concat() |> Usage.parts()
+    used? = Enum.any?(parts, fn {_, cost, tokens} -> (cost || 0) > 0 or tokens > 0 end)
+
+    %{
+      use: if(used?, do: Usage.cost_text(parts)),
+      use_each: if(used? and finished > 0, do: parts |> Usage.each(finished) |> Usage.cost_text())
+    }
   end
 
   # For each end of a row of failures of one step: true when Koba ended it without the owner.

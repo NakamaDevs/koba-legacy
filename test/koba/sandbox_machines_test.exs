@@ -1,0 +1,482 @@
+defmodule Koba.SandboxMachinesTest do
+  @moduledoc """
+  The virtual machine of a ticket. See `docs/specs/k118-machine-for-each-ticket.md`.
+
+  No test starts a machine: a function of the test takes the place of the programs `tart` and `smolvm`.
+  """
+  use Koba.DataCase, async: false
+
+  import Koba.ApiFixture, only: [home!: 0]
+
+  alias Koba.Api.Actions
+  alias Koba.Repo
+  alias Koba.Sandbox.{Comparisons, Engine, Machines, Smolvm, Tart}
+  alias Koba.Work.Environment
+
+  setup do
+    home = home!()
+    owner = self()
+    {:ok, machines} = Agent.start_link(fn -> %{} end)
+
+    # A false Tart: it keeps the machines in memory, and sends each command to the test.
+    runner = fn words, options ->
+      send(owner, {:command, words, options})
+
+      case words do
+        ["tart", "clone", "bad-image", _name] ->
+          {"no such image", 1}
+
+        ["tart", "clone", _image, name] ->
+          Agent.update(machines, &Map.put(&1, name, false))
+          {"", 0}
+
+        ["tart", "set" | _] ->
+          {"", 0}
+
+        ["perl", "-MPOSIX", "-e", _script, _log, "tart", "run" | rest] ->
+          Agent.update(machines, &Map.put(&1, List.last(rest), true))
+          {"", 0}
+
+        ["tart", "exec", name, "true"] ->
+          if Agent.get(machines, & &1[name]), do: {"", 0}, else: {"not running", 1}
+
+        # The numbers of the guest: the used memory, and the used disk.
+        ["tart", "exec", _name, "sh", "-c", "free -b" <> _] ->
+          {"250000000\n", 0}
+
+        ["tart", "exec", _name, "sh", "-c", "df -B1" <> _] ->
+          {"4000000000\n", 0}
+
+        ["tart", "exec", "-i", _name, "sh", "-c", "tar " <> _] ->
+          send(owner, {:files, options[:input] && File.exists?(options[:input])})
+          {"", 0}
+
+        ["tart", "exec" | rest] ->
+          {"ran " <> Enum.join(rest, " "), 0}
+
+        ["tart", "stop", name] ->
+          Agent.update(machines, &Map.replace(&1, name, false))
+          {"", 0}
+
+        ["tart", "delete", name] ->
+          Agent.update(machines, &Map.delete(&1, name))
+          {"", 0}
+
+        ["tart", "list" | _] ->
+          rows =
+            for {name, running} <- Agent.get(machines, & &1),
+                do: %{"Name" => name, "Running" => running, "Size" => 2, "Source" => "local"}
+
+          {Jason.encode!([%{"Name" => "other", "Running" => true, "Size" => 9} | rows]), 0}
+      end
+    end
+
+    before = Map.new(~w(tart_installed tart_runner work_databases machine_image)a, &{&1, env(&1)})
+    Application.put_env(:koba, :tart_installed, true)
+    Application.put_env(:koba, :tart_runner, runner)
+    Application.put_env(:koba, :tart_wait, 1)
+    # No test drops a database of a real server.
+    Application.put_env(:koba, :work_databases, [])
+
+    on_exit(fn ->
+      Application.delete_env(:koba, :tart_wait)
+
+      for {name, value} <- before do
+        if value == nil,
+          do: Application.delete_env(:koba, name),
+          else: Application.put_env(:koba, name, value)
+      end
+    end)
+
+    %{home: home, machines: machines}
+  end
+
+  defp env(name), do: Application.get_env(:koba, name)
+  defp row(slot), do: Repo.get(Environment, slot)
+
+  test "K118-AC1 a new machine has a line, a clone of the image, its limits, and its own session" do
+    assert Machines.engine() == "tart"
+    assert {:ok, row} = Machines.create("example/repo", "118", memory_mib: 1024, cpu: 2)
+    name = Machines.machine(row)
+    assert name == "koba-repo-118-1"
+    assert Engine.name?(name)
+
+    assert %{engine: "tart", state: "ready", memory_mib: 1024, repository: "example/repo"} =
+             row(row.slot)
+
+    assert_receive {:command, ["tart", "clone", "ghcr.io/cirruslabs/ubuntu:latest", ^name], _}
+    assert_receive {:command, ["tart", "set", ^name, "--cpu", "2", "--memory", "1024"], _}
+    # The machine starts in a new session, without a window and without a folder of the owner.
+    assert_receive {:command, ["perl", "-MPOSIX", "-e", script, log, "tart", "run" | flags], _}
+    assert script =~ "setsid"
+    assert log =~ ".koba/machines/#{name}.log"
+    assert "--no-graphics" in flags
+    refute Enum.any?(flags, &String.starts_with?(&1, "--dir"))
+    assert_receive {:command, ["tart", "exec", ^name, "true"], _}
+
+    assert [%{engine: "tart", state: "ready", running: true, disk_bytes: 2_000_000_000}] =
+             Machines.list()
+  end
+
+  test "K118-AC2 a command, sleep, wake by a command, and removal" do
+    {:ok, %{slot: slot} = row} = Machines.create("example/repo", "118")
+    name = Machines.machine(row)
+
+    assert {:ok, "ran " <> words, 0} = Machines.command(slot, ["uname", "-r"])
+    assert words == "#{name} uname -r"
+    assert %{state: "ready", used_at: %DateTime{}} = row(slot)
+
+    assert {:ok, %{state: "sleeps"}} = Machines.sleep(slot)
+    assert_receive {:command, ["tart", "stop", ^name], _}
+    assert [%{state: "sleeps", running: false}] = Machines.list()
+
+    # A step wakes the machine.
+    assert {:ok, _, 0} = Machines.command(slot, ["true"])
+    assert [%{state: "ready", running: true}] = Machines.list()
+
+    assert {:ok, %{state: "sleeps"}} = Machines.sleep(slot)
+    assert {:ok, %{state: "ready"}} = Machines.wake(slot)
+
+    assert :ok = Machines.remove(slot)
+    assert_receive {:command, ["tart", "delete", ^name], _}
+    assert row(slot) == nil
+    assert Machines.list() == []
+    assert {:error, "Koba has no environment" <> _} = Machines.sleep(slot)
+  end
+
+  test "K118-AC3 two machines of one ticket have different names and the same ports and database" do
+    {:ok, one} = Machines.create("example/repo", "118")
+    {:ok, two} = Machines.create("example/repo", "118")
+    assert Machines.machine(one) != Machines.machine(two)
+    assert {one.port, one.database} == {two.port, two.database}
+  end
+
+  test "K118-AC4 a failed start leaves no line and no machine", %{machines: machines} do
+    Application.put_env(:koba, :machine_image, "bad-image")
+
+    assert {:error, "Tart could not make the machine (1): no such image"} =
+             Machines.create("example/repo", "118")
+
+    assert Repo.aggregate(Environment, :count) == 0
+    assert Agent.get(machines, & &1) == %{}
+    assert_receive {:command, ["tart", "delete", "koba-repo-118-1"], _}
+  end
+
+  test "K118-AC5 without the engine, Koba says so and makes nothing" do
+    Application.put_env(:koba, :tart_installed, false)
+    assert Machines.engine() == nil
+    assert {:error, text} = Machines.create("example/repo", "118")
+    assert text =~ "No virtual machine engine is installed"
+    assert Repo.aggregate(Environment, :count) == 0
+    refute_received {:command, _, _}
+    assert Comparisons.engines() == ~w(worktree synthetic)
+  end
+
+  test "K118-AC6 the comparisons offer the engine only when it is installed" do
+    assert Comparisons.engines() == ~w(worktree synthetic tart)
+  end
+
+  test "K118-AC13 a trial of a comparison has its own machine, and the machine goes away", ctx do
+    clone = Koba.GitFixture.repository!(Path.join(ctx.home, "clone"), "git@example.test:a/b.git")
+    revision = clone |> Koba.GitFixture.git!(["rev-parse", "HEAD"]) |> String.trim()
+
+    conditions =
+      Map.merge(Koba.Sandbox.fixture(), %{memory_bytes: 1_073_741_824, cpu: 2, timeout_ms: 60_000})
+
+    trial = %{
+      id: String.duplicate("a", 64) <> "-1-control",
+      candidate: %{id: "control", patch: "control", engine: "tart"},
+      conditions: conditions,
+      port: 30_000
+    }
+
+    Koba.Sandbox.MachineTrial.prepare(String.duplicate("a", 64), %{
+      repository: "example/repo",
+      clone: clone,
+      sources: %{"control" => revision},
+      task: "mise run verify"
+    })
+
+    result = Koba.Sandbox.MachineTrial.run(trial)
+    assert %{status: :passed, checks: [%{passed: true}, %{passed: true}]} = result
+    assert [%{revision: ^revision, folder: nil}] = result.artifacts
+
+    assert %{idle_bytes: 250_000_000, disk_bytes: 0, isolation: 1} = result.measurements
+
+    for name <- ~w(cold_us first_us warm_us sleep_us wake_us)a,
+        do: assert(is_integer(result.measurements[name]), "#{name}")
+
+    # The files of the revision go in as a file of the host, and the plan runs in the folder of the guest.
+    assert_received {:files, true}
+
+    assert_received {:command,
+                     ["tart", "set", "koba-repo-gh-1-1", "--cpu", "2", "--memory", "1024"], _}
+
+    assert_received {:command, ["tart", "exec", "koba-repo-gh-1-1", "env", "PORT=30000" | words],
+                     _}
+
+    assert Enum.take(words, -3) == ~w(mise run verify)
+    assert_received {:command, ["tart", "stop", "koba-repo-gh-1-1"], _}
+    assert Repo.aggregate(Environment, :count) == 0
+    assert Agent.get(ctx.machines, & &1) == %{}
+  end
+
+  test "K118-AC7 a machine and a temporary folder without a line are found and removed", ctx do
+    {:ok, kept} = Machines.create("example/repo", "118")
+    Agent.update(ctx.machines, &Map.put(&1, "koba-repo-7-9", true))
+    assert [%{name: "koba-repo-7-9", running: true}] = Machines.leftovers()
+
+    assert {:error, _} = Machines.remove_leftover(Machines.machine(kept))
+    assert {:error, _} = Machines.remove_leftover("other")
+    assert :ok = Machines.remove_leftover("koba-repo-7-9")
+    assert Machines.leftovers() == []
+    assert Map.keys(Agent.get(ctx.machines, & &1)) == [Machines.machine(kept)]
+
+    # The folder of a line stays. A folder without a line, a file, and a link are not the same.
+    root = Path.join([ctx.home, ".koba", "tmp"])
+    File.mkdir_p!(Path.join(root, kept.name))
+    File.mkdir_p!(Path.join(root, "repo_145_5"))
+    File.write!(Path.join([root, "repo_145_5", "file"]), "a")
+    File.write!(Path.join(root, "a_file"), "a")
+    File.ln_s!(ctx.home, Path.join(root, "a_link"))
+
+    assert [%{name: "repo_145_5", changed_at: %DateTime{}}] = Environment.leftovers()
+    assert {:error, _} = Environment.remove_leftover(kept.name)
+    assert {:error, _} = Environment.remove_leftover("a_link")
+    assert {:error, _} = Environment.remove_leftover("../tmp/repo_145_5")
+    assert {:ok, bytes} = Environment.remove_leftover("repo_145_5")
+    assert is_integer(bytes)
+    refute File.exists?(Path.join(root, "repo_145_5"))
+    assert File.dir?(Path.join(root, kept.name))
+    assert File.dir?(ctx.home)
+    assert Environment.leftovers() == []
+  end
+
+  test "K118-AC8 the actions are the fixed messages, and a removal needs confirm" do
+    ticket = %{"repository" => "example/repo", "number" => "118"}
+
+    assert {:ok, %{environment: slot, state: "ready", machine: "koba-repo-118-1"}} =
+             Actions.run("environment_create", ticket)
+
+    fields = %{"environment" => slot}
+    assert {:ok, %{state: "sleeps"}} = Actions.run("environment_sleep", fields)
+    assert {:ok, %{state: "ready"}} = Actions.run("environment_wake", fields)
+    assert {:error, "needs_confirm", _} = Actions.run("environment_remove", fields)
+    assert row(slot)
+
+    assert {:error, "wrong_arguments", _} =
+             Actions.run("environment_sleep", %{"environment" => "koba-repo-118-1; rm"})
+
+    assert {:ok, %{removed: true}} =
+             Actions.run("environment_remove", Map.put(fields, "confirm", true))
+
+    assert row(slot) == nil
+    assert {:error, "not_done", _} = Actions.run("environment_wake", fields)
+
+    assert {:error, "needs_confirm", _} =
+             Actions.run("environment_leftover_remove", %{"leftover" => "repo_1_1"})
+
+    assert {:error, "not_done", _} =
+             Actions.run("environment_leftover_remove", %{
+               "leftover" => "repo_1_1",
+               "confirm" => true
+             })
+  end
+
+  test "K118-AC9 a server makes no machine" do
+    Application.put_env(:koba, :server_mode, Koba.ServerFixture.settings())
+    on_exit(fn -> Application.delete_env(:koba, :server_mode) end)
+    ticket = %{"repository" => "example/repo", "number" => "118"}
+    assert {:error, "no_work_here", _} = Actions.run("environment_create", ticket)
+    assert {:error, _} = Machines.create("example/repo", "118")
+    assert Machines.engine() == nil
+    refute_received {:command, _, _}
+  end
+
+  test "K118-AC10 the engine refuses a name that is not one of Koba" do
+    assert {:error, _} = Tart.remove("ubuntu")
+    assert {:error, _} = Tart.create("koba-a b", %{})
+    assert {_, 126} = Tart.command("other", ["true"])
+    refute_received {:command, _, _}
+    assert Enum.map(Tart.list(), & &1.name) == []
+  end
+
+  describe "the engine smolvm" do
+    setup do
+      owner = self()
+      {:ok, small} = Agent.start_link(fn -> %{} end)
+
+      # A false smolvm: it keeps the state of each machine in memory, and sends each command to the test.
+      runner = fn words, options ->
+        send(owner, {:smolvm, words, options})
+
+        case words do
+          ["smolvm", "machine", "create", "--name", _name, "--image", "bad-image" | _] ->
+            {"image not found", 1}
+
+          ["smolvm", "machine", "create", "--name", name | _] ->
+            Agent.update(small, &Map.put(&1, name, "created"))
+            {"", 0}
+
+          ["smolvm", "machine", "start", "--name", name] ->
+            Agent.update(small, &Map.put(&1, name, "running"))
+            {"", 0}
+
+          ["smolvm", "machine", "pause", "--name", name] ->
+            Agent.update(small, &Map.replace(&1, name, "paused"))
+            {"", 0}
+
+          ["smolvm", "machine", "resume", "--name", name] ->
+            if Agent.get(small, & &1[name]) == "paused" do
+              Agent.update(small, &Map.replace(&1, name, "running"))
+              {"", 0}
+            else
+              {"no saved execution", 1}
+            end
+
+          ["smolvm", "machine", "exec", "--name", name, "--" | rest] ->
+            if Agent.get(small, & &1[name]) == "running",
+              do: {"ran " <> Enum.join(rest, " "), 0},
+              else: {"not running", 1}
+
+          ["smolvm", "machine", "delete", "--name", name, "--force"] ->
+            Agent.update(small, &Map.delete(&1, name))
+            {"", 0}
+
+          ["smolvm", "machine", "ls", "--json"] ->
+            rows = for {name, state} <- Agent.get(small, & &1), do: %{name: name, state: state}
+            {Jason.encode!([%{name: "other", state: "running"} | rows]), 0}
+
+          ["smolvm", "machine", "data-dir", "--name", name] ->
+            {"/machines/#{name}\n", 0}
+
+          ["du", "-sk", "/machines/" <> _] ->
+            {"3000\t/machines\n", 0}
+        end
+      end
+
+      Application.put_env(:koba, :smolvm_installed, true)
+      Application.put_env(:koba, :smolvm_runner, runner)
+      Application.put_env(:koba, :smolvm_wait, 1)
+
+      on_exit(fn ->
+        Application.put_env(:koba, :smolvm_installed, false)
+
+        for name <- ~w(smolvm_runner smolvm_wait machine_hosts smolvm_image)a,
+            do: Application.delete_env(:koba, name)
+      end)
+
+      %{small: small}
+    end
+
+    test "K118-AC14 it is the first engine, and a sleep is a pause that a command resumes" do
+      assert Machines.engine() == "smolvm"
+      assert Machines.engines() == ~w(smolvm tart)
+      assert Comparisons.engines() == ~w(worktree synthetic smolvm)
+
+      assert {:ok, %{slot: slot} = row} =
+               Machines.create("example/repo", "118", memory_mib: 1024, cpu: 2)
+
+      name = Machines.machine(row)
+      assert %{engine: "smolvm", state: "ready", memory_mib: 1024} = row(slot)
+
+      assert_receive {:smolvm,
+                      ["smolvm", "machine", "create", "--name", ^name, "--image", "ubuntu:24.04"] ++
+                        ["--cpus", "2", "--mem", "1024", "--net"], options}
+
+      # The record of use of smolvm is off, and no folder of the owner goes into the guest.
+      assert {"SMOLVM_USAGE", "0"} in options[:env]
+      assert_receive {:smolvm, ["smolvm", "machine", "start", "--name", ^name], _}
+      assert_receive {:smolvm, ["smolvm", "machine", "exec", "--name", ^name, "--", "true"], _}
+      refute_received {:command, ["tart" | _], _}
+
+      assert [%{engine: "smolvm", running: true, disk_bytes: 3_072_000}] = Machines.list()
+
+      assert {:ok, "ran uname -r", 0} = Machines.command(slot, ["uname", "-r"])
+      assert {:ok, %{state: "sleeps"}} = Machines.sleep(slot)
+      assert_receive {:smolvm, ["smolvm", "machine", "pause", "--name", ^name], _}
+      assert [%{state: "sleeps", running: false}] = Machines.list()
+
+      # A step wakes the machine, and its programs go on.
+      assert {:ok, _, 0} = Machines.command(slot, ["true"])
+      assert_receive {:smolvm, ["smolvm", "machine", "resume", "--name", ^name], _}
+      refute_received {:smolvm, ["smolvm", "machine", "start", "--name", ^name], _}
+
+      assert :ok = Machines.remove(slot)
+      assert_receive {:smolvm, ["smolvm", "machine", "delete", "--name", ^name, "--force"], _}
+      assert row(slot) == nil
+      assert Machines.leftovers() == []
+    end
+
+    test "K118-AC15 the guest reaches only the hosts of the list" do
+      Application.put_env(:koba, :machine_hosts, ["example.com", "bad host", "--net"])
+      assert {:ok, _} = Machines.create("example/repo", "118")
+      assert_receive {:smolvm, ["smolvm", "machine", "create" | words], _}
+      assert Enum.take(words, -2) == ["--allow-host", "example.com"]
+      refute "--net" in words
+      refute "bad host" in words
+
+      # An empty list gives no network.
+      Application.put_env(:koba, :machine_hosts, [])
+      assert {:ok, _} = Machines.create("example/repo", "118")
+      assert_receive {:smolvm, ["smolvm", "machine", "create" | words], _}
+      assert List.last(words) == "2048"
+    end
+
+    test "K118-AC16 a machine stays with the engine that made it", ctx do
+      Application.put_env(:koba, :smolvm_installed, false)
+      {:ok, old} = Machines.create("example/repo", "118")
+      assert old.engine == "tart"
+      Application.put_env(:koba, :smolvm_installed, true)
+      {:ok, new} = Machines.create("example/repo", "118")
+      assert new.engine == "smolvm"
+
+      assert {:ok, "ran koba-repo-118-1 uname", 0} = Machines.command(old.slot, ["uname"])
+      assert {:ok, %{state: "sleeps"}} = Machines.sleep(old.slot)
+      assert_receive {:command, ["tart", "stop", "koba-repo-118-1"], _}
+
+      assert Enum.sort(Enum.map(Machines.list(), &{&1.engine, &1.running})) ==
+               [{"smolvm", true}, {"tart", false}]
+
+      # A machine without a line is found in each engine, and its engine removes it.
+      Agent.update(ctx.machines, &Map.put(&1, "koba-repo-7-9", true))
+      Agent.update(ctx.small, &Map.put(&1, "koba-repo-8-9", "paused"))
+
+      assert [{"smolvm", "koba-repo-8-9"}, {"tart", "koba-repo-7-9"}] =
+               Enum.map(Machines.leftovers(), &{&1.engine, &1.name})
+
+      assert :ok = Machines.remove_leftover("koba-repo-8-9")
+      assert :ok = Machines.remove_leftover("koba-repo-7-9")
+      assert Machines.leftovers() == []
+      assert :ok = Machines.remove(old.slot)
+      assert :ok = Machines.remove(new.slot)
+      assert Agent.get(ctx.machines, & &1) == %{}
+      assert Agent.get(ctx.small, & &1) == %{}
+
+      # Without its program, Koba keeps the line and says why.
+      {:ok, kept} = Machines.create("example/repo", "118")
+      Application.put_env(:koba, :smolvm_installed, false)
+      assert {:error, "Its engine is not installed" <> _} = Machines.sleep(kept.slot)
+      assert row(kept.slot)
+    end
+
+    test "K118-AC17 a failed start leaves no line and no machine, and a wrong name does nothing",
+         ctx do
+      Application.put_env(:koba, :smolvm_image, "bad-image")
+
+      assert {:error, "smolvm could not make the machine (1): image not found"} =
+               Machines.create("example/repo", "118")
+
+      assert Repo.aggregate(Environment, :count) == 0
+      assert Agent.get(ctx.small, & &1) == %{}
+
+      assert_receive {:smolvm, ["smolvm", "machine", "delete", "--name", "koba-repo-118-1" | _],
+                      _}
+
+      assert {:error, _} = Smolvm.remove("ubuntu")
+      assert {:error, _} = Smolvm.create("koba-a b", %{})
+      assert {_, 126} = Smolvm.command("other", ["true"])
+      assert Enum.map(Smolvm.list(), & &1.name) == []
+    end
+  end
+end

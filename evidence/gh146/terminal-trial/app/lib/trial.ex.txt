@@ -1,0 +1,160 @@
+defmodule Trial.Application do
+  use Application
+
+  def start(_type, _args) do
+    Application.put_env(:trial, Trial.Endpoint,
+      http: [ip: {127, 0, 0, 1}, port: 4877],
+      adapter: Bandit.PhoenixAdapter,
+      server: true,
+      check_origin: false,
+      secret_key_base: String.duplicate("t", 64),
+      live_view: [signing_salt: "trialsalt"],
+      render_errors: [formats: [html: Trial.ErrorHTML]],
+      pubsub_server: Trial.PubSub
+    )
+
+    Supervisor.start_link([{Phoenix.PubSub, name: Trial.PubSub}, Trial.Endpoint],
+      strategy: :one_for_one
+    )
+  end
+end
+
+defmodule Trial.ErrorHTML do
+  def render(template, _), do: Phoenix.Controller.status_message_from_template(template)
+end
+
+defmodule Trial.Layouts do
+  use Phoenix.Component
+
+  def root(assigns) do
+    ~H"""
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="csrf-token" content={Plug.CSRFProtection.get_csrf_token()} />
+        <script defer src="/app.js"></script>
+      </head>
+      <body style="margin:0">{@inner_content}</body>
+    </html>
+    """
+  end
+end
+
+defmodule Trial.Rex do
+  def session, do: System.fetch_env!("TRIAL_SESSION")
+  def block, do: System.fetch_env!("TRIAL_BLOCK")
+
+  def capture(format \\ nil) do
+    args = ["capture", "-s", session(), "-b", block(), "--trim"]
+    args = if format, do: args ++ ["--format=#{format}"], else: args
+    {text, 0} = System.cmd("rex", args, stderr_to_stdout: true)
+    text
+  end
+end
+
+# Option A: the README pattern of the package. The LiveView owns the terminal and the PTY.
+defmodule Trial.TermLive do
+  use Phoenix.LiveView
+
+  @names ~w(echo keys ticks beat)
+
+  def mount(params, _session, socket) do
+    {:ok, term} = Ghostty.Terminal.start_link(cols: 80, rows: 24)
+    {:ok, assign(socket, term: term, pty: nil, cmd: script(params["cmd"] || "echo"))}
+  end
+
+  def render(assigns) do
+    ~H"""
+    <.live_component module={Ghostty.LiveTerminal.Component} id="term" term={@term} pty={@pty} fit={true} autofocus={true} />
+    """
+  end
+
+  def handle_info({:terminal_ready, "term", cols, rows}, %{assigns: %{pty: nil}} = socket) do
+    {:ok, pty} =
+      Ghostty.PTY.start_link(cmd: "/bin/sh", args: [socket.assigns.cmd], cols: cols, rows: rows)
+
+    {:noreply, assign(socket, pty: pty)}
+  end
+
+  def handle_info({:terminal_ready, _, _, _}, socket), do: {:noreply, socket}
+
+  def handle_info({:data, data}, socket) do
+    Ghostty.Terminal.write(socket.assigns.term, data)
+    send_update(Ghostty.LiveTerminal.Component, id: "term", refresh: true)
+    {:noreply, socket}
+  end
+
+  def handle_info(_, socket), do: {:noreply, socket}
+
+  defp script(name) when name in @names, do: Path.join([File.cwd!(), "scripts", name <> ".sh"])
+end
+
+# Option B: a copy of the present read of Koba. One click, one `rex capture`, the last 45 lines.
+# With `?ms=N` the page reads again each N milliseconds (the possible small change).
+defmodule Trial.InspectLive do
+  use Phoenix.LiveView
+
+  def mount(params, _session, socket) do
+    ms = params["ms"] && String.to_integer(params["ms"])
+    if ms && connected?(socket), do: Process.send_after(self(), :read, 0)
+    {:ok, assign(socket, screen: nil, ms: ms)}
+  end
+
+  def render(assigns) do
+    ~H"""
+    <button id="show" phx-click="screen">Show the terminal</button>
+    <button :for={key <- ~w(1 2 3 4 up down enter escape)} phx-click="key" phx-value-key={key} data-key={key}>{key}</button>
+    <pre :if={@screen} data-screen style="font-size:12px"><code>{@screen}</code></pre>
+    """
+  end
+
+  def handle_event("screen", _, socket), do: {:noreply, read(socket)}
+
+  def handle_event("key", %{"key" => key}, socket) do
+    System.cmd("rex", ["send-key", "-s", Trial.Rex.session(), "-b", Trial.Rex.block(), key])
+    Process.send_after(self(), :once, 700)
+    {:noreply, socket}
+  end
+
+  def handle_info(:once, socket), do: {:noreply, read(socket)}
+
+  def handle_info(:read, socket) do
+    Process.send_after(self(), :read, socket.assigns.ms)
+    {:noreply, read(socket)}
+  end
+
+  defp read(socket) do
+    text = Trial.Rex.capture() |> String.split("\n") |> Enum.take(-45) |> Enum.join("\n")
+    assign(socket, screen: text)
+  end
+end
+
+defmodule Trial.Router do
+  use Phoenix.Router
+  import Phoenix.LiveView.Router
+
+  pipeline :browser do
+    plug :accepts, ["html"]
+    plug :fetch_session
+    plug :put_root_layout, html: {Trial.Layouts, :root}
+    plug :protect_from_forgery
+  end
+
+  scope "/" do
+    pipe_through :browser
+    live "/term", Trial.TermLive
+    live "/inspect", Trial.InspectLive
+  end
+end
+
+defmodule Trial.Endpoint do
+  use Phoenix.Endpoint, otp_app: :trial
+
+  @session [store: :cookie, key: "_trial", signing_salt: "trial123"]
+  socket "/live", Phoenix.LiveView.Socket, websocket: [connect_info: [session: @session]]
+  plug Plug.Static, at: "/", from: {:trial, "priv/static"}, only: ~w(app.js)
+  plug Plug.Session, @session
+  plug Trial.Router
+end

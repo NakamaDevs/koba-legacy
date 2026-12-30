@@ -70,22 +70,49 @@ defmodule Koba.RunsReview.Usage do
   @doc """
   The one text for the use of sessions, for each page, the API and the command. It gets a list of
   `{payment, dollars at API prices, tokens}`. A subscription shows tokens and never money. An API key shows its
-  dollars. When Koba does not know what pays, it shows the price of the API and says so.
+  dollars. A part without a record of its payment gets the payment of the account when a subscription pays
+  for the account (`account/0`), so the price of the API is never money there. When Koba does not know what
+  pays, it shows the price of the API and says so.
   """
-  def cost_text([]), do: "no model"
+  def cost_text(parts, account \\ nil)
+  def cost_text([], _account), do: "no model"
 
-  def cost_text(parts) do
+  def cost_text(parts, account) do
     sums =
-      Enum.reduce(parts, %{}, fn {payment, cost, tokens}, sums ->
-        kind = if payment in ["subscription", "API key"], do: payment, else: @unknown
-
-        Map.update(sums, kind, {cost || 0.0, tokens || 0}, fn {costs, all} ->
+      parts
+      |> with_account(account)
+      |> Enum.reduce(%{}, fn {payment, cost, tokens}, sums ->
+        Map.update(sums, payment, {cost || 0.0, tokens || 0}, fn {costs, all} ->
           {costs + (cost || 0.0), all + (tokens || 0)}
         end)
       end)
 
     for(kind <- ["subscription", "API key", @unknown], sum = sums[kind], do: one(kind, sum))
     |> Enum.join(" + ")
+  end
+
+  # Koba asks for the payment of the account only when a part has no record.
+  defp with_account(parts, account) do
+    parts =
+      for {payment, cost, tokens} <- parts do
+        {if(payment in ["subscription", "API key"], do: payment, else: @unknown), cost, tokens}
+      end
+
+    if Enum.any?(parts, &(elem(&1, 0) == @unknown)) and (account || account()) == "subscription",
+      do: for({payment, cost, tokens} <- parts, do: {known(payment), cost, tokens}),
+      else: parts
+  end
+
+  defp known(@unknown), do: "subscription"
+  defp known(payment), do: payment
+
+  @doc "The parts of `cost_text/1` for one of `count` equal pieces, for example for one finished ticket."
+  def each(parts, count) when count > 0 do
+    for {payment, list} <- Enum.group_by(parts, &elem(&1, 0)) do
+      cost = list |> Enum.map(&(elem(&1, 1) || 0.0)) |> Enum.sum()
+      tokens = list |> Enum.map(&(elem(&1, 2) || 0)) |> Enum.sum()
+      {payment, cost / count, div(tokens, count)}
+    end
   end
 
   defp one("subscription", {_cost, 0}), do: "tokens #{@unknown}, a subscription pays"
@@ -100,7 +127,8 @@ defmodule Koba.RunsReview.Usage do
   @doc "What the tries of agents used, for `cost_text/1`. A program has no session."
   def parts(attempts) do
     for attempt <- attempts, attempt.kind in ~w(claude fix) do
-      {attempt.payment, attempt.cost, (attempt.tokens_in || 0) + (attempt.tokens_out || 0)}
+      {Map.get(attempt, :payment), attempt.cost,
+       (Map.get(attempt, :tokens_in) || 0) + (Map.get(attempt, :tokens_out) || 0)}
     end
   end
 

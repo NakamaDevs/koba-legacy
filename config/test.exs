@@ -73,3 +73,6 @@ config :koba, walkthrough_needed: false
 
 # A busy computer must not change what the tests see.
 config :koba, :work_measure, %{load: 0.0, processor: 0}
+
+# No test starts a virtual machine. A test of the engine gives its own function. See `Koba.Sandbox.Tart`.
+config :koba, tart_installed: false, smolvm_installed: false

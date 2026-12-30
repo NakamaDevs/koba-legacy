@@ -1,0 +1,14 @@
+defmodule Trial.MixProject do
+  use Mix.Project
+  def project, do: [app: :trial, version: "0.1.0", elixir: "~> 1.18", deps: deps()]
+  def application, do: [extra_applications: [:logger], mod: {Trial.Application, []}]
+  defp deps do
+    [
+      {:phoenix, "~> 1.8"},
+      {:phoenix_live_view, "~> 1.1"},
+      {:bandit, "~> 1.5"},
+      {:jason, "~> 1.4"},
+      {:ghostty, "0.5.0"}
+    ]
+  end
+end

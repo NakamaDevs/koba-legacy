@@ -21,6 +21,9 @@ defmodule Koba.Analytics.Repairs do
   );
   """
 
+  @doc "The SQL that makes the table of the repairs."
+  def table, do: @table
+
   @doc "`superseded` has the SQL values of the source attempts that a new comparison can replace."
   def sql(workspace, superseded \\ []) do
     @table <>
@@ -50,6 +53,12 @@ defmodule Koba.Analytics.Repairs do
       GROUP BY workspace, repository, origin, step HAVING count(*) = 10;
 
       #{replace(superseded)}
+      -- A repair from before the facts had a revision gets the one of its attempt (#145).
+      UPDATE repairs AS r SET revision = f.revision FROM facts AS f
+      WHERE r.workspace = #{workspace} AND r.revision IS NULL AND f.revision IS NOT NULL
+        AND f.workspace = r.workspace AND f.repository = r.repository AND f.run = r.run
+        AND f.attempt = r.attempt;
+
       INSERT INTO repairs (workspace, repository, origin, step, number, run, attempt, revision,
         first_at, last_at, baseline_seconds, observed_seconds)
       SELECT workspace, repository, origin, step, number, run, attempt, revision,

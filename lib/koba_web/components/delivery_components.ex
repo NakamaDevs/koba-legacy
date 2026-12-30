@@ -251,8 +251,7 @@ defmodule KobaWeb.DeliveryComponents do
         repairs: repairs,
         steps: steps,
         outcomes: measurements && measurements[:outcomes],
-        health:
-          Koba.Delivery.scoped((measurements && measurements[:health]) || [], assigns.repository)
+        health: health(measurements && measurements[:health], assigns.repository)
       )
 
     ~H"""
@@ -318,11 +317,11 @@ defmodule KobaWeb.DeliveryComponents do
         </div>
       </dl>
       <dl :if={@data} id="work-health" class="mt-2 space-y-1 border-t pt-2 tabular-nums">
-        <div :if={@health == []} class="flex flex-wrap justify-between gap-1">
-          <dt>Application health</dt><dd>Not known</dd>
+        <div :if={is_binary(@health)} class="flex flex-wrap justify-between gap-1">
+          <dt>Application health</dt><dd>{@health}</dd>
         </div>
         <div
-          :for={entry <- @health}
+          :for={entry <- if(is_list(@health), do: @health, else: [])}
           data-health={entry.repository}
           class="flex flex-wrap justify-between gap-1"
         >
@@ -398,7 +397,12 @@ defmodule KobaWeb.DeliveryComponents do
             navigate={repair_path(r)}
             class="flex min-h-11 flex-wrap items-center justify-between gap-1 py-1 hover:underline"
           >
-            <span class="min-w-0 [overflow-wrap:anywhere]">{r.repository} #{r.number} · Step {r.step}</span>
+            <span class="min-w-0 [overflow-wrap:anywhere]">
+              {r.repository} #{r.number} · Step {r.step}<span
+                :if={is_binary(r[:revision])}
+                data-repair-revision={r.revision}
+              > · Commit {String.slice(r.revision, 0, 7)}</span>
+            </span>
             <span class="tabular-nums">{time(r.baseline_seconds)} → {time(r.observed_seconds)} · {status_text(
               r.status
             )}</span>
@@ -458,6 +462,17 @@ defmodule KobaWeb.DeliveryComponents do
   defp step_failures(step), do: step.failures
 
   defp percent(rate), do: "#{Float.round(rate * 100, 1)}%"
+
+  # No read is possible when no `koba.json` names a health page. That is not the same as a read that failed.
+  defp health(entries, repository) when is_list(entries) do
+    case {entries, Koba.Delivery.scoped(entries, repository)} do
+      {[], _} -> "No project names a health page"
+      {_, []} -> "No selected project names a health page"
+      {_, scoped} -> scoped
+    end
+  end
+
+  defp health(_unknown, _repository), do: "Not known"
 
   defp health_text(%{healthy: nil}), do: "Not known"
 

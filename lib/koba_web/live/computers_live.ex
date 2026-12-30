@@ -4,6 +4,8 @@ defmodule KobaWeb.ComputersLive do
 
   alias Koba.Computers
   alias Koba.Computers.{Connections, Inventory, Recovery}
+  alias Koba.Sandbox.Machines
+  alias Koba.Work.Environment
 
   @page 25
 
@@ -11,12 +13,14 @@ defmodule KobaWeb.ComputersLive do
   def mount(_params, _session, socket) do
     if connected?(socket) do
       Computers.subscribe()
+      Machines.subscribe()
       Process.send_after(self(), :inventory_age, :timer.minutes(1))
     end
 
     {:ok,
      socket
      |> assign(page_title: "Computers", adding?: false, code: nil, form: form())
+     |> assign(busy: nil, environment_form: to_form(%{"repository" => "", "number" => ""}))
      |> assign(target_filter: %{"root" => "", "q" => ""}, target_limit: @page)
      |> stream_configure(:targets, dom_id: &target_id/1)
      |> load()}
@@ -31,7 +35,25 @@ defmodule KobaWeb.ComputersLive do
     socket
     |> assign(computers: computers, connected: connected)
     |> assign(recovery: Map.new(computers, &{&1.id, Recovery.page(&1, connected)}))
+    |> environments()
     |> inventory()
+  end
+
+  # A server has no environment: it starts no program, and the worktrees are on other computers.
+  defp environments(%{assigns: %{work: %{server?: true}}} = socket),
+    do: assign(socket, environments: [], leftovers: [], machine_engine: nil, machine_engines: [])
+
+  defp environments(socket) do
+    leftovers =
+      Enum.map(Environment.leftovers(), &Map.put(&1, :kind, "folder")) ++
+        Enum.map(Machines.leftovers(), &Map.put(&1, :kind, "machine"))
+
+    assign(socket,
+      environments: Machines.list(),
+      leftovers: leftovers,
+      machine_engine: Machines.engine(),
+      machine_engines: Machines.engines()
+    )
   end
 
   defp target_id(row),
@@ -75,7 +97,26 @@ defmodule KobaWeb.ComputersLive do
     {:noreply, load(socket)}
   end
 
+  def handle_info(:machines_changed, socket), do: {:noreply, environments(socket)}
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  @impl true
+  def handle_async(:environment, {:ok, result}, socket) do
+    socket = socket |> assign(busy: nil) |> environments()
+
+    case result do
+      {:error, text} -> {:noreply, put_flash(socket, :error, text)}
+      _ -> {:noreply, put_flash(socket, :info, "Done")}
+    end
+  end
+
+  def handle_async(:environment, {:exit, _reason}, socket) do
+    {:noreply,
+     socket
+     |> assign(busy: nil)
+     |> environments()
+     |> put_flash(:error, "Koba could not complete this. Look at the list.")}
+  end
 
   @impl true
   def handle_event("search", params, socket) do
@@ -100,6 +141,33 @@ defmodule KobaWeb.ComputersLive do
   def handle_event(_event, _params, %{assigns: %{work: %{computers?: false}}} = socket),
     do: {:noreply, put_flash(socket, :error, "Koba does not know you, so it changes nothing")}
 
+  def handle_event(event, params, socket)
+      when event in [
+             "environment-create",
+             "environment-sleep",
+             "environment-wake",
+             "environment-remove",
+             "leftover-remove"
+           ] do
+    cond do
+      socket.assigns.work.server? ->
+        {:noreply, put_flash(socket, :error, Koba.ServerMode.text())}
+
+      socket.assigns.busy ->
+        {:noreply,
+         put_flash(socket, :error, "Koba works on an environment now. Wait for its end.")}
+
+      true ->
+        case job(event, params) do
+          {text, job} ->
+            {:noreply, socket |> assign(busy: text) |> start_async(:environment, job)}
+
+          nil ->
+            {:noreply, socket}
+        end
+    end
+  end
+
   def handle_event("open", _params, socket),
     do: {:noreply, assign(socket, adding?: true, code: nil, form: form())}
 
@@ -116,6 +184,38 @@ defmodule KobaWeb.ComputersLive do
         {:noreply, assign(socket, form: form)}
     end
   end
+
+  # The fixed messages of an environment (K34): create, sleep, wake, and remove.
+  defp job("environment-create", %{"repository" => "" <> repository, "number" => "" <> number}),
+    do: {"Koba makes the machine.", fn -> Machines.create(repository, number) end}
+
+  defp job("leftover-remove", %{"name" => "koba-" <> _ = name}),
+    do: {"Koba removes the machine.", fn -> Machines.remove_leftover(name) end}
+
+  defp job("leftover-remove", %{"name" => "" <> name}),
+    do: {"Koba removes the folder.", fn -> Environment.remove_leftover(name) end}
+
+  defp job("environment-" <> word, %{"slot" => "" <> slot}) do
+    case {word, Integer.parse(slot)} do
+      {"sleep", {slot, ""}} -> {"The machine goes to sleep.", fn -> Machines.sleep(slot) end}
+      {"wake", {slot, ""}} -> {"The machine wakes.", fn -> Machines.wake(slot) end}
+      {"remove", {slot, ""}} -> {"Koba removes the machine.", fn -> Machines.remove(slot) end}
+      _ -> nil
+    end
+  end
+
+  defp job(_event, _params), do: nil
+
+  defp state(%{engine: nil}), do: "worktree"
+  defp state(%{running: false, state: state}) when state != "sleeps", do: "stopped outside Koba"
+  defp state(%{state: state}), do: state
+
+  defp size(nil), do: "not known"
+
+  defp size(bytes) when bytes >= 1_073_741_824,
+    do: "#{Float.round(bytes / 1_073_741_824, 1)} GiB"
+
+  defp size(bytes), do: "#{Float.round(bytes / 1_048_576, 1)} MiB"
 
   # The clones that Git gave no complete answer about.
   defp unknown(state) do
@@ -223,6 +323,167 @@ defmodule KobaWeb.ComputersLive do
           </.card_content>
         </.card>
       </div>
+
+      <.card :if={!@work.server?} id="environments">
+        <.card_header>
+          <.card_title class="text-lg">Environments of this computer</.card_title>
+          <.card_description>
+            A worktree with its own database, ports and temporary folder, or a virtual machine with its own
+            kernel. Koba removes the environment of a worktree with the worktree.
+          </.card_description>
+        </.card_header>
+        <.card_content class="space-y-4 text-sm">
+          <p :if={@machine_engine} id="machine-engine">
+            Virtual machine engine: <code>{@machine_engine}</code>. Installed engines: <span id="machine-engines">{Enum.join(@machine_engines, ", ")}</span>.
+            <span :if={@machine_engine == "smolvm"}>
+              Sleep saves the memory and the disk of the machine, and a wake continues its programs.
+            </span>
+            <span :if={@machine_engine != "smolvm"}>
+              Sleep stops the machine and keeps its disk. A wake starts it again from the disk.
+            </span>
+          </p>
+          <p :if={!@machine_engine} id="no-machine-engine" class="text-amber-700 dark:text-amber-400">
+            {Machines.none()}
+          </p>
+          <p :if={@busy} id="environment-busy" role="status" class="text-muted-foreground">{@busy}</p>
+          <p :if={@environments == []} id="environments-empty" class="text-muted-foreground">
+            This computer has no environment.
+          </p>
+          <ul id="environment-rows" class="divide-y">
+            <li
+              :for={row <- @environments}
+              id={"environment-#{row.slot}"}
+              data-state={state(row)}
+              class="grid items-center gap-2 py-3 sm:grid-cols-[1fr_1fr_auto]"
+            >
+              <div class="min-w-0">
+                <p class="font-medium break-all">{row.repository}#{row.number}</p>
+                <p class="break-all text-muted-foreground">
+                  {if row.engine, do: "#{row.engine} machine #{Machines.machine(row)}", else: row.name}
+                  <span :if={row.server}>on {row.server}</span>
+                </p>
+              </div>
+              <div class="min-w-0 text-muted-foreground">
+                <.badge variant="outline">{state(row)}</.badge>
+                <p :if={row.engine}>
+                  RAM limit {row.memory_mib} MiB · disk {size(row.disk_bytes)}
+                </p>
+                <p>
+                  Made {local_time(row.added_at)}<span :if={row.used_at}> · last use {local_time(
+                    row.used_at
+                  )}</span>
+                </p>
+              </div>
+              <div :if={row.engine && @work.computers?} class="flex flex-wrap gap-2 sm:justify-end">
+                <.button
+                  :if={row.state != "sleeps"}
+                  id={"environment-sleep-#{row.slot}"}
+                  size="sm"
+                  variant="outline"
+                  disabled={@busy != nil}
+                  phx-click="environment-sleep"
+                  phx-value-slot={row.slot}
+                >
+                  Sleep
+                </.button>
+                <.button
+                  :if={row.state == "sleeps"}
+                  id={"environment-wake-#{row.slot}"}
+                  size="sm"
+                  variant="outline"
+                  disabled={@busy != nil}
+                  phx-click="environment-wake"
+                  phx-value-slot={row.slot}
+                >
+                  Wake
+                </.button>
+                <.button
+                  id={"environment-remove-#{row.slot}"}
+                  size="sm"
+                  variant="outline"
+                  disabled={@busy != nil}
+                  phx-click="environment-remove"
+                  phx-value-slot={row.slot}
+                  data-confirm="Remove this machine with its disk? Work that is only in the machine goes away."
+                >
+                  Remove
+                </.button>
+              </div>
+            </li>
+          </ul>
+          <.form
+            :if={@machine_engine && @work.computers?}
+            for={@environment_form}
+            id="environment-form"
+            phx-submit="environment-create"
+            class="grid items-end gap-3 border-t pt-4 sm:grid-cols-[1fr_1fr_auto]"
+          >
+            <label class="min-w-0 space-y-1">
+              <span class="font-medium">Repository</span>
+              <.input
+                id="environment-repository"
+                field={@environment_form[:repository]}
+                placeholder="owner/name"
+                maxlength="201"
+                required
+              />
+            </label>
+            <label class="min-w-0 space-y-1">
+              <span class="font-medium">Ticket</span>
+              <.input
+                id="environment-number"
+                field={@environment_form[:number]}
+                placeholder="7 or APP-7"
+                maxlength="40"
+                required
+              />
+            </label>
+            <.button type="submit" id="environment-create" disabled={@busy != nil}>
+              Create a machine
+            </.button>
+          </.form>
+        </.card_content>
+      </.card>
+
+      <.card :if={!@work.server? and @leftovers != []} id="leftovers">
+        <.card_header>
+          <.card_title class="text-lg">Without an environment</.card_title>
+          <.card_description>
+            Koba made these, and no environment has them now, for example after a crash. Nothing goes away
+            until you remove it.
+          </.card_description>
+        </.card_header>
+        <.card_content>
+          <ul id="leftover-rows" class="divide-y text-sm">
+            <li
+              :for={row <- @leftovers}
+              id={"leftover-#{row.name}"}
+              class="flex flex-wrap items-center justify-between gap-2 py-3"
+            >
+              <p class="min-w-0 break-all">
+                <span class="font-medium">{row.name}</span>
+                <span class="text-muted-foreground">
+                  {if row.kind == "machine",
+                    do: "a machine, disk #{size(row.disk_bytes)}",
+                    else: "a temporary folder, last change #{local_time(row.changed_at)}"}
+                </span>
+              </p>
+              <.button
+                :if={@work.computers?}
+                id={"leftover-remove-#{row.name}"}
+                size="sm"
+                variant="outline"
+                disabled={@busy != nil}
+                phx-click="leftover-remove"
+                phx-value-name={row.name}
+                data-confirm="Remove this? It belongs to no ticket."
+              >
+                Remove
+              </.button>
+            </li>
+          </ul>
+        </.card_content>
+      </.card>
 
       <.card id="target-inventory">
         <.card_header>
