@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-30
+
 ### Added
 
 - Koba can keep the board of a repository up to date. The rules are in `.koba/board.json` of the repository, and `board`

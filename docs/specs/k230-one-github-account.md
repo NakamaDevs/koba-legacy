@@ -1,6 +1,6 @@
 # K230: Use one named GitHub account
 
-Issue: [#230](https://github.com/NakamaDevs/koba/issues/230). Release: the next one. State: in work.
+Issue: [#230](https://github.com/NakamaDevs/koba/issues/230). Release: `v0.33.0`. State: done.
 
 ## Goal
 
