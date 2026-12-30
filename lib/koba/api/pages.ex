@@ -431,6 +431,7 @@ defmodule Koba.Api.Pages do
         "computer-*" => "computers",
         "environments" => "environments",
         "leftovers" => "leftovers",
+        "machines-settings" => "summary",
         "target-inventory" => "targets",
         ".computer_connection" => "computers",
         ".computer_rex" => "computers"

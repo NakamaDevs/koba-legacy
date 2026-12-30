@@ -461,6 +461,76 @@ defmodule KobaWeb.ComputersLiveTest do
       assert has_element?(view, "#environment-1")
     end
 
+    test "K118-AC25 the page shows the tickets that wait, the images, and the settings", %{
+      conn: conn
+    } do
+      now = DateTime.utc_now(:second)
+
+      Repo.insert!(%Koba.Work.Run{
+        id: Ecto.UUID.generate(),
+        repository: "example/repo",
+        number: "118",
+        title: "Synthetic",
+        place: "headless",
+        mode: "steps",
+        clone: "repo",
+        folder: ".",
+        branch: "main",
+        state: "working",
+        message:
+          "Koba waits for free memory: the computer has 100 MiB, and a new machine needs more.",
+        started_at: now,
+        changed_at: now
+      })
+
+      root = Koba.Sandbox.Images.root()
+      File.mkdir_p!(root)
+
+      File.write!(
+        Path.join(root, "example-repo-abc.smolmachine"),
+        String.duplicate("i", 1_048_576)
+      )
+
+      File.write!(
+        Path.join(root, "example-repo-abc.json"),
+        Jason.encode!(%{
+          name: "example-repo-abc",
+          repository: "example/repo",
+          key: "abc",
+          machine_bytes: 3_145_728,
+          seconds: 104,
+          built_at: "2026-12-30T10:00:00Z"
+        })
+      )
+
+      {:ok, view, _html} = live(conn, ~p"/computers")
+      assert has_element?(view, "#environment-waits-118", "Koba waits for free memory")
+      assert has_element?(view, "#image-example-repo-abc", "file 1.0 MiB")
+      assert has_element?(view, "#image-example-repo-abc", "a new machine 3.0 MiB")
+      assert has_element?(view, "#machines-checks option[selected][value=host]")
+
+      view
+      |> form("#machines-form", %{
+        checks: "machine",
+        memory_reserve: 2000,
+        disk_reserve: 5000,
+        idle: 3
+      })
+      |> render_submit()
+
+      render_async(view)
+
+      assert Koba.Sandbox.Machines.settings() ==
+               %{checks: "machine", memory_reserve: 2000, disk_reserve: 5000, idle: 3}
+
+      assert has_element?(view, "#machines-checks option[selected][value=machine]")
+
+      view |> element("#image-remove-example-repo-abc") |> render_click()
+      render_async(view)
+      assert has_element?(view, "#images-empty")
+      refute File.exists?(Path.join(root, "example-repo-abc.smolmachine"))
+    end
+
     test "K118-AC12 without the engine, the page says so and has no button to create", %{
       conn: conn
     } do

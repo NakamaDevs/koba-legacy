@@ -717,10 +717,15 @@ defmodule Koba.Work do
     if changes[:state] == "stopped" and run.state != "stopped",
       do: Koba.TrackerWrites.stopped(run, delivered?(run))
 
+    run =
+      run
+      |> Ecto.Changeset.change(changes)
+      |> Ecto.Changeset.put_change(:changed_at, now())
+      |> Repo.update!()
+
+    # The end of a ticket removes the machine of its steps (#118).
+    if changes[:state] in ~w(done stopped), do: Koba.Sandbox.TicketMachine.ended(run)
     run
-    |> Ecto.Changeset.change(changes)
-    |> Ecto.Changeset.put_change(:changed_at, now())
-    |> Repo.update!()
   end
 
   # Step 12 integrates the work. A run with one conversation says its step itself.

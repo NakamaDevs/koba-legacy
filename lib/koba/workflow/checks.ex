@@ -134,46 +134,49 @@ defmodule Koba.Workflow.Checks do
   The independent check commands of step 9, each with the names of the checks that it needs. `programs`
   are the pairs of a part and a program, as the runner has them.
   """
-  def commands(run, [{".", @own}], input) do
+  def commands(run, programs, input) do
+    case all(run, programs, input) do
+      {:single, _} = single -> single
+      commands -> enough(commands)
+    end
+  end
+
+  @doc "All check commands of step 9, also when there is only one. `Koba.Sandbox.TicketMachine` uses this."
+  def all(run, [{".", @own}], input) do
     names = Enum.filter(input[:checks] || [], &is_binary/1)
     depends = depends(run.repository)
 
-    commands =
-      for name <- names do
-        needs =
-          for other <- names,
-              other != name,
-              other == @setup or other in Map.get(depends, name, []),
-              name != @setup,
-              do: other
+    for name <- names do
+      needs =
+        for other <- names,
+            other != name,
+            other == @setup or other in Map.get(depends, name, []),
+            name != @setup,
+            do: other
 
-        %{
-          name: name,
-          part: ".",
-          text: "mise run #{name}",
-          argv: ["sh", "-c", ~s(exec nice -n 10 mise run "$1"), "koba", name],
-          needs: needs
-        }
-      end
-
-    enough(commands)
+      %{
+        name: name,
+        part: ".",
+        text: "mise run #{name}",
+        argv: ["sh", "-c", ~s(exec nice -n 10 mise run "$1"), "koba", name],
+        needs: needs
+      }
+    end
   end
 
-  def commands(_run, programs, _input) do
+  def all(_run, programs, _input) do
     if Enum.any?(programs, fn {_part, program} -> String.starts_with?(program, "koba:") end) do
       {:single, "A program of the step is not a check command of the repository."}
     else
-      enough(
-        for {part, program} <- programs do
-          %{
-            name: if(part == ".", do: program, else: "#{part}: #{program}"),
-            part: part,
-            text: program,
-            argv: ["sh", "-c", program],
-            needs: []
-          }
-        end
-      )
+      for {part, program} <- programs do
+        %{
+          name: if(part == ".", do: program, else: "#{part}: #{program}"),
+          part: part,
+          text: program,
+          argv: ["sh", "-c", program],
+          needs: []
+        }
+      end
     end
   end
 

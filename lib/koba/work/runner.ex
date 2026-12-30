@@ -1036,7 +1036,13 @@ defmodule Koba.Work.Runner do
       programs = programs(run, attempt.step, instructions)
 
       # Step 9 runs its independent checks as a workflow first (#140). The program gets the results.
-      input = Koba.Workflow.Checks.before(run, attempt, programs, input)
+      # With the setting, the checks run in the machine of the ticket (#118), and not on this computer.
+      input =
+        case Koba.Sandbox.TicketMachine.checks(run, attempt, programs, input) do
+          {:machine, input} -> input
+          :host -> Koba.Workflow.Checks.before(run, attempt, programs, input)
+        end
+
       command = Work.program_command(run, attempt, branch, input, programs)
 
       descriptor =

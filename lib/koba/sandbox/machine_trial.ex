@@ -12,16 +12,32 @@ defmodule Koba.Sandbox.MachineTrial do
   after the removal. The free space of a busy host also changes for other reasons, so a number that is not
   above zero stays not known.
 
-  The image must have the tools of the test plan. Without them, the checks fail, and the report says so.
+  With the engine smolvm, the machine comes from the prepared image of the repository, which has the tools
+  of `mise.toml` and PostgreSQL. See `Koba.Sandbox.Images`. The result has the image in `:image`, or the
+  text that says why there is none. Another image must have the tools of the test plan. Without them, the
+  checks fail, and the report says so.
   """
   @behaviour Koba.Sandbox.Provider
 
   alias Koba.Command
-  alias Koba.Sandbox.{Machines, Provider}
+  alias Koba.Sandbox.{Images, Machines, Provider}
 
-  @doc "What the trials of a plan need: the repository, the clone, the revisions, and the task of mise."
-  def prepare(key, %{repository: _, clone: _, sources: _, task: _} = input),
-    do: :persistent_term.put({__MODULE__, key}, input)
+  @doc """
+  What the trials of a plan need: the repository, the clone, the revisions, and the task of mise. With the
+  engine smolvm, this also makes the prepared image of each revision ready. A build takes minutes, so it is
+  here and not in the time of a trial.
+  """
+  def prepare(key, %{repository: repository, clone: clone, sources: sources, task: _} = input) do
+    images =
+      for {_, revision} <- sources, uniq: true, into: %{} do
+        case Images.ensure(repository, clone, revision) do
+          {:ok, image} -> {revision, image}
+          {:error, text} -> {revision, text}
+        end
+      end
+
+    :persistent_term.put({__MODULE__, key}, Map.put(input, :images, images))
+  end
 
   def forget(key), do: :persistent_term.erase({__MODULE__, key})
 
@@ -34,13 +50,21 @@ defmodule Koba.Sandbox.MachineTrial do
     memory = conditions.memory_bytes |> div(1_048_576) |> max(512) |> min(16_384)
     limits = [memory_mib: memory, cpu: conditions.cpu |> max(1) |> min(8)]
 
+    # With smolvm, the machine comes from the prepared image of the repository.
+    built = input.images[revision]
+    image = if is_map(built), do: built
+
     {cold, made} =
-      :timer.tc(fn -> Machines.create(input.repository, conditions.ticket, limits) end)
+      :timer.tc(fn ->
+        Machines.create(input.repository, conditions.ticket, limits ++ [image: image])
+      end)
 
     case made do
       {:ok, row} ->
         try do
-          measured(row.slot, input, revision, trial, cold)
+          row.slot
+          |> measured(input, revision, trial, cold, image)
+          |> Map.put(:image, built)
         after
           Machines.remove(row.slot)
         end
@@ -50,10 +74,16 @@ defmodule Koba.Sandbox.MachineTrial do
     end
   end
 
-  defp measured(slot, input, revision, trial, cold) do
+  defp measured(slot, input, revision, trial, cold, image) do
     limit = max(div(trial.conditions.timeout_ms, 2_000), 1)
 
-    case copy(slot, input.clone, revision) do
+    # A prepared image has Git, so the history goes in also. Its services start before the plan.
+    copied =
+      if image,
+        do: with(:ok <- Machines.put(slot, input.clone, revision), do: Machines.services(slot)),
+        else: copy(slot, input.clone, revision)
+
+    case copied do
       :ok ->
         idle = guest(slot, ["sh", "-c", "free -b | awk '/^Mem:/ {print $3}'"])
         before = disk(slot)
@@ -140,7 +170,12 @@ defmodule Koba.Sandbox.MachineTrial do
     words =
       ["env", "PORT=#{trial.port}", "KOBA_SANDBOX_TRIAL=#{trial.id}"] ++
         ["KOBA_SANDBOX_SEED=#{trial.conditions.seed}", "MISE_YES=1", "NO_COLOR=1"] ++
-        ["sh", "-lc", ~s(cd "$HOME/work" && exec "$@"), "koba-trial" | String.split(task)]
+        [
+          "sh",
+          "-lc",
+          ~s(cd "$HOME/work" && export MISE_TRUSTED_CONFIG_PATHS="$HOME/work" && exec "$@"),
+          "koba-trial" | String.split(task)
+        ]
 
     {time, result} = :timer.tc(fn -> Machines.command(slot, words, timeout: limit) end)
 

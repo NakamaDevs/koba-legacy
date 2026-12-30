@@ -1,8 +1,9 @@
 # K118: A virtual machine for an environment
 
 Issues: [#118](https://github.com/NakamaDevs/koba/issues/118) and
-[#226](https://github.com/NakamaDevs/koba/issues/226). State: the two engines, the records and the pages are
-done. The open parts are in "Limits".
+[#226](https://github.com/NakamaDevs/koba/issues/226). State: the two engines, the records, the pages, the
+prepared image of a repository, the checks of step 9 in a machine, the look at the free memory and disk, and
+the sleep by itself are done. The open parts are in "Limits".
 
 ## Goal
 
@@ -50,6 +51,45 @@ machine.
    machine for each trial, copies the files of the revision into it, runs the test plan two times, measures
    sleep and wake, and removes the machine.
 
+13. **A repository has a prepared image, `Koba.Sandbox.Images`, for smolvm.** It has the base image, mise, the
+   tools of `mise.toml` and `mise.lock`, and PostgreSQL when a Compose file of the repository has a service
+   with an image `postgres:VERSION`. The guest then has one server for each port that the Compose file gives
+   to the computer, with the same port, user and password. `koba-services` in the guest starts them. Koba
+   reads these files from a revision of Git. The key of an image is a hash of the base image, the version of
+   mise, the table `[tools]`, `mise.lock`, the servers, and the version of the build script. So Koba builds an
+   image one time, and again only when an input changes.
+14. **The build has the open network. A machine from the image has only the list of hosts.** The build is a
+   machine of smolvm with the name `koba-image-KEY`. Koba runs the setup in it, stops it, packs it with
+   `smolvm pack create --from-vm`, and removes it. The image is the file
+   `~/.koba/images/NAME-KEY.smolmachine`, with a record `NAME-KEY.json` that has its size, the disk of a new
+   machine, and the time of the build. The page Computers lists the images, and the action
+   `environment_image_remove` removes one. It needs `confirm`.
+15. **A trial of a comparison uses the image.** `MachineTrial.prepare/2` makes the image ready before the
+   first trial, so a build is not in the time of a trial. The revision goes into the guest as a pack of Git,
+   with its history, and Koba writes nothing in the clone.
+16. **The check commands of step 9 can run in the machine of the ticket, `Koba.Sandbox.TicketMachine`.**
+   The setting `checks_place` is `host` or `machine`. Without a change it is `host`, and nothing changes.
+   With `machine`, Koba makes one machine for the ticket at its first step 9, from the image, with 4
+   processors and 4096 MiB. It puts the revision of the worktree in, starts the services, and runs each
+   command. The program of the step gets the results in `recorded`, as from the workflow of the checks (#140),
+   so it does not run them again. Then the machine sleeps. The next step 9 wakes it, and its build files are
+   there. A change without a commit, a step on another computer, or a failed build of the image sends the
+   checks to the computer of Koba, and the message of the run says why.
+17. **The end of a ticket removes its machine.** When a run gets the state `done` or `stopped`, Koba removes
+   the machine of its steps and its line. A failed run keeps its machine asleep, so the owner can continue.
+   A newer run of the same ticket takes the machine.
+18. **Koba looks at the free memory and the free disk before it makes a machine.** A new machine needs its
+   memory and a reserve, and the disk of a machine from its image and a reserve. The reserves are the
+   settings `machine_memory_reserve` (4096 MiB) and `machine_disk_reserve` (10240 MiB). Without the room,
+   Koba makes no machine. A step waits and looks again each 15 seconds, and the run and the page Computers
+   say "Koba waits for free memory" or "Koba waits for free disk" with the numbers. A computer that gives no
+   number counts as free.
+19. **A machine without work sleeps by itself.** The setting `machine_idle` has the minutes, 10 without a
+   change, and 0 is never. The queue server looks each 15 seconds with two small reads of the database. A machine
+   in the state `works` stays awake. The next command wakes the machine.
+20. **The action `environment_settings` and a form on the page Computers** change `checks`,
+   `memory_reserve`, `disk_reserve` and `idle`.
+
 ## Limits
 
 - Tart suspends only a macOS guest. So its sleep stops the Linux guest: its memory and its processor time are
@@ -63,11 +103,25 @@ machine.
   copy-on-write clone. smolvm can branch a machine that runs, and Koba does not use it yet.
 - Koba makes no macOS guest yet. This is the reason for the second engine, and it is open.
 - smolvm was installed and measured on one Mac only, in the release 1.45.0. Koba does not install it.
-- No image for a repository is prepared. The default images have no mise and no PostgreSQL, so a test plan
-  with mise fails there.
-- A step of a ticket does not run in a machine yet, and Rex shows no tab of a machine.
-- No machine sleeps by itself, and the end of a ticket removes no machine by itself.
-- Koba does not look at the free memory or disk before it makes a machine.
+- Only smolvm has prepared images. A machine of Tart has no mise and no PostgreSQL. The base image must
+  have `apt-get`.
+- The guest has no Docker, so a task that starts a container cannot work there. In this repository,
+  `verify:test` needs the task `db:start`, which runs `docker compose`. So the setting `machine` is not ready
+  for this repository: `checks:test` and `mise run verify` were not run in a machine. `mix compile`, one test
+  file with the PostgreSQL of the guest, and `check:stories` passed there.
+- Only the check commands of step 9 run in a machine. The session of an agent, and each other step, works in
+  the worktree. Rex shows no tab of a machine.
+- The checks in a machine run one after the other, and a failed check has no second attempt there.
+- A machine from the image has the hosts of `config :koba, :machine_hosts`, and this list has no default:
+  without the setting, the guest reaches all hosts. Each host of the list must have an address when Koba
+  makes the machine. The packages of a repository need their hosts in the list.
+- smolvm keeps one extracted copy of each image in its cache, 1.2 GB for this repository. On macOS, smolvm
+  has no command that removes it, and the removal of an image in Koba leaves it there.
+- The pack of Git has the full history of the revision at each step.
+- A failed, ended or interrupted run keeps its machine until the owner removes it or continues the ticket.
+- A ticket that waits for memory or disk waits until the time limit of the step. Then the checks run on the
+  computer of Koba.
+- Koba does not look at the free memory before it wakes a machine.
 - A machine is on the computer of Koba only. smolvm also runs on Linux with KVM, and this was not tried.
 - A copy of production data is not a part of this change.
 
@@ -115,6 +169,45 @@ Scenario: K118-AC16 A machine stays with its engine
 
 Scenario: K118-AC17 A failed start
   Then a failed start of smolvm leaves no line and no machine
+```
+
+```gherkin
+Scenario: K118-AC18 The image of a repository
+  Given a revision with mise.toml, mise.lock and a Compose file with PostgreSQL
+  Then Koba builds one image with the open network, and keeps its file, its size and its record
+  And the same inputs build nothing, and a change of a tool builds a new image
+  And the owner can remove an image
+
+Scenario: K118-AC19 A machine from the image
+  Then the machine comes from the file of the image
+  And it has only the hosts of the list
+
+Scenario: K118-AC20 A trial in a machine from the image
+  Then the image is ready before the first trial
+  And the revision goes in with its history, and the services start before the plan
+
+Scenario: K118-AC21 The checks of step 9 in the machine of the ticket
+  Given the setting `machine`
+  Then the first step 9 makes one machine for the ticket, and each command runs in it
+  And the program of the step gets each result, and the machine sleeps
+  And the next step wakes the same machine
+  And without the setting, nothing changes
+
+Scenario: K118-AC22 The end of a ticket
+  When a run is done or stopped
+  Then its machine and its line are gone, and no other machine goes away
+
+Scenario: K118-AC23 Not enough memory or disk
+  Then Koba makes no machine, and the message names what is missing
+  And a step waits, and the page and the ticket say for what
+
+Scenario: K118-AC24 Sleep by itself
+  Given a machine without work for the idle time
+  Then it sleeps, and a machine that works stays awake
+  And the next command wakes it
+
+Scenario: K118-AC25 The page Computers
+  Then the page shows the tickets that wait, the images, and the settings of the machines
 ```
 
 ## Evidence

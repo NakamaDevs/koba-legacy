@@ -30,5 +30,13 @@ defmodule Koba.Work.Setting do
 
     # The state of the queue before "Pause all", so that "Continue all" starts it only when it was on.
     field :queue_before, :string
+
+    # The place of the check programs of a ticket: "host" or "machine". Then the free memory and the free
+    # disk in MiB that stay when Koba makes a machine, and the minutes without work after which a machine
+    # sleeps. See `Koba.Sandbox.TicketMachine` and `Koba.Sandbox.Machines`.
+    field :checks_place, :string, default: "host"
+    field :machine_memory_reserve, :integer, default: 4096
+    field :machine_disk_reserve, :integer, default: 10_240
+    field :machine_idle, :integer, default: 10
   end
 end

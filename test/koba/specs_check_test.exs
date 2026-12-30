@@ -108,7 +108,8 @@ defmodule Koba.SpecsCheckTest do
       Path.join(root, "tmp/test-results/specs.json")
     )
 
-    assert Proof.read([root]) == proof
+    # The copy has its own time.
+    assert Map.delete(Proof.read([root]), :at) == Map.delete(proof, :at)
   end
 
   test "the identifier is a complete word: K1-AC1 is not in K1-AC10", %{root: root} do

@@ -396,7 +396,8 @@ sub recorded {
         return (0, '');
     }
     return unless ($row->{status} // '') =~ /\A[0-9]{1,3}\z/ && ($row->{commit} // '') eq ($head // head());
-    my $lines = 'Koba ran this check in the workflow of the ticket, attempt ' . ($row->{attempt} // 1)
+    my $place = ($row->{place} // '') eq 'machine' ? 'machine' : 'workflow';
+    my $lines = "Koba ran this check in the $place of the ticket, attempt " . ($row->{attempt} // 1)
         . ". It ended with status $row->{status}.\n";
     $lines .= "Koba did not run it again, because its result for this commit is valid.\n" if $row->{kept};
     $lines .= "$row->{output}\n" if length($row->{output} // '');

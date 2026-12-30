@@ -22,6 +22,9 @@ defmodule Koba.Work.QueueServer do
   def handle_info(:look, timer) do
     # In an outage of the database, the next look tries again.
     Database.attempt(&Queue.look/0)
+
+    # A machine without work sleeps by itself (#118). Without an idle machine, these are two small reads.
+    Database.attempt(&Koba.Sandbox.Machines.sleep_idle/0)
     {:noreply, later(timer, @tick)}
   end
 

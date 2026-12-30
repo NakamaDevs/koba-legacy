@@ -1,7 +1,8 @@
 # #118: measured numbers of the engines
 
 Date: 2026-12-30. One kind of computer only. The first part is the engine Tart. The second part is the engine
-smolvm, which the owner asked for on the same day, and a table that compares the two.
+smolvm, which the owner asked for on the same day, and a table that compares the two. The third part is the
+prepared image of this repository, and real checks in a machine from it.
 
 # Part 1: the engine Tart
 
@@ -191,3 +192,101 @@ not the engine.
 - A sleep of a machine with much used memory. The pause saves the memory, so its time and its disk grow.
 - A list of hosts that changes while a machine runs. `smolvm machine update` can do it, and Koba does not
   use it.
+
+# Part 3: the prepared image of this repository
+
+Date: 2026-12-30, the same Mac, smolvm 1.45.0. The code of Koba ran each step: `Koba.Sandbox.Images`,
+`Koba.Sandbox.Machines` and `Koba.Sandbox.MachineTrial`, with the real program. The database of Koba was a
+test database. The revision was `a51172d`.
+
+## How smolvm makes an image
+
+smolvm starts images and does not build them. Its documentation gives one way to keep a prepared machine:
+`smolvm pack create --from-vm NAME -o FILE` packs a stopped machine into `FILE.smolmachine`, and
+`smolvm machine create --name NAME --from FILE.smolmachine` makes a machine from it. Koba uses this way.
+
+## The image
+
+- Inputs: `ubuntu:24.04`, mise `v2026.12.22` (the version of the host), the 5 tools of `mise.toml` with
+  `mise.lock`, and PostgreSQL 18 on the ports 54391 and 54392, as `compose.yaml` gives them. Key:
+  `b92be5e52e6fdb14`.
+- In the guest: the packages `ca-certificates curl git build-essential unzip xz-utils perl`, PostgreSQL 18.7
+  from the package repository of the PostgreSQL project, mise, Erlang 28.4.1 and Elixir 1.19.5 as ready
+  archives (no compile), gitleaks, duckdb, prek, Hex and rebar.
+- File: `~/.koba/images/nakamadevs-koba-b92be5e52e6fdb14.smolmachine`, 432533598 bytes (412 MiB), with the
+  record `nakamadevs-koba-b92be5e52e6fdb14.json` next to it.
+- smolvm also keeps one extracted copy of the image in its cache, 1.2 GB, in
+  `~/Library/Caches/smolvm/vms/_pack-storage-seeds`. `smolvm pack prune --artifact` removes such a copy only
+  on Linux.
+
+| Measure | Number |
+|---|---|
+| Build of the image: machine, setup, pack, removal of the machine | 104 s |
+| Of this, the setup in the guest, by hand before the code | 84 s for the packages, PostgreSQL and the tools |
+| Of this, the pack | 7.9 s by hand |
+| A second request for the same inputs | 0.21 s, no build |
+| File of the image | 412 MiB |
+| Folder of the machine of the build on the host | 1.48 GB |
+| First machine from the image, until the first command | 7.9 s (6.6 s by hand). smolvm extracts the image one time |
+| Each later machine from the image, until the first command | 1.5 s and 1.75 s |
+| Folder of a new machine from the image on the host | 1.2 GB |
+
+## Checks in a machine from the image, and on the host
+
+The machine had 4 processors and 4096 MiB, and the list of hosts `hex.pm`, `github.com` and
+`release-assets.githubusercontent.com`. The host has 10 cores. On the host, the same commands ran in a new
+clone of the same revision, with its own test database. Both sides started without packages and without
+build files.
+
+| Step | In the machine | On the host |
+|---|---|---|
+| The revision goes in: a pack of Git with the history, 27 MB | 1.4 s | |
+| `koba-services`: two PostgreSQL servers start | 4.8 s, and 0.19 s when they run | |
+| `mix deps.get` | 15.1 s | 23.3 s |
+| `mix compile` with `MIX_ENV=test`, 576 files and all packages | 110.6 s | 72.4 s |
+| `mix ecto.create` and `mix ecto.migrate`, PostgreSQL of the guest on port 54392 | 3.0 s | 2.1 s |
+| `mix test test/koba/sandbox_machines_test.exs`, 15 tests, 0 failures | 2.6 s, and 2.6 s again | 2.9 s, and 2.8 s again |
+| `mise run check:stories` | 0.79 s | 0.9 s |
+| Sleep after the compile | 7.5 s | |
+| Wake, and the revision goes in again | 6.3 s | |
+| Folder of the machine on the host, asleep after the compile | 3.9 GB, with the saved memory | |
+| Used disk in the guest after the compile | 1.6 GB | |
+| Remove | 0.93 s | |
+
+- After the sleep and the wake, PostgreSQL of the guest answered, and the test database was there. So the
+  programs of the guest went on.
+- With the list of hosts, the guest reached `https://hex.pm` (HTTP 200), and `example.com` had no address.
+  `/Users` does not exist in the guest.
+- A first try had only `hex.pm` and `github.com` in the list. The compile failed, because two packages
+  download a ready library from `release-assets.githubusercontent.com`. `githubusercontent.com` alone is not
+  possible in the list: smolvm needs an address for each host when it makes the machine.
+- The compile is 1.5 times slower in the machine. The machine had 4 processors, and the host has 10 cores.
+  This was not measured with the same number of processors.
+
+## The trial of a comparison, from the image
+
+`Koba.Sandbox.MachineTrial` ran one trial with the plan `mise run check:stories`. The result was `passed`:
+the two checks ended with the status 0. Before the image, the same trial failed with `exec: mise: not found`.
+
+| Measure | Number |
+|---|---|
+| Create from the image, until the first command | 1.75 s |
+| The plan, cold | 0.96 s |
+| The plan, warm | 0.22 s |
+| Used memory in the guest before the plan, with two PostgreSQL servers | 186 MB |
+| Sleep | 3.3 s |
+| Wake | 1.8 s |
+| The complete trial | 14.3 s |
+
+At the end, `smolvm machine ls` had no machine, `work_environments` had no line, and Koba found no machine
+without a line. The image stays on the disk.
+
+## Not measured in part 3
+
+- `mise run verify` and `checks:test` in a machine. They need `docker compose` for the task `db:start`, and
+  the guest has no Docker.
+- A step 9 of a real ticket in a machine. The tests use a false program in place of smolvm.
+- How many machines work at the same time, and how many sleep.
+- The wait for free memory or disk, and the sleep by itself, with a real machine. The tests use given
+  numbers and a false program.
+- A Linux server, and another Mac.

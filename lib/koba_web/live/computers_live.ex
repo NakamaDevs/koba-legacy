@@ -41,7 +41,16 @@ defmodule KobaWeb.ComputersLive do
 
   # A server has no environment: it starts no program, and the worktrees are on other computers.
   defp environments(%{assigns: %{work: %{server?: true}}} = socket),
-    do: assign(socket, environments: [], leftovers: [], machine_engine: nil, machine_engines: [])
+    do:
+      assign(socket,
+        environments: [],
+        leftovers: [],
+        machine_engine: nil,
+        machine_engines: [],
+        images: [],
+        waiting: [],
+        machine_form: nil
+      )
 
   defp environments(socket) do
     leftovers =
@@ -52,7 +61,11 @@ defmodule KobaWeb.ComputersLive do
       environments: Machines.list(),
       leftovers: leftovers,
       machine_engine: Machines.engine(),
-      machine_engines: Machines.engines()
+      machine_engines: Machines.engines(),
+      images: Koba.Sandbox.Images.list(),
+      waiting: Machines.waiting(),
+      machine_form:
+        to_form(Map.new(Machines.settings(), fn {name, value} -> {"#{name}", value} end))
     )
   end
 
@@ -147,6 +160,8 @@ defmodule KobaWeb.ComputersLive do
              "environment-sleep",
              "environment-wake",
              "environment-remove",
+             "environment-settings",
+             "image-remove",
              "leftover-remove"
            ] do
     cond do
@@ -188,6 +203,29 @@ defmodule KobaWeb.ComputersLive do
   # The fixed messages of an environment (K34): create, sleep, wake, and remove.
   defp job("environment-create", %{"repository" => "" <> repository, "number" => "" <> number}),
     do: {"Koba makes the machine.", fn -> Machines.create(repository, number) end}
+
+  defp job("image-remove", %{"name" => "" <> name}),
+    do: {"Koba removes the image.", fn -> Koba.Sandbox.Images.remove(name) end}
+
+  # Only the four fields of the form, each one with its limits.
+  defp job("environment-settings", params) do
+    with checks when checks in ~w(host machine) <- params["checks"],
+         {memory, ""} when memory in 0..1_000_000 <- Integer.parse("#{params["memory_reserve"]}"),
+         {disk, ""} when disk in 0..10_000_000 <- Integer.parse("#{params["disk_reserve"]}"),
+         {idle, ""} when idle in 0..100_000 <- Integer.parse("#{params["idle"]}") do
+      {"Koba saves the settings.",
+       fn ->
+         Koba.Work.save_setting(
+           checks_place: checks,
+           machine_memory_reserve: memory,
+           machine_disk_reserve: disk,
+           machine_idle: idle
+         )
+       end}
+    else
+      _ -> nil
+    end
+  end
 
   defp job("leftover-remove", %{"name" => "koba-" <> _ = name}),
     do: {"Koba removes the machine.", fn -> Machines.remove_leftover(name) end}
@@ -345,6 +383,15 @@ defmodule KobaWeb.ComputersLive do
           <p :if={!@machine_engine} id="no-machine-engine" class="text-amber-700 dark:text-amber-400">
             {Machines.none()}
           </p>
+          <ul
+            :if={@waiting != []}
+            id="environment-waiting"
+            class="space-y-1 text-amber-700 dark:text-amber-400"
+          >
+            <li :for={row <- @waiting} id={"environment-waits-#{row.number}"}>
+              <span class="font-medium">{row.repository}#{row.number}</span> {row.message}
+            </li>
+          </ul>
           <p :if={@busy} id="environment-busy" role="status" class="text-muted-foreground">{@busy}</p>
           <p :if={@environments == []} id="environments-empty" class="text-muted-foreground">
             This computer has no environment.
@@ -442,6 +489,96 @@ defmodule KobaWeb.ComputersLive do
               Create a machine
             </.button>
           </.form>
+        </.card_content>
+      </.card>
+
+      <.card :if={!@work.server? and @machine_engine} id="machines-settings">
+        <.card_header>
+          <.card_title class="text-lg">Machines of the tickets</.card_title>
+          <.card_description>
+            With "machine", the check programs of step 9 of a ticket run in a virtual machine of the ticket.
+            The session of an agent stays in the worktree. Koba makes no machine when less than the reserve
+            stays free, and the ticket waits.
+          </.card_description>
+        </.card_header>
+        <.card_content class="space-y-4 text-sm">
+          <.form
+            :if={@work.computers?}
+            for={@machine_form}
+            id="machines-form"
+            phx-submit="environment-settings"
+            class="grid items-end gap-3 sm:grid-cols-[1fr_1fr_1fr_1fr_auto]"
+          >
+            <label class="min-w-0 space-y-1">
+              <span class="font-medium">Checks run</span>
+              <select
+                id="machines-checks"
+                name="checks"
+                class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+              >
+                {Phoenix.HTML.Form.options_for_select(
+                  [{"on this computer", "host"}, {"in a machine", "machine"}],
+                  @machine_form[:checks].value
+                )}
+              </select>
+            </label>
+            <label class="min-w-0 space-y-1">
+              <span class="font-medium">Memory reserve, MiB</span>
+              <.input
+                id="machines-memory"
+                type="number"
+                min="0"
+                field={@machine_form[:memory_reserve]}
+                required
+              />
+            </label>
+            <label class="min-w-0 space-y-1">
+              <span class="font-medium">Disk reserve, MiB</span>
+              <.input
+                id="machines-disk"
+                type="number"
+                min="0"
+                field={@machine_form[:disk_reserve]}
+                required
+              />
+            </label>
+            <label class="min-w-0 space-y-1">
+              <span class="font-medium">Sleep after minutes</span>
+              <.input id="machines-idle" type="number" min="0" field={@machine_form[:idle]} required />
+            </label>
+            <.button type="submit" id="machines-save" disabled={@busy != nil}>Save</.button>
+          </.form>
+          <p :if={@images == []} id="images-empty" class="text-muted-foreground">
+            No repository has a prepared image. Koba builds one at the first step in a machine.
+          </p>
+          <ul id="image-rows" class="divide-y">
+            <li
+              :for={image <- @images}
+              id={"image-#{image.name}"}
+              class="flex flex-wrap items-center justify-between gap-2 py-3"
+            >
+              <p class="min-w-0 break-all">
+                <span class="font-medium">{image.repository}</span>
+                <span class="text-muted-foreground">
+                  image {image.name} · file {size(image.bytes)} · a new machine {size(
+                    image.machine_bytes
+                  )} · built in {image.seconds} s
+                </span>
+              </p>
+              <.button
+                :if={@work.computers?}
+                id={"image-remove-#{image.name}"}
+                size="sm"
+                variant="outline"
+                disabled={@busy != nil}
+                phx-click="image-remove"
+                phx-value-name={image.name}
+                data-confirm="Remove this image? Koba builds it again when a step needs it."
+              >
+                Remove
+              </.button>
+            </li>
+          </ul>
         </.card_content>
       </.card>
 

@@ -101,6 +101,8 @@ defmodule Koba.ApiActionsTest do
     {"environment_wake", ~w(computers/environment-wake)},
     {"environment_remove", ~w(computers/environment-remove)},
     {"environment_leftover_remove", ~w(computers/leftover-remove)},
+    {"environment_image_remove", ~w(computers/image-remove)},
+    {"environment_settings", ~w(computers/environment-settings)},
     {"draft_keep", ~w(stalls_component/keep)},
     {"draft_discard", ~w(stalls_component/discard)},
     {"memory_correct", ~w(memory/correct)},

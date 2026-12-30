@@ -15,6 +15,8 @@ defmodule Koba.Sandbox.Smolvm do
     is on the host. `wake/1` is `smolvm machine resume`. The programs of the guest go on.
   - `config :koba, :machine_hosts` is the list of the hosts that the guest can reach. Without the setting,
     the guest reaches all hosts. With an empty list, the guest has no network.
+  - `create/2` with `:image` makes the machine from a prepared image of `Koba.Sandbox.Images`, and
+    `:hosts` gives its own list of hosts. `build/5` makes such an image.
   - The machine runs outside Koba, so it stays after a restart of Koba. `list/0` finds it again.
 
   A test gives its own function in `config :koba, :smolvm_runner`, so no test starts a machine.
@@ -43,13 +45,21 @@ defmodule Koba.Sandbox.Smolvm do
 
   @impl true
   def create(name, limits) do
+    # A prepared image of `Koba.Sandbox.Images` is a file. Each other image is a name of a registry.
+    source =
+      case limits[:image] do
+        "/" <> _ = file -> ["--from", file]
+        _ -> ["--image", image()]
+      end
+
     words =
-      ["create", "--name", name, "--image", image()] ++
+      ["create", "--name", name] ++
+        source ++
         ["--cpus", to_string(limits[:cpu] || 2), "--mem", to_string(limits[:memory_mib] || 2048)] ++
-        network()
+        network(limits[:hosts])
 
     with :ok <- valid(name),
-         {_, 0} <- machine(words, 120),
+         {_, 0} <- machine(words, 300),
          # The first start downloads the image.
          {_, 0} <- machine(["start", "--name", name], 600),
          :ok <- ready(name) do
@@ -62,6 +72,46 @@ defmodule Koba.Sandbox.Smolvm do
         # A half-made machine keeps its disk, so it goes away now.
         machine(["delete", "--name", name, "--force"], 120)
         {:error, "smolvm could not make the machine (#{status}): #{last(output)}"}
+    end
+  end
+
+  @doc """
+  Builds a prepared image. It makes a machine from `image` with the open network, puts the files of the
+  archive `files` in `$HOME/image`, runs `script`, and packs the stopped machine into `output.smolmachine`.
+  The machine of the build goes away at the end, also after a failure. Gives `{:ok, %{disk_bytes: bytes}}`
+  with the folder of the machine on the host, or `{:error, message}`.
+  """
+  def build(name, image, files, script, output) do
+    with :ok <- valid(name) do
+      # A machine of a build that stopped before its end.
+      if state(name), do: machine(["delete", "--name", name, "--force"], 120)
+
+      create = ["create", "--name", name, "--image", image, "--cpus", "4", "--mem", "4096"]
+      unpack = ["sh", "-c", ~s(mkdir -p "$HOME/image" && tar -x -C "$HOME/image")]
+
+      result =
+        with {:create, {_, 0}} <- {:create, machine(create ++ ["--net"], 120)},
+             {:start, {_, 0}} <- {:start, machine(["start", "--name", name], 600)},
+             :ok <- ready(name),
+             {:files, {_, 0}} <- {:files, command(name, unpack, input: files, timeout: 120)},
+             {:setup, {_, 0}} <- {:setup, command(name, ["sh", "-c", script], timeout: 3600)},
+             bytes = disk(name),
+             {:stop, {_, 0}} <- {:stop, machine(["stop", "--name", name], 300)},
+             {:pack, {_, 0}} <-
+               {:pack, smolvm(["pack", "create", "--from-vm", name, "-o", output], 1800)} do
+          {:ok, %{disk_bytes: bytes}}
+        else
+          {:error, text} ->
+            {:error, text}
+
+          {step, {text, status}} ->
+            {:error, "The build stopped at #{step} (#{status}): #{last(text)}"}
+        end
+
+      machine(["delete", "--name", name, "--force"], 120)
+      # smolvm also writes a program that starts the image by itself. Koba needs only the image.
+      File.rm(output)
+      result
     end
   end
 
@@ -144,13 +194,12 @@ defmodule Koba.Sandbox.Smolvm do
     end
   end
 
-  # `--net` opens the network. A list of hosts permits only these hosts.
-  defp network do
-    case Application.get_env(:koba, :machine_hosts) do
-      nil -> ["--net"]
-      hosts -> for host <- hosts, host?(host), word <- ["--allow-host", host], do: word
-    end
-  end
+  # `--net` opens the network. A list of hosts permits only these hosts. `:all` is for a build.
+  defp network(:all), do: ["--net"]
+  defp network(nil), do: network(Application.get_env(:koba, :machine_hosts) || :all)
+
+  defp network(hosts) when is_list(hosts),
+    do: for(host <- hosts, host?(host), word <- ["--allow-host", host], do: word)
 
   defp host?(host),
     do: is_binary(host) and host =~ ~r/\A[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?\z/
@@ -195,11 +244,13 @@ defmodule Koba.Sandbox.Smolvm do
     System.find_executable("smolvm") || if(File.regular?(usual), do: usual)
   end
 
-  defp machine(words, timeout, options \\ []) do
+  defp machine(words, timeout, options \\ []), do: smolvm(["machine" | words], timeout, options)
+
+  defp smolvm(words, timeout, options \\ []) do
     program =
       if Application.get_env(:koba, :smolvm_runner), do: "smolvm", else: program() || "smolvm"
 
-    run([program, "machine" | words], timeout, options)
+    run([program | words], timeout, options)
   end
 
   defp run(words, timeout, options) do

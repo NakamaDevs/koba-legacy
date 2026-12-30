@@ -126,6 +126,9 @@
 
 ### Fixed
 
+- Koba builds one prepared image for each repository for smolvm, with mise, the tools of `mise.toml`, and PostgreSQL, and builds it again only when these inputs change. A trial of a comparison runs in a machine from it (#118)
+- With the setting `machine`, the check commands of step 9 run in a virtual machine of the ticket. The machine sleeps between steps, and the end of the ticket removes it (#118)
+- Koba makes no machine without enough free memory or disk, and the ticket and the page Computers say for what it waits. A machine without work sleeps by itself after 10 minutes (#118)
 - Evidence for #146: a trial compares a browser terminal (LiveGhostty), the inspect-only pane and the native Rex link for latency, phone keys and reconnect. It recommends the inspect-only pane with a timed read. See `evidence/gh146/terminal-trial.md`.
 - The ticket page reads a shown terminal again each second, and it reads 150 ms and 850 ms after a key button (#146)
 - The analytics facts have the same workspace ID as the runs. The rows of an older analytics file get this ID one time, and a repair keeps its draft (#122)

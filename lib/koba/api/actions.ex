@@ -56,6 +56,16 @@ defmodule Koba.Api.Actions do
     leftover:
       {:string, [max_length: 90],
        "The name of a temporary folder or of a machine without an environment, from the page computers"},
+    image: {:string, [max_length: 130], "The name of a prepared image, from the page computers"},
+    checks: {:atom, [one_of: [:host, :machine]], "Where the check programs of a ticket run"},
+    memory_reserve:
+      {:integer, [min: 0, max: 1_000_000],
+       "The free memory in MiB that stays after a new machine"},
+    disk_reserve:
+      {:integer, [min: 0, max: 10_000_000], "The free disk in MiB that stays after a new machine"},
+    idle:
+      {:integer, [min: 0, max: 100_000],
+       "The minutes without work after which a machine sleeps. 0 is never"},
     computer_step: {:string, [], "The ID of a step on a computer"},
     step_name: {:string, [], "The fixed name of a step, such as checks"},
     branch: {:string, [], "The name of the branch of the ticket"},
@@ -246,6 +256,12 @@ defmodule Koba.Api.Actions do
     {:environment_leftover_remove, &Koba.Api.Actions.Environments.leftover_remove/1,
      ~w(leftover)a, ~w(confirm)a,
      "Removes a temporary folder or a machine that belongs to no environment"},
+    {:environment_image_remove, &Koba.Api.Actions.Environments.image_remove/1, ~w(image)a,
+     ~w(confirm)a,
+     "Removes the prepared image of a repository. Koba builds it again when a step needs it"},
+    {:environment_settings, &Koba.Api.Actions.Environments.settings/1, [],
+     ~w(checks memory_reserve disk_reserve idle)a,
+     "Sets if the check programs of a ticket run in a machine, the free memory and disk that stay, and the idle time until a machine sleeps"},
     {:computer_recovery_end, &Places.recovery_end/1, ~w(computer)a, [],
      "Ends the record of a recovery that has a start and no end. It starts no repair"},
     {:draft_keep, &Koba.Api.Actions.Stalls.keep/1, ~w(item)a, [],

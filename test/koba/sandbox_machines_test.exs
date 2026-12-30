@@ -6,11 +6,13 @@ defmodule Koba.SandboxMachinesTest do
   """
   use Koba.DataCase, async: false
 
+  import Ecto.Query, only: [from: 2]
   import Koba.ApiFixture, only: [home!: 0]
 
   alias Koba.Api.Actions
   alias Koba.Repo
-  alias Koba.Sandbox.{Comparisons, Engine, Machines, Smolvm, Tart}
+  alias Koba.Sandbox.{Comparisons, Engine, Images, Machines, Smolvm, Tart, TicketMachine}
+  alias Koba.Work
   alias Koba.Work.Environment
 
   setup do
@@ -334,10 +336,31 @@ defmodule Koba.SandboxMachinesTest do
               {"no saved execution", 1}
             end
 
+          # A check command of a step that fails.
+          ["smolvm", "machine", "exec", "--name", _name, "--", "env" | rest] ->
+            if List.last(rest) =~ ~r/fails|checks:setup/,
+              do: {"the check failed", 3},
+              else: {"passed", 0}
+
           ["smolvm", "machine", "exec", "--name", name, "--" | rest] ->
             if Agent.get(small, & &1[name]) == "running",
               do: {"ran " <> Enum.join(rest, " "), 0},
               else: {"not running", 1}
+
+          # A file of the host goes into the guest.
+          ["smolvm", "machine", "exec", "--name", _name, "-i", "--" | _] ->
+            send(owner, {:input, options[:input] && File.exists?(options[:input])})
+            {"", 0}
+
+          ["smolvm", "machine", "stop", "--name", name] ->
+            Agent.update(small, &Map.replace(&1, name, "stopped"))
+            {"", 0}
+
+          # The pack is one file, and a program next to it that Koba does not keep.
+          ["smolvm", "pack", "create", "--from-vm", _name, "-o", output] ->
+            File.write!(output, "program")
+            File.write!(output <> ".smolmachine", String.duplicate("i", 2048))
+            {"", 0}
 
           ["smolvm", "machine", "delete", "--name", name, "--force"] ->
             Agent.update(small, &Map.delete(&1, name))
@@ -362,9 +385,14 @@ defmodule Koba.SandboxMachinesTest do
       on_exit(fn ->
         Application.put_env(:koba, :smolvm_installed, false)
 
-        for name <- ~w(smolvm_runner smolvm_wait machine_hosts smolvm_image)a,
+        for name <-
+              ~w(smolvm_runner smolvm_wait machine_hosts smolvm_image machine_mise machine_wait)a,
             do: Application.delete_env(:koba, name)
+
+        Application.put_env(:koba, :machine_free, %{})
       end)
+
+      Application.put_env(:koba, :machine_mise, "v2026.1.2")
 
       %{small: small}
     end
@@ -477,6 +505,466 @@ defmodule Koba.SandboxMachinesTest do
       assert {:error, _} = Smolvm.create("koba-a b", %{})
       assert {_, 126} = Smolvm.command("other", ["true"])
       assert Enum.map(Smolvm.list(), & &1.name) == []
+    end
+
+    # A repository with the files that decide its image.
+    defp project!(ctx) do
+      clone =
+        Koba.GitFixture.repository!(Path.join(ctx.home, "project"), "git@example.test:a/b.git")
+
+      File.write!(Path.join(clone, "mise.toml"), """
+      [tools]
+      # The tools of the checks.
+      elixir = "1.19.5-otp-28"
+      erlang = "28.4.1"
+
+      [tasks.verify]
+      run = "mix test"
+      """)
+
+      File.write!(
+        Path.join(clone, "mise.lock"),
+        "[[tools.elixir]]\nversion = \"1.19.5-otp-28\"\n"
+      )
+
+      File.write!(Path.join(clone, "compose.yaml"), """
+      name: example
+      services:
+        postgres:
+          image: postgres:18-alpine
+          environment:
+            POSTGRES_USER: postgres
+            POSTGRES_PASSWORD: secret_1
+          ports: ["127.0.0.1:54391:5432"]
+        # Only for the tests.
+        postgres-test:
+          image: "postgres:18-alpine"
+          environment:
+            POSTGRES_PASSWORD: $PASSWORD
+          ports:
+            - "54392:5432"
+        cache:
+          image: redis:8
+          ports: ["6379:6379"]
+      volumes:
+        pgdata:
+      """)
+
+      commit!(clone, "the tools")
+    end
+
+    defp commit!(clone, message) do
+      Koba.GitFixture.git!(clone, ["add", "-A"])
+      Koba.GitFixture.git!(clone, ["commit", "-q", "-m", message])
+      {clone, Koba.GitFixture.git!(clone, ["rev-parse", "HEAD"])}
+    end
+
+    defp run!(clone, number \\ "118") do
+      now = DateTime.utc_now(:second)
+
+      Repo.insert!(%Koba.Work.Run{
+        id: Ecto.UUID.generate(),
+        repository: "example/repo",
+        number: number,
+        title: "Synthetic #{number}",
+        place: "headless",
+        mode: "steps",
+        clone: clone,
+        folder: ".",
+        branch: "main",
+        state: "working",
+        started_at: now,
+        changed_at: now
+      })
+    end
+
+    defp attempt(step \\ 9),
+      do: %{id: Ecto.UUID.generate(), step: step, kind: "program", proof: nil, limit: 60}
+
+    defp flush do
+      receive do
+        {:smolvm, _, _} -> flush()
+        {:input, _} -> flush()
+      after
+        0 -> :ok
+      end
+    end
+
+    test "K118-AC18 Koba builds the image of a repository one time for its inputs", ctx do
+      {clone, revision} = project!(ctx)
+      # The build has the open network, also with a list of hosts for the machines.
+      Application.put_env(:koba, :machine_hosts, ["hex.pm"])
+
+      assert {:ok, inputs} = Images.inputs(clone, revision)
+      assert inputs.tools == "elixir = \"1.19.5-otp-28\"\nerlang = \"28.4.1\""
+
+      # A password that is not a plain word gives the default.
+      assert inputs.postgres == [
+               %{version: "18", port: 54_391, user: "postgres", password: "secret_1"},
+               %{version: "18", port: 54_392, user: "postgres", password: "postgres"}
+             ]
+
+      assert {:ok, %{built: true, bytes: 2048, machine_bytes: 3_072_000} = image} =
+               Images.ensure("example/repo", clone, revision)
+
+      key = Images.key(inputs)
+      build = "koba-image-" <> key
+      assert image.name == "example-repo-" <> key
+      assert image.file == Path.join(Images.root(), image.name <> ".smolmachine")
+      assert File.exists?(image.file)
+      # The program that smolvm writes next to the image does not stay.
+      refute File.exists?(Path.join(Images.root(), image.name))
+
+      assert_receive {:smolvm,
+                      ["smolvm", "machine", "create", "--name", ^build, "--image", "ubuntu:24.04"] ++
+                        ["--cpus", "4", "--mem", "4096", "--net"], _}
+
+      assert_receive {:input, true}
+
+      assert_receive {:smolvm,
+                      ["smolvm", "machine", "exec", "--name", ^build, "--", "sh", "-c", script],
+                      _}
+
+      assert script =~ "MISE_VERSION=v2026.1.2 "
+      assert script =~ "postgresql-18\n"
+      assert script =~ "pg_createcluster 18 p54392 --port 54392"
+      assert script =~ "ALTER USER postgres PASSWORD 'secret_1'"
+      assert script =~ "mise install"
+      refute script =~ "PASSWORD '$"
+      assert_receive {:smolvm, ["smolvm", "machine", "stop", "--name", ^build], _}
+      assert_receive {:smolvm, ["smolvm", "pack", "create", "--from-vm", ^build, "-o", _], _}
+      assert_receive {:smolvm, ["smolvm", "machine", "delete", "--name", ^build, "--force"], _}
+      assert Agent.get(ctx.small, & &1) == %{}
+      assert [%{name: name, repository: "example/repo", bytes: 2048}] = Images.list()
+      flush()
+
+      # The same inputs build nothing. A change of a task is not a change of the tools.
+      File.write!(Path.join(clone, "mise.toml"), """
+      [tools]
+      elixir = "1.19.5-otp-28"
+      erlang = "28.4.1"
+
+      [tasks.verify]
+      run = "mix test --trace"
+      """)
+
+      {clone, later} = commit!(clone, "a task")
+      assert {:ok, %{built: false, name: ^name}} = Images.ensure("example/repo", clone, later)
+      refute_received {:smolvm, ["smolvm", "machine", "create" | _], _}
+
+      # A new tool is a new input, so Koba builds a second image.
+      File.write!(Path.join(clone, "mise.toml"), "[tools]\nelixir = \"1.20.0\"\n")
+      {clone, newest} = commit!(clone, "a tool")
+      assert {:ok, %{built: true, name: other}} = Images.ensure("example/repo", clone, newest)
+      assert other != name
+      assert length(Images.list()) == 2
+
+      # The removal is an action, and it needs confirm.
+      assert {:error, "needs_confirm", _} =
+               Actions.run("environment_image_remove", %{"image" => other})
+
+      assert {:ok, %{removed: true, recovered_bytes: 2048}} =
+               Actions.run("environment_image_remove", %{"image" => other, "confirm" => true})
+
+      assert [%{name: ^name}] = Images.list()
+
+      assert {:error, "not_done", _} =
+               Actions.run("environment_image_remove", %{"image" => "../x", "confirm" => true})
+
+      # Without mise.toml, a repository has no image.
+      File.rm!(Path.join(clone, "mise.toml"))
+      {clone, none} = commit!(clone, "no tools")
+
+      assert {:error, "The revision has no mise.toml" <> _} =
+               Images.ensure("example/repo", clone, none)
+    end
+
+    test "K118-AC19 a machine from the image has only the hosts of the list", ctx do
+      {clone, revision} = project!(ctx)
+      Application.put_env(:koba, :machine_hosts, ["hex.pm"])
+      assert {:ok, image} = Images.ensure("example/repo", clone, revision)
+      flush()
+
+      assert {:ok, row} = Machines.create("example/repo", "118", image: image)
+      name = Machines.machine(row)
+      file = image.file
+
+      assert_receive {:smolvm,
+                      ["smolvm", "machine", "create", "--name", ^name, "--from", ^file] ++
+                        ["--cpus", "2", "--mem", "2048", "--allow-host", "hex.pm"], _}
+
+      refute_received {:smolvm, ["smolvm", "machine", "create", "--name", ^name, "--image" | _],
+                       _}
+    end
+
+    test "K118-AC20 a trial of a comparison runs in a machine from the image", ctx do
+      {clone, revision} = project!(ctx)
+      key = String.duplicate("c", 64)
+
+      trial = %{
+        id: key <> "-1-control",
+        candidate: %{id: "control", patch: "control", engine: "smolvm"},
+        conditions: Map.merge(Koba.Sandbox.fixture(), %{cpu: 2, timeout_ms: 60_000}),
+        port: 30_000
+      }
+
+      Koba.Sandbox.MachineTrial.prepare(key, %{
+        repository: "example/repo",
+        clone: clone,
+        sources: %{"control" => revision},
+        task: "mise run verify"
+      })
+
+      # The image is ready before the first trial starts.
+      assert [%{repository: "example/repo"} = image] = Images.list()
+      flush()
+
+      result = Koba.Sandbox.MachineTrial.run(trial)
+      assert %{status: :passed, checks: [%{passed: true}, %{passed: true}]} = result
+      assert result.image.name == image.name
+      file = image.file
+
+      assert_received {:smolvm,
+                       ["smolvm", "machine", "create", "--name", name, "--from", ^file | _], _}
+
+      # The revision goes in with its history, and the services start before the plan.
+      assert_received {:smolvm,
+                       [
+                         "smolvm",
+                         "machine",
+                         "exec",
+                         "--name",
+                         ^name,
+                         "-i",
+                         "--",
+                         "sh",
+                         "-c",
+                         guest
+                       ] ++
+                         ["koba", ^revision], _}
+
+      assert guest =~ "git index-pack --stdin"
+      assert_received {:input, true}
+
+      assert_received {:smolvm,
+                       [
+                         "smolvm",
+                         "machine",
+                         "exec",
+                         "--name",
+                         ^name,
+                         "--",
+                         "sh",
+                         "-lc",
+                         services
+                       ], _}
+
+      assert services =~ "koba-services"
+      assert Repo.aggregate(Environment, :count) == 0
+      assert Agent.get(ctx.small, & &1) == %{}
+    end
+
+    test "K118-AC21 the checks of step 9 run in the machine of the ticket", ctx do
+      {clone, revision} = project!(ctx)
+      run = run!(clone)
+      programs = [{".", "mix format --check-formatted"}, {"apps/web", "npm test"}]
+      input = %{step: 9}
+
+      # Without the setting, nothing changes, and no machine starts.
+      assert Machines.settings().checks == "host"
+      assert TicketMachine.checks(run, attempt(), programs, input) == :host
+      refute_received {:smolvm, _, _}
+
+      assert {:ok, %{checks: "machine"}} =
+               Actions.run("environment_settings", %{"checks" => "machine"})
+
+      # Only the check programs of step 9 go to a machine. A started program does not start again.
+      assert TicketMachine.checks(run, attempt(8), programs, input) == :host
+      launched = %{attempt() | proof: %{"program_launch" => %{}}}
+      assert TicketMachine.checks(run, launched, programs, input) == :host
+      assert TicketMachine.checks(%{run | server: "studio"}, attempt(), programs, input) == :host
+      refute_received {:smolvm, _, _}
+
+      assert {:machine, %{step: 9, workflow: %{mode: "machine"}, recorded: rows}} =
+               TicketMachine.checks(run, attempt(), programs, input)
+
+      assert [
+               %{folder: ".", program: "mix format --check-formatted", status: 0} = first,
+               %{folder: "apps/web", program: "npm test", status: 0}
+             ] = rows
+
+      assert %{commit: ^revision, place: "machine", attempt: 1, output: ""} = first
+
+      # One machine of the ticket, from the image, with the run. It sleeps after the step.
+      assert [%{slot: slot, state: "sleeps", number: "118"} = row] = Repo.all(Environment)
+      assert row.run_id == run.id
+      name = Machines.machine(row)
+      assert [%{file: file}] = Images.list()
+
+      assert_received {:smolvm,
+                       ["smolvm", "machine", "create", "--name", ^name, "--from", ^file] ++
+                         ["--cpus", "4", "--mem", "4096", "--net"], _}
+
+      assert_received {:smolvm,
+                       ["smolvm", "machine", "exec", "--name", ^name, "--", "env", "MISE_YES=1"] ++
+                         ["NO_COLOR=1", "sh", "-lc", _, "koba", "apps/web", "npm test"], _}
+
+      assert_received {:smolvm, ["smolvm", "machine", "pause", "--name", ^name], _}
+      assert Work.get(run.id).message == "Koba runs 2 checks in the machine #{name}."
+      flush()
+
+      # The next step of the ticket wakes the same machine. A failed check has its status and its output.
+      Work.update(run, state: "failed", finished_at: DateTime.utc_now(:second))
+      later = run!(clone)
+
+      assert {:machine, %{recorded: [%{status: 3, output: "the check failed"}, %{status: 0}]}} =
+               TicketMachine.checks(later, attempt(), [{".", "sh fails"}, {".", "true"}], input)
+
+      assert_received {:smolvm, ["smolvm", "machine", "resume", "--name", ^name], _}
+      refute_received {:smolvm, ["smolvm", "machine", "create" | _], _}
+      assert [%{slot: ^slot, state: "sleeps"} = row] = Repo.all(Environment)
+      assert row.run_id == later.id
+
+      # Nothing works without the setup, so the other checks do not start.
+      assert {:machine,
+              %{recorded: [%{status: 3}, %{skipped: true, program: "mise run checks:test"}]}} =
+               TicketMachine.checks(later, attempt(), [{".", "koba:checks"}], %{
+                 checks: ["checks:setup", "checks:test"]
+               })
+
+      # A change without a commit is not in the machine, so the checks run on the computer of Koba.
+      File.write!(Path.join(clone, "file.txt"), "changed")
+      assert TicketMachine.checks(later, attempt(), programs, input) == :host
+      assert Work.get(later.id).message =~ "The worktree has changes without a commit."
+    end
+
+    test "K118-AC22 the end of a ticket removes its machine and its line", ctx do
+      {clone, _revision} = project!(ctx)
+      Work.save_setting(checks_place: "machine")
+      run = run!(clone)
+      other = run!(clone, "119")
+      assert {:machine, _} = TicketMachine.checks(run, attempt(), [{".", "true"}], %{})
+      assert {:machine, _} = TicketMachine.checks(other, attempt(), [{".", "true"}], %{})
+      # A machine of the button is not the machine of the steps of a ticket.
+      assert {:ok, button} = Machines.create("example/repo", "118")
+      assert [first, second, _] = Repo.all(from(e in Environment, order_by: e.slot))
+      name = Machines.machine(first)
+      flush()
+
+      # A failure is not the end: the owner can continue the ticket, and its build files are there.
+      Work.update(run, state: "failed", message: "A check failed.")
+      assert row(first.slot)
+
+      Work.update(run, state: "done", finished_at: DateTime.utc_now(:second))
+      assert row(first.slot) == nil
+      assert_received {:smolvm, ["smolvm", "machine", "delete", "--name", ^name, "--force"], _}
+      assert row(second.slot)
+      assert row(button.slot)
+
+      Work.update(other, state: "stopped", finished_at: DateTime.utc_now(:second))
+      assert row(second.slot) == nil
+      assert Map.keys(Agent.get(ctx.small, & &1)) == [Machines.machine(button)]
+      assert Machines.leftovers() == []
+    end
+
+    test "K118-AC23 without the memory or the disk, Koba makes no machine, and the ticket waits",
+         ctx do
+      {clone, _revision} = project!(ctx)
+      owner = self()
+      assert %{memory_reserve: 4096, disk_reserve: 10_240} = Machines.settings()
+
+      Application.put_env(:koba, :machine_free, %{memory_free: 6000, disk_free: 50_000})
+
+      assert {:error, "Koba waits for free memory: the computer has 6000 MiB" <> _ = text} =
+               Machines.create("example/repo", "118")
+
+      assert text =~ "needs 6144 MiB with the reserve"
+      assert Machines.no_room?(text)
+      assert Repo.aggregate(Environment, :count) == 0
+      refute_received {:smolvm, ["smolvm", "machine", "create" | _], _}
+
+      Application.put_env(:koba, :machine_free, %{memory_free: 60_000, disk_free: 10_300})
+
+      assert {:error, "Koba waits for free disk: the computer has 10300 MiB" <> _} =
+               Machines.create("example/repo", "118")
+
+      # The reserves are settings. A computer that gives no number counts as free.
+      assert {:ok, %{memory_reserve: 1000, disk_reserve: 0}} =
+               Actions.run("environment_settings", %{
+                 "memory_reserve" => 1000,
+                 "disk_reserve" => 0
+               })
+
+      assert {:ok, row} = Machines.create("example/repo", "118")
+      assert :ok = Machines.remove(row.slot)
+      Application.put_env(:koba, :machine_free, %{memory_free: nil, disk_free: nil})
+      assert :ok = Machines.room(999_999)
+
+      # A step waits, and the page Computers and the ticket say for what. Then the room is there.
+      Work.save_setting(checks_place: "machine")
+      Application.put_env(:koba, :machine_wait, 1)
+      {:ok, looks} = Agent.start_link(fn -> 0 end)
+      run = run!(clone)
+
+      Application.put_env(:koba, :machine_free, fn ->
+        case Agent.get_and_update(looks, &{&1, &1 + 1}) do
+          0 ->
+            %{memory_free: 100, disk_free: 90_000}
+
+          _ ->
+            send(owner, {:waiting, Machines.waiting(), Work.get(run.id).message})
+            %{memory_free: 90_000, disk_free: 90_000}
+        end
+      end)
+
+      assert {:machine, %{recorded: [%{status: 0}]}} =
+               TicketMachine.checks(run, attempt(), [{".", "true"}], %{})
+
+      assert_received {:waiting, [%{repository: "example/repo", number: "118", message: message}],
+                       message}
+
+      assert message =~ "Koba waits for free memory: the computer has 100 MiB"
+      assert Machines.waiting() == []
+      assert [%{state: "sleeps"}] = Repo.all(Environment)
+    end
+
+    test "K118-AC24 a machine without work sleeps by itself, and a command wakes it" do
+      assert Machines.settings().idle == 10
+      assert {:ok, idle} = Machines.create("example/repo", "118")
+      assert {:ok, busy} = Machines.create("example/repo", "119")
+      assert {:ok, fresh} = Machines.create("example/repo", "120")
+      long_ago = DateTime.add(DateTime.utc_now(), -11 * 60, :second)
+
+      Repo.update_all(from(e in Environment, where: e.slot in ^[idle.slot, busy.slot]),
+        set: [used_at: long_ago]
+      )
+
+      # A machine that works now stays awake, also when its command is long.
+      Repo.update_all(from(e in Environment, where: e.slot == ^busy.slot), set: [state: "works"])
+      flush()
+
+      assert Machines.sleep_idle() == 1
+      name = Machines.machine(idle)
+      assert_received {:smolvm, ["smolvm", "machine", "pause", "--name", ^name], _}
+      refute_received {:smolvm, ["smolvm", "machine", "pause" | _], _}
+      assert row(idle.slot).state == "sleeps"
+      assert row(busy.slot).state == "works"
+      assert row(fresh.slot).state == "ready"
+      assert Machines.sleep_idle() == 0
+
+      # The next command wakes it with a resume, so the programs of the guest go on.
+      assert {:ok, _, 0} = Machines.command(idle.slot, ["true"])
+      assert_received {:smolvm, ["smolvm", "machine", "resume", "--name", ^name], _}
+      assert row(idle.slot).state == "ready"
+
+      # 0 minutes is never.
+      assert {:ok, %{idle: 0}} = Actions.run("environment_settings", %{"idle" => 0})
+
+      Repo.update_all(from(e in Environment, where: e.slot == ^idle.slot),
+        set: [used_at: long_ago]
+      )
+
+      assert Machines.sleep_idle() == 0
     end
   end
 end

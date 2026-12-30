@@ -570,12 +570,17 @@ defmodule Koba.Api.Pages.Places do
        # Nil when this computer has no virtual machine engine.
        machine_engine: Koba.Sandbox.Machines.engine(),
        # All installed engines, the preferred one first.
-       machine_engines: Koba.Sandbox.Machines.engines()
+       machine_engines: Koba.Sandbox.Machines.engines(),
+       # Where the checks of a ticket run, the reserves in MiB, and the idle minutes until a sleep.
+       machine_settings: Koba.Sandbox.Machines.settings()
      },
      [
        {"computers", Size.part(computers, &computer(&1, connected))},
        {"targets", Size.part(Inventory.rows(computers, connected))},
        {"environments", Size.part(Koba.Sandbox.Machines.list())},
+       # The tickets that wait for free memory or disk before Koba makes their machine.
+       {"waiting", Size.part(Koba.Sandbox.Machines.waiting())},
+       {"images", Size.part(Enum.map(Koba.Sandbox.Images.list(), &Map.delete(&1, :file)))},
        {"leftovers",
         Size.part(
           Enum.map(Koba.Work.Environment.leftovers(), &Map.put(&1, :kind, "folder")) ++

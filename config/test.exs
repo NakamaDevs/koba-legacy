@@ -76,3 +76,6 @@ config :koba, :work_measure, %{load: 0.0, processor: 0}
 
 # No test starts a virtual machine. A test of the engine gives its own function. See `Koba.Sandbox.Tart`.
 config :koba, tart_installed: false, smolvm_installed: false
+
+# No test looks at the free memory or the free disk of the computer before it makes a machine.
+config :koba, :machine_free, %{}
