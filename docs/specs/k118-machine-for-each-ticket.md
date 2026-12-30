@@ -2,8 +2,8 @@
 
 Issues: [#118](https://github.com/NakamaDevs/koba/issues/118) and
 [#226](https://github.com/NakamaDevs/koba/issues/226). State: the two engines, the records, the pages, the
-prepared image of a repository, the checks of step 9 in a machine, the look at the free memory and disk, and
-the sleep by itself are done. The open parts are in "Limits".
+prepared image of a repository, the checks of step 9 in a machine, the look at the free memory and disk, the
+sleep by itself, the database without Docker, and the default list of hosts are done. The open parts are in "Limits".
 
 ## Goal
 
@@ -34,8 +34,9 @@ machine.
 5. **A sleep of smolvm is a pause.** It saves the memory and the disk, and then the host has no process of
    the machine. A wake continues the programs of the guest. A sleep of Tart stops the Linux guest.
 6. **The network of a smolvm guest can have a list of permitted hosts,** `config :koba, :machine_hosts`.
-   Without the setting, the guest reaches all hosts. With an empty list, it has no network. The list is fixed
-   when Koba makes the machine. Tart has no list.
+   With an empty list, it has no network. The list is fixed when Koba makes the machine. Without the
+   setting, a machine from the base image reaches all hosts, and a machine from a prepared image gets the
+   list of decision 21. Tart has no list.
 7. **Each machine has one line in `work_environments`,** with `engine`, `state`, `used_at` and `memory_mib`.
    Koba makes the line before the machine. The states are `ready`, `works` and `sleeps`. A removed machine has
    no line. The line stays when the engine could not remove the machine.
@@ -89,14 +90,37 @@ machine.
    in the state `works` stays awake. The next command wakes the machine.
 20. **The action `environment_settings` and a form on the page Computers** change `checks`,
    `memory_reserve`, `disk_reserve` and `idle`.
+21. **A machine from a prepared image never has the open network. `Koba.Sandbox.Hosts` gives its list.**
+   Koba takes the first list that exists: `machine_hosts` of the repository in `koba.json`, then
+   `config :koba, :machine_hosts`, then the default list. The default list is in this module only, with the
+   reason for each host: `hex.pm`, `repo.hex.pm`, `builds.hex.pm`, `github.com`, `codeload.github.com`,
+   `release-assets.githubusercontent.com`, `objects.githubusercontent.com`, `raw.githubusercontent.com`,
+   `api.github.com`, `registry.npmjs.org`, `mise.jdx.dev` and `mise-versions.jdx.dev`. An empty list in
+   `koba.json` gives no network. Only the build of an image has the open network.
+
+   ```json
+   {"repository": "owner/name", "machine_hosts": ["hex.pm", "repo.hex.pm", "github.com"]}
+   ```
+22. **The database of the checks starts with and without Docker.** The task `db:start` of this repository
+   runs `scripts/db_start.pl`. The script reads the services with PostgreSQL from `compose.yaml`, and asks
+   each server on `127.0.0.1` and its port with the first message of the protocol and the user. When all
+   servers answer, it starts nothing. Only when one does not answer, it runs `docker compose up -d --wait`,
+   as before. The guest has its own PostgreSQL on the same ports, so the tasks `verify:test`,
+   `verify:related` and `checks:test` work there. Without Docker, `scripts/test_run.pl` removes the
+   databases of a run with the `psql` of the computer. `scripts/related.pl` gets the packages first when a
+   copy has no folder `deps`.
+23. **The guest knows where the branch left the default branch of the server.** The guest has no server of
+   Git. `Koba.Sandbox.Machines.put/3` writes the commit of this place in the guest under the name of the
+   branch, for example `origin/main`. So a check that compares with this branch, for example
+   `mise run verify:related`, finds the same changed files as in the worktree.
 
 ## Limits
 
 - Tart suspends only a macOS guest. So its sleep stops the Linux guest: its memory and its processor time are
   free, and its disk stays. A wake starts it again from the disk. The programs of the guest do not go on.
   smolvm does not have this limit.
-- The network of a Tart guest has no list of permitted hosts. The list of smolvm is one for all machines, and
-  it has no default: without the setting, the guest reaches all hosts.
+- The network of a Tart guest has no list of permitted hosts. A machine of smolvm from the base image, as
+  the button of the page makes it, reaches all hosts without `config :koba, :machine_hosts`.
 - A machine of smolvm that sleeps keeps its saved memory on the disk. The time and the space of a sleep grow
   with the used memory. This was measured only with a small guest.
 - A new machine of smolvm is a copy of the prepared image, 128 MB with the default image, and not a
@@ -105,16 +129,19 @@ machine.
 - smolvm was installed and measured on one Mac only, in the release 1.45.0. Koba does not install it.
 - Only smolvm has prepared images. A machine of Tart has no mise and no PostgreSQL. The base image must
   have `apt-get`.
-- The guest has no Docker, so a task that starts a container cannot work there. In this repository,
-  `verify:test` needs the task `db:start`, which runs `docker compose`. So the setting `machine` is not ready
-  for this repository: `checks:test` and `mise run verify` were not run in a machine. `mix compile`, one test
-  file with the PostgreSQL of the guest, and `check:stories` passed there.
+- The guest has no Docker, so a task that starts a container cannot work there. The database of the checks
+  of this repository does not need it (decision 22).
+- In this repository, the check of step 9, `mise run verify:related`, passed in a real machine for a small
+  change. `checks:setup`, `checks:secrets`, `checks:static` and `checks:assets` passed there too. The
+  complete tests, `checks:test`, do not pass in the guest: the guest is Linux, its user is `root`, and its Git
+  is 2.43. Some tests and the watch of a command need macOS, a usual user, or a newer Git.
+  `evidence/gh118/NOTES.md`, part 4, has the list. So a change that asks for all tests fails in a machine.
 - Only the check commands of step 9 run in a machine. The session of an agent, and each other step, works in
   the worktree. Rex shows no tab of a machine.
 - The checks in a machine run one after the other, and a failed check has no second attempt there.
-- A machine from the image has the hosts of `config :koba, :machine_hosts`, and this list has no default:
-  without the setting, the guest reaches all hosts. Each host of the list must have an address when Koba
-  makes the machine. The packages of a repository need their hosts in the list.
+- Each host of the list of a machine must have an address when Koba makes the machine, and smolvm permits a
+  full name only. A repository whose packages come from another host needs its own list in `koba.json`.
+- `origin/main` in the guest is the place where the branch left it, and not the newest commit of the server.
 - smolvm keeps one extracted copy of each image in its cache, 1.2 GB for this repository. On macOS, smolvm
   has no command that removes it, and the removal of an image in Koba leaves it there.
 - The pack of Git has the full history of the revision at each step.
@@ -208,9 +235,24 @@ Scenario: K118-AC24 Sleep by itself
 
 Scenario: K118-AC25 The page Computers
   Then the page shows the tickets that wait, the images, and the settings of the machines
+
+Scenario: K118-AC26 The database without Docker
+  Given PostgreSQL that answers on the port of the Compose file
+  Then the start of the database starts nothing
+  And a program on the port that is not PostgreSQL does not count, and Docker starts the service
+
+Scenario: K118-AC27 The hosts of a machine from an image
+  Given no list in `koba.json` and no setting
+  Then the machine has the default list, and never the open network
+  And a list of the repository in `koba.json` takes the place of the default list
+  And `koba.json` refuses a text that is not the name of a host
+
+Scenario: K118-AC28 The default branch in the guest
+  Given a clone with the default branch of its server
+  Then the guest gets the commit where the revision left this branch, under the name of the branch
 ```
 
 ## Evidence
 
-`evidence/gh118/NOTES.md` has the measured numbers of the real runs of the two engines, and a table that
-compares them. The tests use a false program in place of `tart` and of `smolvm`, so no test starts a machine.
+`evidence/gh118/NOTES.md` has the measured numbers of the real runs of the two engines, a table that
+compares them, and the real checks of step 9 in a machine (part 4). The tests use a false program in place of `tart` and of `smolvm`, so no test starts a machine.

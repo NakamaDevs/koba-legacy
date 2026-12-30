@@ -72,7 +72,9 @@ defmodule Koba.Config do
     "board" => nil,
     # False turns off what Koba writes to the tracker at the start and at the end of a run. See
     # `Koba.TrackerWrites`.
-    "tracker_writes" => true
+    "tracker_writes" => true,
+    # The hosts that a machine of the checks of this repository can reach. See `Koba.Sandbox.Hosts`.
+    "machine_hosts" => nil
   }
   @entry Map.merge(@entry, @own)
 
@@ -85,7 +87,7 @@ defmodule Koba.Config do
   @order ~w(schema_version github_owners linear flow first_view skip_folders tasks discord url guild threads feed page owner
     setup items not_wanted check files health
     trusted accounts apps people people_checks github
-    repositories repository path github_issues linear_projects flow board tracker_writes default_branch
+    repositories repository path github_issues linear_projects flow board tracker_writes machine_hosts default_branch
     branch_names worktrees sources submodules related branches production_tag workspace teams tickets statuses id name why)
 
   def empty, do: @empty
@@ -285,7 +287,12 @@ defmodule Koba.Config do
   defp tracked(_name, _entry), do: :ok
 
   @doc "Whether a repository can have this value in one of the fields of K22 or K44."
-  def check(field, nil) when field in ~w(default_branch branch_names worktrees board), do: :ok
+  def check(field, nil)
+      when field in ~w(default_branch branch_names worktrees board machine_hosts),
+      do: :ok
+
+  def check("machine_hosts", value),
+    do: list("machine_hosts", value, &Koba.Sandbox.Hosts.host?/1, "names of hosts")
 
   def check("board", %{} = board) do
     board = Map.merge(@board, board)

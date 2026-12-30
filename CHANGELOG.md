@@ -126,6 +126,7 @@
 
 ### Fixed
 
+- The checks of step 9 work in the machine of a ticket without Docker: `db:start` starts nothing when PostgreSQL answers already, a machine from an image has a default list of hosts or the list `machine_hosts` of `koba.json`, and the guest knows the default branch of the server (#118)
 - Koba builds one prepared image for each repository for smolvm, with mise, the tools of `mise.toml`, and PostgreSQL, and builds it again only when these inputs change. A trial of a comparison runs in a machine from it (#118)
 - With the setting `machine`, the check commands of step 9 run in a virtual machine of the ticket. The machine sleeps between steps, and the end of the ticket removes it (#118)
 - Koba makes no machine without enough free memory or disk, and the ticket and the page Computers say for what it waits. A machine without work sleeps by itself after 10 minutes (#118)

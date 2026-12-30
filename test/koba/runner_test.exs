@@ -406,6 +406,104 @@ defmodule Koba.RunnerTest do
     assert {12, "program", "done"} = run |> ended() |> steps() |> List.last()
   end
 
+  # A false smolvm: it keeps the state of each machine, and sends each command to the test.
+  defp machines!(owner) do
+    {:ok, small} = Agent.start_link(fn -> %{} end)
+
+    runner = fn words, _options ->
+      send(owner, {:smolvm, words})
+
+      case words do
+        ["smolvm", "machine", "create", "--name", name | _] ->
+          {"", Agent.update(small, &Map.put(&1, name, "created")) && 0}
+
+        ["smolvm", "machine", word, "--name", name | _] when word in ~w(start resume) ->
+          {"", Agent.update(small, &Map.put(&1, name, "running")) && 0}
+
+        ["smolvm", "machine", word, "--name", name | _] when word in ~w(pause stop) ->
+          {"",
+           Agent.update(small, &Map.put(&1, name, if(word == "pause", do: "paused", else: word))) &&
+             0}
+
+        ["smolvm", "machine", "delete", "--name", name | _] ->
+          {"", Agent.update(small, &Map.delete(&1, name)) && 0}
+
+        ["smolvm", "machine", "ls", "--json"] ->
+          {Jason.encode!(
+             for {name, state} <- Agent.get(small, & &1), do: %{name: name, state: state}
+           ), 0}
+
+        ["smolvm", "pack", "create", "--from-vm", _name, "-o", output] ->
+          {"", File.write!(output <> ".smolmachine", "image") && 0}
+
+        ["smolvm", "machine", "data-dir" | _] ->
+          {"/machines\n", 0}
+
+        ["du" | _] ->
+          {"3000\t/machines\n", 0}
+
+        ["smolvm", "machine", "exec" | _] ->
+          {"", 0}
+      end
+    end
+
+    Application.put_env(:koba, :smolvm_installed, true)
+    Application.put_env(:koba, :smolvm_runner, runner)
+    Application.put_env(:koba, :smolvm_wait, 1)
+    Application.put_env(:koba, :machine_mise, "v2026.1.2")
+    Application.put_env(:koba, :machine_free, %{})
+
+    on_exit(fn ->
+      Application.put_env(:koba, :smolvm_installed, false)
+
+      for name <- ~w(smolvm_runner smolvm_wait machine_mise)a,
+          do: Application.delete_env(:koba, name)
+    end)
+  end
+
+  test "K118-AC21 K118-AC28 step 9 of a run has its checks from the machine of the ticket",
+       context do
+    %{root: root, source: source, clone: clone} = context
+    # An image needs the tools of the repository.
+    File.write!(Path.join(source, "mise.toml"), "[tools]\n")
+    git!(source, ~w(add -A))
+    git!(source, ~w(commit -q -m tools))
+    git!(clone, ~w(pull -q))
+    run = middle!(root, "headless")
+    Work.save_setting(checks_place: "machine")
+    machines!(self())
+    # An earlier step puts the branch on the newest commit of the server.
+    server = git!(clone, ~w(rev-parse origin/main))
+    launch!(run)
+
+    assert {12, "program", "done"} = run |> ended() |> steps() |> List.last()
+    assert {9, "program", "done"} in steps(run)
+
+    # The machine comes from the image of the repository, with a list of hosts and no open network.
+    assert_received {:smolvm,
+                     ["smolvm", "machine", "create", "--name", name, "--from", image | limits]}
+
+    assert name =~ ~r/\Akoba-repo-7-\d+\z/
+    assert image =~ ".koba/images/example-repo-"
+    assert Enum.take(limits, -2) == ["--allow-host", List.last(Koba.Sandbox.Hosts.default())]
+    refute "--net" in limits
+
+    # The guest gets the place where the branch left the default branch of the server.
+    assert_received {:smolvm,
+                     ["smolvm", "machine", "exec", "--name", ^name, "-i", "--", "sh", "-c", _] ++
+                       ["koba", _revision, "origin/main", base]}
+
+    assert base == server
+
+    # The check ran there, and the program of the step did not run it a second time on this computer.
+    assert_received {:smolvm,
+                     ["smolvm", "machine", "exec", "--name", ^name, "--", "env", "MISE_YES=1"] ++
+                       ["NO_COLOR=1", "sh", "-lc", _, "koba", ".", "mise run checks"]}
+
+    assert_received {:smolvm, ["smolvm", "machine", "pause", "--name", ^name]}
+    refute File.exists?(Path.join(root, "mise.log")) and read(root, "mise.log") =~ "run checks"
+  end
+
   test "K23-AC45 a rule of the repository stops the push, and no session starts for it",
        context do
     run = middle!(context.root, "headless")

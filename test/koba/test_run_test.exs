@@ -247,6 +247,58 @@ defmodule Koba.TestRunTest do
       assert output =~ "A test database stays: koba_test_verify_1_"
     end
 
+    test "K118-AC26 the start of the database starts nothing when PostgreSQL answers", %{
+      root: root
+    } do
+      docker!(root)
+
+      start = fn words ->
+        Command.run(["perl", "scripts/db_start.pl" | words],
+          cd: root,
+          env: [{"PATH", path(root)}]
+        )
+      end
+
+      compose = fn port ->
+        write!(root, "compose.yaml", """
+        services:
+          postgres-test:
+            image: postgres:18-alpine
+            environment:
+              POSTGRES_USER: postgres
+            ports: ["127.0.0.1:#{port}:5432"]
+        """)
+      end
+
+      # The server of the tests answers, with and without Docker. So nothing starts.
+      compose.(Koba.Repo.config()[:port])
+      assert {output, 0} = start.([])
+      assert output =~ "PostgreSQL answers already on the port #{Koba.Repo.config()[:port]}"
+      refute File.exists?(Path.join(root, "docker.log"))
+
+      # A program that is not PostgreSQL has the port: it does not count. Then Docker starts the service.
+      {:ok, socket} = :gen_tcp.listen(0, ip: {127, 0, 0, 1})
+      {:ok, port} = :inet.port(socket)
+      spawn_link(fn -> with {:ok, peer} <- :gen_tcp.accept(socket), do: :gen_tcp.close(peer) end)
+      compose.(port)
+      assert {output, 0} = start.(["postgres-test"])
+      assert output =~ "PostgreSQL does not answer on the port #{port}"
+      assert read(root, "docker.log") == "compose up -d --wait postgres-test\n"
+      :gen_tcp.close(socket)
+
+      # Without Docker, and without an answer, the task fails with the cause.
+      File.rm!(Path.join(root, "bin/docker"))
+
+      assert {output, status} =
+               Command.run(["perl", "scripts/db_start.pl"],
+                 cd: root,
+                 env: [{"PATH", "/usr/bin:/bin"}]
+               )
+
+      assert status != 0
+      assert output =~ "Docker is not there to start PostgreSQL."
+    end
+
     test "K32-AC8 one database of many that stays is an error with its name", %{root: root} do
       mix!(root)
       for name <- ~w(a b c), do: write!(root, "test/#{name}_test.exs", "")

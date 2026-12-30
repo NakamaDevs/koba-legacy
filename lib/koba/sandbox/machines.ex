@@ -19,7 +19,7 @@ defmodule Koba.Sandbox.Machines do
   import Ecto.Query, only: [from: 2]
 
   alias Koba.{Repo, ServerMode}
-  alias Koba.Sandbox.Engine
+  alias Koba.Sandbox.{Engine, Hosts}
   alias Koba.Work.Environment
 
   @topic "machines"
@@ -137,7 +137,8 @@ defmodule Koba.Sandbox.Machines do
             memory_mib: memory,
             cpu: options[:cpu],
             image: image && image[:file],
-            hosts: options[:hosts]
+            # A machine from a prepared image never has the open network. See `Koba.Sandbox.Hosts`.
+            hosts: options[:hosts] || (image && Hosts.of(repository))
           }
 
           case Engine.current().create(machine(row), limits) do
@@ -288,6 +289,10 @@ defmodule Koba.Sandbox.Machines do
   Puts a revision of a clone into `$HOME/work` of the machine, with the history of Git. The folder keeps the
   files that Git does not know, for example the build files of an earlier step. Koba writes nothing in the
   clone. Gives `:ok` or `{:error, message}`.
+
+  The guest has no server of Git. So Koba gives it the place where the revision left the default branch of
+  the server, under the name of that branch, for example `origin/main`. A check that compares with this
+  branch, for example the tests of the changed code, then works in the guest as in the worktree.
   """
   def put(slot, clone, revision) do
     file = Path.join(System.tmp_dir!(), "koba-machine-#{System.unique_integer([:positive])}.pack")
@@ -300,6 +305,10 @@ defmodule Koba.Sandbox.Machines do
     [ -d .git ] || git init -q
     git index-pack --stdin > /dev/null
     git -c advice.detachedHead=false checkout -q -f --detach "$1"
+    if [ -n "${2:-}" ]; then
+      git update-ref "refs/remotes/$2" "$3"
+      git symbolic-ref refs/remotes/origin/HEAD "refs/remotes/$2"
+    fi
     """
 
     try do
@@ -307,7 +316,10 @@ defmodule Koba.Sandbox.Machines do
            {_, 0} <-
              Koba.Command.run(["sh", "-c", script, "koba", clone, revision, file], timeout: 300),
            {:ok, _, 0} <-
-             command(slot, ["sh", "-c", guest, "koba", revision], input: file, timeout: 300) do
+             command(slot, ["sh", "-c", guest, "koba", revision | base(clone, revision)],
+               input: file,
+               timeout: 300
+             ) do
         :ok
       else
         {:ok, output, status} -> {:error, "status #{status}: #{String.slice(output, -500, 500)}"}
@@ -316,6 +328,27 @@ defmodule Koba.Sandbox.Machines do
       end
     after
       File.rm(file)
+    end
+  end
+
+  # The default branch of the server, and the commit where the revision left it. The commit is in the pack,
+  # because it is before the revision. A clone without such a branch gives nothing.
+  defp base(clone, revision) do
+    git = ["git", "--no-optional-locks", "-C", clone]
+
+    with {head, 0} <-
+           Koba.Command.run(git ++ ~w(symbolic-ref --quiet --short refs/remotes/origin/HEAD),
+             timeout: 30
+           ),
+         branch = String.trim(head),
+         true <- branch =~ ~r/\Aorigin\/[A-Za-z0-9][A-Za-z0-9._\/-]{0,100}\z/,
+         false <- branch =~ ~r/\.\.|\/\/|\.lock|\/\z/,
+         {commit, 0} <- Koba.Command.run(git ++ ["merge-base", revision, branch], timeout: 30),
+         commit = String.trim(commit),
+         true <- commit =~ ~r/\A[0-9a-f]{40,64}\z/ do
+      [branch, commit]
+    else
+      _ -> []
     end
   end
 

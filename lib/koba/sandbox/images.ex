@@ -9,7 +9,8 @@ defmodule Koba.Sandbox.Images do
   time, and builds it again only when an input changes.
 
   The build needs the open network, because it downloads packages and tools. A machine that Koba makes
-  from the image gets only the hosts of `config :koba, :machine_hosts`.
+  from the image gets only the hosts of `Koba.Sandbox.Hosts`: the list of the repository, or the default
+  list.
 
   An image is one file `NAME-KEY.smolmachine` in `~/.koba/images`, with a record `NAME-KEY.json` next to it.
   The record has the size of the file, the disk of a new machine, and the time of the build. The base image

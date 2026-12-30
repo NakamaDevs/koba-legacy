@@ -11,7 +11,7 @@ defmodule Koba.SandboxMachinesTest do
 
   alias Koba.Api.Actions
   alias Koba.Repo
-  alias Koba.Sandbox.{Comparisons, Engine, Images, Machines, Smolvm, Tart, TicketMachine}
+  alias Koba.Sandbox.{Comparisons, Engine, Hosts, Images, Machines, Smolvm, Tart, TicketMachine}
   alias Koba.Work
   alias Koba.Work.Environment
 
@@ -679,7 +679,7 @@ defmodule Koba.SandboxMachinesTest do
                Images.ensure("example/repo", clone, none)
     end
 
-    test "K118-AC19 a machine from the image has only the hosts of the list", ctx do
+    test "K118-AC19 K118-AC27 a machine from the image has only the hosts of a list", ctx do
       {clone, revision} = project!(ctx)
       Application.put_env(:koba, :machine_hosts, ["hex.pm"])
       assert {:ok, image} = Images.ensure("example/repo", clone, revision)
@@ -695,6 +695,32 @@ defmodule Koba.SandboxMachinesTest do
 
       refute_received {:smolvm, ["smolvm", "machine", "create", "--name", ^name, "--image" | _],
                        _}
+
+      # The list of the repository in koba.json comes first. An empty list there gives no network.
+      assert {:error, "example/repo: machine_hosts must be a list of names of hosts"} =
+               config(["bad host"])
+
+      {:ok, config} = config(["repo.hex.pm"])
+      file = Path.join(ctx.home, "koba.json")
+      File.write!(file, Koba.Config.encode(config))
+      assert File.read!(file) =~ ~s("machine_hosts": [)
+      assert :ok = Koba.Workspace.read_config(file)
+      assert Hosts.of("Example/Repo") == ["repo.hex.pm"]
+      assert Hosts.of("example/other") == ["hex.pm"]
+      Application.delete_env(:koba, :machine_hosts)
+      assert Hosts.of("example/other") == Hosts.default()
+      assert "release-assets.githubusercontent.com" in Hosts.default()
+
+      assert {:ok, _} = Machines.create("example/repo", "119", image: image)
+      assert_receive {:smolvm, ["smolvm", "machine", "create" | words], _}
+      assert Enum.take(words, -4) == ["--mem", "2048", "--allow-host", "repo.hex.pm"]
+    end
+
+    defp config(hosts) do
+      Koba.Config.normalize(%{
+        "schema_version" => 1,
+        "repositories" => [%{"repository" => "example/repo", "machine_hosts" => hosts}]
+      })
     end
 
     test "K118-AC20 a trial of a comparison runs in a machine from the image", ctx do
@@ -803,7 +829,11 @@ defmodule Koba.SandboxMachinesTest do
 
       assert_received {:smolvm,
                        ["smolvm", "machine", "create", "--name", ^name, "--from", ^file] ++
-                         ["--cpus", "4", "--mem", "4096", "--net"], _}
+                         ["--cpus", "4", "--mem", "4096", "--allow-host", "hex.pm" | hosts], _}
+
+      # Without a list, the machine has the default list, and never the open network.
+      assert ["hex.pm" | Enum.reject(hosts, &(&1 == "--allow-host"))] == Hosts.default()
+      refute "--net" in hosts
 
       assert_received {:smolvm,
                        ["smolvm", "machine", "exec", "--name", ^name, "--", "env", "MISE_YES=1"] ++

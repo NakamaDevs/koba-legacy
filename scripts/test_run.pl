@@ -163,12 +163,16 @@ sub end_all {
 # last command.
 sub remove_databases {
     my @left = sort values %database;
+    # Without Docker, the server of the tests is a local one on the same port, for example in a virtual
+    # machine of Koba (#118). See scripts/db_start.pl.
+    my @psql = qw(docker compose exec -T postgres-test psql -q -U postgres);
+    unless (grep { -x "$_/docker" } split /:/, $ENV{PATH} // '') {
+        @psql = qw(psql -q -h localhost -p 54392 -U postgres -d postgres);
+        $ENV{PGPASSWORD} = 'postgres';
+    }
     for my $try (1 .. 3) {
         sleep 1 if $try > 1;
-        @left = grep {
-            system(qw(docker compose exec -T postgres-test psql -q -U postgres),
-                '-c', qq(drop database if exists "$_" with (force))) != 0
-        } @left;
+        @left = grep { system(@psql, '-c', qq(drop database if exists "$_" with (force))) != 0 } @left;
         last unless @left;
     }
     return @left;

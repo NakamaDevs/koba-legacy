@@ -2,7 +2,8 @@
 
 Date: 2026-12-30. One kind of computer only. The first part is the engine Tart. The second part is the engine
 smolvm, which the owner asked for on the same day, and a table that compares the two. The third part is the
-prepared image of this repository, and real checks in a machine from it.
+prepared image of this repository, and real checks in a machine from it. The fourth part is the check
+commands of step 9 of this repository in the machine of a ticket.
 
 # Part 1: the engine Tart
 
@@ -283,10 +284,96 @@ without a line. The image stays on the disk.
 
 ## Not measured in part 3
 
-- `mise run verify` and `checks:test` in a machine. They need `docker compose` for the task `db:start`, and
-  the guest has no Docker.
+- `mise run verify` and `checks:test` in a machine. They needed `docker compose` for the task `db:start`
+  then, and the guest has no Docker. Part 4 has the later runs.
 - A step 9 of a real ticket in a machine. The tests use a false program in place of smolvm.
 - How many machines work at the same time, and how many sleep.
 - The wait for free memory or disk, and the sleep by itself, with a real machine. The tests use given
   numbers and a false program.
 - A Linux server, and another Mac.
+
+# Part 4: the check commands of step 9 in the machine of a ticket
+
+Date: 2026-12-30, the same Mac, smolvm 1.45.0. `Koba.Sandbox.TicketMachine.checks/4` ran each step with
+the real program, as the runner calls it for step 9. The database of Koba was a test database. No real
+ticket and no real Koba had a part in it. The revision was `217f87b` with the change of this part, as a
+commit in a copy of the repository. A second commit there changed one line of `lib/koba/server_mode.ex`.
+The image was the one of part 3, `nakamadevs-koba-b92be5e52e6fdb14`. Koba built nothing.
+
+## What changed for the guest
+
+- The task `db:start` runs `scripts/db_start.pl`. It starts nothing when PostgreSQL answers on the ports of
+  `compose.yaml`. On the host, the containers of Compose answer, and the task takes 0.02 s. In the guest, the
+  servers of the image answer, and the task needs no Docker.
+- The `psql` of the host does not start: a library of it is missing. So the script does not use `psql`. It
+  sends the first message of the protocol of PostgreSQL with the user, and reads the first byte of the answer.
+- `scripts/test_run.pl` removes the databases of a run with the `psql` of the computer when Docker is absent.
+- `scripts/related.pl` runs `mix deps.get` first when a copy has no folder `deps`. A new machine has none.
+- `Koba.Sandbox.Machines.put/3` gives the guest the commit where the revision left `origin/main`, under this
+  name. Without it, `scripts/related.pl` stopped with "Koba cannot find the base commit".
+- A machine from an image gets the default list of 12 hosts of `Koba.Sandbox.Hosts`. All 12 had an address,
+  and smolvm made the machine.
+
+## `mise run verify:related`, the program of step 9 of this repository
+
+The machine had 4 processors and 4096 MiB. The host has 10 cores, and other work used it at the same time:
+its load average was 15 to 26. On the host, the same command ran in a new clone of the same commit. Both
+sides started without packages and without build files.
+
+| Measure | In the machine | On the host |
+|---|---|---|
+| Status | 0 | 0 |
+| `mise run verify:related`, cold: the packages, the stories, the secret scan of 305 commits, the format, the compile, and 1 test file with 5 tests | 185 s | 180.8 s |
+| The same command a second time | 11.9 s | 8.3 s |
+| The complete step of Koba: machine from the image, revision, services, the command, and sleep | 202.4 s | |
+| Used memory in the guest after the command | 295 MB, and 1050 MB of file cache | |
+| Memory of the machine process on the host, awake | 1003 MB | |
+| Used disk in the guest | 1.7 GB, of this 129 MB of packages and 206 MB of build files | |
+| Folder of the machine on the host, asleep after the first command | 1.79 GB | |
+| Folder of the machine on the host, awake after the second command | 3.9 GB | |
+
+In the guest, the script found the base `2688e28`, one changed file, and the related test
+`test/koba/server_mode_test.exs`. The task `db:start` said "PostgreSQL answers already on the port 54391 and
+54392, so nothing starts." The guest has no program `docker`.
+
+## All checks of the repository, in the same machine
+
+Koba ran `checks:setup`, `checks:secrets`, `checks:static`, `checks:assets`, `checks:test` and `checks:specs`
+as the check commands of one step.
+
+- `checks:setup` passed: `mix deps.get`, and `mix assets.setup` downloaded esbuild from `registry.npmjs.org`
+  and Tailwind from a release of GitHub.
+- `checks:static` and `checks:assets` passed. Each one left its record of a green check for the tree.
+- No host was missing from the default list in these runs. No command failed because of a name without an
+  address or a refused connection.
+- `checks:test` did not pass. Two of the three parts ended. After 35 minutes, the third part gave no new
+  result for 6 minutes, and the run was stopped by hand. Until then, 1859 tests had a result, and 132 of
+  them failed. So `checks:specs` did not run, and this run has no status and no time for `checks:test`.
+- The used disk in the guest was 2.0 GB then, and the used memory 685 MB.
+
+The failed tests, by file: `runner_test.exs` 60 (with and without durable steps), `flow/engine_test.exs` 18,
+`watch_test.exs` 6, `local_test.exs` 6, `connector/state_test.exs` 6, `evidence_proof_test.exs` 5,
+`server_files_test.exs` 5, `outage_test.exs` 4, `image_workflow_test.exs` 4, `flow/queue_engine_test.exs` 4,
+`command_watch_test.exs` 4, and 10 in 8 other files.
+
+Four of these files ran again alone in the guest, to read the messages. The causes that this showed:
+
+- The user of the guest is `root`. A test that makes a file or a folder that nobody can read fails,
+  because `root` reads it. The tests of `local_test.exs` could not remove their folders.
+- The Git of Ubuntu 24.04 is 2.43. Three tests of `connector/state_test.exs` need
+  `git init --ref-format=reftable`, which is newer.
+- The watch of a command, `priv/work/claude.pl`, reads the processor time of `ps -axo pid=,ppid=,time=`.
+  On Linux this text has whole seconds only. The tests of `command_watch_test.exs` and `watch_test.exs` then
+  get "One command does nothing for 2 seconds." This is the code of Koba, and not the image.
+
+The causes of the other files were not read.
+
+At the end, `smolvm machine ls` had no machine, `work_environments` had no line, and Koba found no machine
+without a line. The image stays on the disk.
+
+## Not measured in part 4
+
+- The status and the time of the complete `checks:test` in a machine, and `mise run verify` there.
+- A step 9 of a real ticket of the real Koba. A test of the runner uses a false program in place of smolvm.
+- The same number of processors on the two sides, and a host without other work.
+- A repository with a list of hosts in `koba.json`, with a real machine.

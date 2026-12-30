@@ -13,8 +13,9 @@ defmodule Koba.Sandbox.Smolvm do
 
   - `sleep/1` is `smolvm machine pause`. It saves the memory and the disk, and then no process of the machine
     is on the host. `wake/1` is `smolvm machine resume`. The programs of the guest go on.
-  - `config :koba, :machine_hosts` is the list of the hosts that the guest can reach. Without the setting,
-    the guest reaches all hosts. With an empty list, the guest has no network.
+  - `config :koba, :machine_hosts` is the list of the hosts that the guest can reach. With an empty list,
+    the guest has no network. Without the setting, a machine from the base image reaches all hosts. A
+    machine from a prepared image always gets a list from `Koba.Sandbox.Hosts`.
   - `create/2` with `:image` makes the machine from a prepared image of `Koba.Sandbox.Images`, and
     `:hosts` gives its own list of hosts. `build/5` makes such an image.
   - The machine runs outside Koba, so it stays after a restart of Koba. `list/0` finds it again.
@@ -24,7 +25,7 @@ defmodule Koba.Sandbox.Smolvm do
   @behaviour Koba.Sandbox.Engine
 
   alias Koba.{Command, Work}
-  alias Koba.Sandbox.Engine
+  alias Koba.Sandbox.{Engine, Hosts}
 
   @image "ubuntu:24.04"
   # Seconds until a new guest runs its first command. The first start also downloads the image.
@@ -199,10 +200,7 @@ defmodule Koba.Sandbox.Smolvm do
   defp network(nil), do: network(Application.get_env(:koba, :machine_hosts) || :all)
 
   defp network(hosts) when is_list(hosts),
-    do: for(host <- hosts, host?(host), word <- ["--allow-host", host], do: word)
-
-  defp host?(host),
-    do: is_binary(host) and host =~ ~r/\A[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?\z/
+    do: for(host <- hosts, Hosts.host?(host), word <- ["--allow-host", host], do: word)
 
   defp started(name, word) do
     case machine([word, "--name", name], 300) do

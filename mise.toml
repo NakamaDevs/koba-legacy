@@ -10,7 +10,8 @@ MIX_OS_DEPS_COMPILE_PARTITION_COUNT = "6"
 
 [tasks."db:start"]
 description = "Start the local PostgreSQL on port 54391, and the one of the tests on port 54392"
-run = "docker compose up -d --wait"
+# A server that answers already does not start again, so this also works without Docker. See the script.
+run = "perl scripts/db_start.pl"
 
 [tasks.server]
 description = "Start Koba on http://127.0.0.1:4150"
@@ -22,7 +23,7 @@ description = "Start an isolated Koba preview with Tidewave on http://localhost:
 raw = true
 run = """
 set -eu
-docker compose up -d --wait postgres-test
+perl scripts/db_start.pl postgres-test
 mix deps.get --only dev
 export KOBA_SESSION_PREFIX=test-
 export KOBA_TEST_DATABASE=koba_test_gh119_tidewave
