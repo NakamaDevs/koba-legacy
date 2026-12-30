@@ -75,6 +75,21 @@ defmodule Koba.ProgramChecksTest do
                "commits/#{head(context)}/check-runs"
     end
 
+    test "K230-AC5 the tests of the server come from the named account", context do
+      program(context.bin, "gh", """
+      [ "$*" != "auth token --user example-user" ] || { echo token-example; exit 0; }
+      [ "$GH_TOKEN" = token-example ] || { echo "another account"; exit 1; }
+      case "$*" in *check-runs*) printf 'completed\\tsuccess\\tCI\\n' ;; esac
+      """)
+
+      input = %{step: 14, parts: %{"13" => %{commit: head(context)}}}
+      result = run(context, "koba:tests", Map.put(input, :github_account, "example-user"))
+      assert summary(result) == "These tests passed on the server: CI"
+      refute result["shown"] =~ "token-example"
+      assert run(context, "koba:tests", input)["status"] == 1
+      assert run(context, "koba:tests", Map.put(input, :github_account, "nobody"))["status"] == 1
+    end
+
     test "a failed test, a test without an end, and an error of GitHub are not good", context do
       write(context.root, "tests.1", "in_progress\t\tCI\n")
       assert tests(context)["status"] == 10

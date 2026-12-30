@@ -57,6 +57,7 @@ sub run {
     # The configuration of mise in a new worktree is not trusted yet, and nobody can answer here.
     local @ENV{qw(KOBA_ATTEMPT KOBA_INPUT KOBA_HANDOFF KOBA_REPORT)} =
         ($attempt, "$attempt/input.json", $own, $report);
+    local $ENV{KOBA_GITHUB_ACCOUNT} = $input->{github_account} // '';
     local @ENV{qw(MISE_TRUSTED_CONFIG_PATHS MISE_YES NO_COLOR GIT_TERMINAL_PROMPT)} = ($root, 1, 1, 0);
 
     my ($before, $clean) = (head(), !changed());
@@ -456,10 +457,19 @@ sub tests {
     passed('These checks passed in a clean copy of ' . substr($commit, 0, 10) . ': ', @checks);
 }
 
+# The token of the account of Koba, only for the next commands of gh. An empty one means the active account.
+sub github_token {
+    my $given = $ENV{GH_TOKEN} || $ENV{GITHUB_TOKEN};
+    return $given // '' if $given || !$ENV{KOBA_GITHUB_ACCOUNT};
+    my ($status, $token) = output('gh', 'auth', 'token', '--user', $ENV{KOBA_GITHUB_ACCOUNT});
+    return $status || !$token ? undef : $token;
+}
+
 # An error of GitHub is not the same as "no tests".
 sub server_tests {
     my ($commit) = @_;
     my @tests;
+    local $ENV{GH_TOKEN} = github_token() // return finish(1, "gh has no token for the account $ENV{KOBA_GITHUB_ACCOUNT}");
     for (['check-runs', '.check_runs[] | [.status, (.conclusion // ""), .name] | @tsv'],
         ['status', '.statuses[] | [.state, "", .context] | @tsv'])
     {

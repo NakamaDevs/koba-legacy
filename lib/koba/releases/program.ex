@@ -86,7 +86,10 @@ defmodule Koba.Releases.Program do
   end
 
   defp input(task, folder, "refs/remotes/origin/" <> main, more),
-    do: Map.merge(%{clone: folder, tree: tree(task), main: main}, more)
+    do:
+      %{clone: folder, tree: tree(task), main: main}
+      |> Map.put(:github_account, Koba.GitHub.Token.account())
+      |> Map.merge(more)
 
   # The programs of this Koba, because the local update of Koba can replace them.
   defp prepare(folder, input) do

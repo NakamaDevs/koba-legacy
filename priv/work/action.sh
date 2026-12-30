@@ -20,6 +20,20 @@ action=$1 main=$2
 shift 2
 
 say() { echo "$1" >&2; }
+# Each command of gh uses the account of Koba, whatever account is active. Only this command gets the token.
+gh() {
+  if [ -z "${KOBA_GITHUB_ACCOUNT:-}" ] || [ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]; then
+    command gh "$@"
+    return
+  fi
+  # Without a token, gh would use the active account.
+  token=$(command gh auth token --user "$KOBA_GITHUB_ACCOUNT") || token=
+  if [ -z "$token" ]; then
+    say "gh has no token for the account $KOBA_GITHUB_ACCOUNT"
+    return 1
+  fi
+  GH_TOKEN=$token command gh "$@"
+}
 fetch() { git fetch -q origin "+refs/heads/$main:refs/remotes/origin/$main"; }
 on_main() { git merge-base --is-ancestor "$commit" "refs/remotes/origin/$main"; }
 

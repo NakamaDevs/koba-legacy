@@ -61,7 +61,7 @@ defmodule Koba.Dependabot.Delivery do
   end
 
   defp push(folder, branch, state) do
-    token = for name <- ~w(GITHUB_TOKEN GH_TOKEN), value = System.get_env(name), do: {name, value}
+    token = Koba.GitHub.Token.environment()
     login = ~w(-c credential.helper= -c) ++ ["credential.helper=!gh auth git-credential"]
     # Only the own branch of Koba can be replaced, and only when nobody changed it.
     lease = if state == "pushed", do: [], else: ["--force-with-lease"]

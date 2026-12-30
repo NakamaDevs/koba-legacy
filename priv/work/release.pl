@@ -34,6 +34,8 @@ my ($commit, $number) = @$input{qw(commit version)};
 # A new worktree has files of mise that nobody trusted yet, and nobody can answer here.
 @ENV{qw(MISE_TRUSTED_CONFIG_PATHS MISE_YES NO_COLOR GIT_TERMINAL_PROMPT)} = ($tree, 1, 1, 0);
 $ENV{SSH_ASKPASS_REQUIRE} = 'never';
+# action.sh asks gh for the token of this account.
+$ENV{KOBA_GITHUB_ACCOUNT} = $input->{github_account} // '';
 if ($part ne 'version') {
     worktree($commit) unless -e "$tree/.git";
     chdir $tree or finish(1, 'The worktree of the release is missing.');

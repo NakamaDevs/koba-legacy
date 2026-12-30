@@ -186,6 +186,23 @@ defmodule Koba.ReleasePartsTest do
     assert text =~ "other files than its commit"
   end
 
+  test "K230-AC5 a release uses the named account", context do
+    work!(context)
+    input = pushed!(context)
+    File.rename!(Path.join(context.bin, "gh"), Path.join(context.bin, "gh-answers"))
+
+    Koba.ProgramFixture.program(context.bin, "gh", """
+    [ "$*" != "auth token --user example-user" ] || { echo token-example; exit 0; }
+    [ "$GH_TOKEN" = token-example ] || { echo "another account"; exit 1; }
+    exec "#{context.bin}/gh-answers" "$@"
+    """)
+
+    assert {1, _, _} = part(context, "publish", input)
+    input = Map.put(input, "github_account", "example-user")
+    assert {0, _, output} = part(context, "publish", input)
+    refute output =~ "token-example"
+  end
+
   test "K86-AC21 a second push and a second release change nothing", context do
     work!(context)
     input = pushed!(context)

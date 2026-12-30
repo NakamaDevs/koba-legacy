@@ -148,7 +148,7 @@ defmodule Koba.Tasks.Checks do
 
   defp copy(folder, url) do
     File.mkdir_p!(folder)
-    token = for name <- ~w(GITHUB_TOKEN GH_TOKEN), value = System.get_env(name), do: {name, value}
+    token = Koba.GitHub.Token.environment()
     login = ~w(-c credential.helper= -c) ++ ["credential.helper=!gh auth git-credential"]
 
     fetch =

@@ -58,6 +58,8 @@ defmodule Koba.Work.Evidence do
         for({from, %{} = part} <- Handoff.for_step(step, handoffs), into: %{}, do: {from, part})
     }
 
+    input = account(input, run)
+
     cond do
       step == 1 ->
         Map.put(input, :others, others(run))
@@ -92,6 +94,12 @@ defmodule Koba.Work.Evidence do
       true ->
         input
     end
+  end
+
+  # Only the name: the program asks `gh` for the token. The `gh` of another computer has its own accounts.
+  defp account(input, run) do
+    name = Koba.GitHub.Token.account()
+    if name && !run.server, do: Map.put(input, :github_account, name), else: input
   end
 
   defp ticket(run, step) do

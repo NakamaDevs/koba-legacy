@@ -57,6 +57,10 @@ if config_env() != :test do
     config :koba, durable_steps: true
   end
 
+  # The account of `gh` for Koba, whatever account is active. See docs/specs/k230-one-github-account.md.
+  account = String.trim(System.get_env("KOBA_GITHUB_ACCOUNT", ""))
+  if account != "", do: config(:koba, github_account: account)
+
   if owners = System.get_env("KOBA_OWNERS") do
     config :koba, owners: String.split(owners, ",", trim: true)
   end

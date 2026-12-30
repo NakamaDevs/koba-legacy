@@ -143,6 +143,8 @@
 - Tests have the three cases of the terminal that shows the code of a new computer (#73)
 - The development reference has rules for accessibility, and the startup guide names them (#147)
 - A step that can leave the queue starts at once, also when the request comes while its process still ends its turn (#115)
+- Koba uses one named GitHub account for each request and each command of `gh`, whatever account is active. Set
+  `KOBA_GITHUB_ACCOUNT` to a name that `gh` knows. A `gh auth switch` in a terminal then changes nothing for Koba (#230).
 - A fact of the analytics now has the resource peaks, the test duration and the host class of its attempt, and an older analytics file keeps its rows (#145).
 - A notification without a run, each new decision, and the answer of `koba show`, the API and MCP for a ticket now have the workspace ID. A migration adds the column to the decisions (#122).
 - No page shows the name of a ticket state. Home, the lists, the ticket page, the Cycle page, the field `text` of the API and `bin/koba` use the same words, for example "Building", "Running tests" and "Not started". The field `state` of the API keeps its value (#75).

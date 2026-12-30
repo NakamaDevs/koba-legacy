@@ -72,13 +72,15 @@ defmodule Koba.ActionTest do
   defp head(work), do: git!(work, ~w(rev-parse HEAD))
   defp main(context), do: git!(context.server, ~w(rev-parse main))
 
-  defp action(context, words) do
+  defp action(context, words, more \\ []) do
     env = [
       {"PATH", context.bin <> ":" <> System.get_env("PATH")},
       {"KOBA_COMMIT", head(context.work)}
     ]
 
-    {output, status} = Koba.Command.run(["sh", @action | words], cd: context.work, env: env)
+    {output, status} =
+      Koba.Command.run(["sh", @action | words], cd: context.work, env: env ++ more)
+
     {status, output}
   end
 
@@ -101,6 +103,29 @@ defmodule Koba.ActionTest do
     git!(other, ~w(config commit.gpgsign false))
     commit(other, "other")
     git!(other, ~w(push -q origin main))
+  end
+
+  test "K230-AC5 each command of gh gets the token of the named account", context do
+    File.rename!(Path.join(context.bin, "gh"), Path.join(context.bin, "gh-answers"))
+
+    Koba.ProgramFixture.program(context.bin, "gh", """
+    [ "$*" != "auth token --user example-user" ] || { echo token-example; exit 0; }
+    case "$*" in "auth token"*) exit 0 ;; esac
+    echo "${GH_TOKEN:-none}" >> "#{context.root}/tokens.log"
+    exec "#{context.bin}/gh-answers" "$@"
+    """)
+
+    words = ["release", "main", "1.0.0", Path.join(context.root, "text.md")]
+    assert {0, _} = action(context, ["push-main", "main"])
+    assert {0, output} = action(context, words, [{"KOBA_GITHUB_ACCOUNT", "example-user"}])
+    refute output =~ "token-example"
+    tokens = context.root |> Path.join("tokens.log") |> File.read!() |> String.split()
+    assert Enum.uniq(tokens) == ["token-example"]
+
+    # Without the token of this account, no command uses another one.
+    assert {status, _} = action(context, words, [{"KOBA_GITHUB_ACCOUNT", "nobody"}])
+    assert status != 0
+    refute File.read!(Path.join(context.root, "tokens.log")) =~ "none"
   end
 
   test "K23-AC9 K23-AC25 a push to main, and a second start changes nothing", context do
