@@ -124,6 +124,9 @@
 
 ### Fixed
 
+- A fact of the analytics now has the resource peaks, the test duration and the host class of its attempt, and an older analytics file keeps its rows (#145).
+- A notification without a run, each new decision, and the answer of `koba show`, the API and MCP for a ticket now have the workspace ID. A migration adds the column to the decisions (#122).
+- No page shows the name of a ticket state. Home, the lists, the ticket page, the Cycle page, the field `text` of the API and `bin/koba` use the same words, for example "Building", "Running tests" and "Not started". The field `state` of the API keeps its value (#75).
 - "Check now" and `koba act rex_check` confirm the Rex session, tab and pane of a run when the workspace has no registry file (#146).
 - The page Repositories and the import give a workspace the same ID that its runs have (#122).
 - The analytics collector uses the real program duckdb when the PATH has only a shim of mise, so each attempt writes its fact and Overview shows a measurement (#148).

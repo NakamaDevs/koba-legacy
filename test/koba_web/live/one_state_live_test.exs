@@ -98,10 +98,10 @@ defmodule KobaWeb.OneStateLiveTest do
   test "K55-AC4 a proof for each criterion is \"done\" in each place", context do
     ended!([])
     places = places(context)
-    assert has_element?(places.page, "[data-state-badge]", "done")
+    assert has_element?(places.page, "[data-state-badge]", "Done")
     refute has_element?(places.page, "#open-criteria")
     assert has_element?(places.page, "#agent-state", "You can close the issue")
-    assert has_element?(places.tickets, "#ticket-example-repo-1 [data-state-badge]", "done")
+    assert has_element?(places.tickets, "#ticket-example-repo-1 [data-state-badge]", "Done")
     assert places.api["state"] == "done"
     assert places.wait == 6
     assert places.mcp.open_criteria == []
@@ -130,7 +130,7 @@ defmodule KobaWeb.OneStateLiveTest do
     observe!("NakamaDevs/koba", [])
     close!("NakamaDevs/koba", 58)
     {:ok, view, _} = live(conn, address)
-    assert has_element?(view, "[data-state-badge]", "done")
+    assert has_element?(view, "[data-state-badge]", "Done")
     refute has_element?(view, "#open-criteria")
   end
 
@@ -145,7 +145,7 @@ defmodule KobaWeb.OneStateLiveTest do
 
     document = view |> render() |> LazyHTML.from_fragment()
     assert document |> LazyHTML.query("[data-state-badge]") |> Enum.count() == 1
-    assert has_element?(view, "[data-state-badge]", "done")
+    assert has_element?(view, "[data-state-badge]", "Done")
 
     # No error, no "Send", no "Next", and no step of the old run.
     for selector <- [
@@ -193,7 +193,7 @@ defmodule KobaWeb.OneStateLiveTest do
     {:ok, view, _} = live(conn, "/tickets/example/repo/1")
     render_async(view)
     assert_received {:read, "example/repo", "1"}
-    assert has_element?(view, "[data-state-badge]", "done")
+    assert has_element?(view, "[data-state-badge]", "Done")
 
     # A page that opens directly after it reads nothing.
     {:ok, view, _} = live(conn, "/tickets/example/repo/1")

@@ -99,8 +99,8 @@ defmodule KobaWeb.TicketStateLiveTest do
 
     run = agent([])
     Work.broadcast()
-    assert has_element?(ticket, "[data-state-badge]", "building")
-    assert has_element?(list, "#ticket-example-repo-1 [data-state-badge]", "building")
+    assert has_element?(ticket, "[data-state-badge]", "Building")
+    assert has_element?(list, "#ticket-example-repo-1 [data-state-badge]", "Building")
     assert has_element?(list, "#ticket-example-repo-1 [data-wait=agent]")
     refute has_element?(list, "#waiting-for-you", "Synthetic 1")
     assert has_element?(list, "#waiting-for-you", "Synthetic 2")
@@ -160,7 +160,7 @@ defmodule KobaWeb.TicketStateLiveTest do
     close([1])
 
     {:ok, view, _} = live(conn, @page)
-    assert has_element?(view, "[data-state-badge]", "done")
+    assert has_element?(view, "[data-state-badge]", "Done")
     assert has_element?(view, "#steps li[aria-current=step]", "Published and reported")
   end
 
@@ -209,10 +209,10 @@ defmodule KobaWeb.TicketStateLiveTest do
     observe([issue(1, board_status: "Done"), issue(2)])
 
     {:ok, view, _} = live(conn, @page)
-    assert has_element?(view, "[data-state-badge]", "done")
+    assert has_element?(view, "[data-state-badge]", "Done")
 
     {:ok, view, _} = live(conn, ~p"/tickets")
-    assert has_element?(view, "#ticket-example-repo-1 [data-state-badge]", "done")
+    assert has_element?(view, "#ticket-example-repo-1 [data-state-badge]", "Done")
     assert has_element?(view, "#ticket-example-repo-1 [data-step='20']")
     refute has_element?(view, "#waiting-for-you", "Synthetic 1")
     # The tickets that still need work are first.

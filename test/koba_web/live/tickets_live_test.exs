@@ -180,7 +180,7 @@ defmodule KobaWeb.TicketsLiveTest do
     {:ok, list, _html} = live(conn, ~p"/tickets")
     row = "#ticket-example-repo-2"
     Koba.Pulls.observe(["example/repo"], fn _, _ -> {:ok, [pull]} end)
-    assert has_element?(list, row <> " [data-state-badge]", "verifying")
+    assert has_element?(list, row <> " [data-state-badge]", "Running tests")
     assert has_element?(list, row <> " [data-step='10']", "Review")
     assert has_element?(list, row <> " [data-column=pulls]", "failed check")
     assert has_element?(list, row <> " [data-column=pulls] [data-signs]", "approved")
@@ -194,7 +194,7 @@ defmodule KobaWeb.TicketsLiveTest do
     {:ok, view, html} = live(conn, ~p"/tickets/example/repo/2")
     assert html =~ "work_evidence"
     assert html =~ "example/repo #5 (failed check, approved) is ready for review"
-    assert has_element?(view, "[data-state-badge]", "verifying")
+    assert has_element?(view, "[data-state-badge]", "Running tests")
     assert has_element?(view, ~s([data-pull="example/repo#5"] [data-signs]), "approved")
     assert has_element?(view, "#steps li[aria-current=step]", "Review")
 
@@ -207,7 +207,7 @@ defmodule KobaWeb.TicketsLiveTest do
              "In Progress"
            )
 
-    refute has_element?(list, row <> " [data-state-badge]", "verifying")
+    refute has_element?(list, row <> " [data-state-badge]", "Running tests")
   end
 
   test "worktrees with nothing new share one line", %{conn: conn} do

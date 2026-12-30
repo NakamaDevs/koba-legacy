@@ -145,7 +145,7 @@ defmodule Koba.ApiTest do
              "url" => "https://example.test/issues/1",
              "state" => "building",
              # The words that the pages show for this state (#75), and the pause of the ticket (#159).
-             "text" => "building",
+             "text" => "Building",
              "pause" => nil,
              "waiting_for" => "agent",
              "step" => %{"number" => 7, "name" => "Tests and code"},
@@ -176,7 +176,12 @@ defmodule Koba.ApiTest do
       for number <- 1..6 do
         {:ok, view, _} = live(conn, "/tickets/example/repo/#{number}")
         answer = ticket(number)
-        text = KobaWeb.CoreComponents.words(String.to_existing_atom(answer["state"]))
+        # A ticket with the board status In Progress and no result has its own text on the page.
+        text =
+          if answer["state"] == "unknown",
+            do: "Activity unknown",
+            else: KobaWeb.CoreComponents.words(String.to_existing_atom(answer["state"]))
+
         assert has_element?(view, "[data-state-badge]", text)
 
         # A run with steps has them in its own list.

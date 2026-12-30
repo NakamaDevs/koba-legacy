@@ -37,6 +37,42 @@ defmodule Koba.Workspaces.Identity do
     end
   end
 
+  @doc """
+  The ID of the workspace of something that has no clone: a notification without a run, or a ticket before its
+  first run. With a registry, `repository` selects the workspace. The answer is nil when Koba cannot tell
+  which workspace it is.
+  """
+  def id(root, repository \\ nil) do
+    root = Path.expand(root)
+
+    case Registry.load(Registry.path(root)) do
+      {:error, :not_found} -> Registry.legacy_id(root)
+      {:ok, registry} -> registered_id(registry["workspaces"], repository, root)
+      _ -> nil
+    end
+  end
+
+  defp registered_id([workspace], nil, _root), do: workspace["id"]
+  defp registered_id(_workspaces, nil, _root), do: nil
+
+  defp registered_id(workspaces, repository, root) do
+    ids =
+      for workspace <- workspaces,
+          %{} = data <- [workspace["versions"][workspace["current"]]],
+          Enum.any?(
+            data["repositories"],
+            &(String.downcase(&1["repository"]) == String.downcase(repository))
+          ),
+          do: workspace["id"]
+
+    case ids do
+      # A repository that no workspace has is in the workspace of the root, as for a run.
+      [] -> Registry.legacy_id(root)
+      [id] -> id
+      _ -> nil
+    end
+  end
+
   @doc "Compares the identity of the preview with the one of now, and gives the first difference."
   def compare(%{} = seen, now) do
     if Enum.all?(@keys, &Map.has_key?(seen, &1)) do

@@ -51,10 +51,11 @@ defmodule Koba.Delivery do
     }
   end
 
-  defp action(%{state: :blocked}), do: "Work blocked"
-  defp action(%{state: :stale}), do: "No recent activity"
-  defp action(%{state: :waiting_answer}), do: "Needs your answer"
-  defp action(%{state: :accepting} = finding), do: Koba.Tickets.Finding.text(finding)
+  # The words of a state come from `Koba.Tickets.Finding.text/1`. Only a wait has its words here (#75).
+  defp action(%{state: state} = finding)
+       when state in [:blocked, :stale, :waiting_answer, :accepting],
+       do: Koba.Tickets.Finding.text(finding)
+
   defp action(%{waiting_for: :person}), do: "Waiting for a reply"
   defp action(%{waiting_for: :agent}), do: "Agent working"
   defp action(%{waiting_for: :check}), do: "Checks pending"
@@ -62,12 +63,12 @@ defmodule Koba.Delivery do
   defp action(%{waiting_for: :external}), do: "Waiting for confirmation"
   defp action(%{waiting_for: :deploy}), do: "Deployment pending"
   defp action(%{waiting_for: :release}), do: "Release pending"
-  defp action(%{state: :new}), do: "Not started"
-  defp action(%{state: :clarifying}), do: "Defining scope"
-  defp action(%{state: :building}), do: "Building"
-  defp action(%{state: :verifying}), do: "Running tests"
-  defp action(%{state: :releasing}), do: "Releasing"
-  defp action(_), do: "No recent result"
+
+  defp action(%{state: state} = finding)
+       when state in [:new, :clarifying, :building, :verifying, :releasing],
+       do: Koba.Tickets.Finding.text(finding)
+
+  defp action(_), do: Koba.Tickets.Finding.text(:unknown)
 
   @views [
     {"focus", "Focus"},

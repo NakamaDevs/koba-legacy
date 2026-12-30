@@ -10,5 +10,7 @@ defmodule Koba.Work.Decision do
     field :options, {:array, :string}, default: []
     field :evidence, {:array, :string}, default: []
     field :state, :string, default: "open"
+    # The workspace of the run at the time of the decision. An old row has none (#122).
+    field :workspace_id, :string
   end
 end

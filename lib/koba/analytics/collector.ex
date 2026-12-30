@@ -242,7 +242,19 @@ defmodule Koba.Analytics.Collector do
           cost: a.cost,
           tokens: fragment("?->>'tokens'", a.proof),
           commit: fragment("?->>'commit'", a.proof),
-          cold: fragment("?->>'cold_start'", a.proof)
+          cold: fragment("?->>'cold_start'", a.proof),
+          programs: fragment("?->'programs'", a.proof),
+          server: r.server,
+          memory:
+            fragment(
+              "(SELECT max(s.memory) FROM work_workload_samples s WHERE s.attempt_id = ?)",
+              a.id
+            ),
+          disk:
+            fragment(
+              "(SELECT max(s.disk) FROM work_workload_samples s WHERE s.attempt_id = ?)",
+              a.id
+            )
         }
 
     query =
@@ -273,14 +285,40 @@ defmodule Koba.Analytics.Collector do
         do: row.commit
 
     row
-    |> Map.drop([:kind, :place, :old, :commit, :cold, :cost])
+    |> Map.drop([:kind, :place, :old, :commit, :cold, :cost, :programs, :server, :memory, :disk])
     |> Map.merge(%{
       origin: origin,
       revision: revision,
       cost_micros: micros(row.cost),
-      tokens: whole(row.tokens)
+      tokens: whole(row.tokens),
+      peak_memory_mib: row.memory,
+      peak_disk_mib: row.disk,
+      test_seconds: test_seconds(row.programs),
+      host_class: host_class(row.server)
     })
   end
+
+  # Only a program that ran checks has a test duration. An attempt without one has no value, and not 0.
+  defp test_seconds(programs) when is_list(programs) do
+    case for(
+           %{"checks" => [_ | _], "seconds" => seconds} <- programs,
+           is_integer(seconds) and seconds >= 0,
+           do: seconds
+         ) do
+      [] -> nil
+      seconds -> Enum.sum(seconds)
+    end
+  end
+
+  defp test_seconds(_programs), do: nil
+
+  # The kind of computer, and never its name. Koba knows the system of this computer only.
+  defp host_class(nil) do
+    {_family, name} = :os.type()
+    "local/" <> Atom.to_string(name)
+  end
+
+  defp host_class(_server), do: "rex"
 
   # An attempt with no cost has 0.0, which also says "not known" for a program. So 0 is not a sample.
   defp micros(cost) when is_number(cost) and cost > 0, do: round(cost * 1_000_000)

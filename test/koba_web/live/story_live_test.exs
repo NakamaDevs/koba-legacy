@@ -371,10 +371,10 @@ defmodule KobaWeb.StoryLiveTest do
     refute has_element?(view, "#current-step")
     refute has_element?(view, "#later-steps")
     refute has_element?(view, "#go-on")
-    assert has_element?(view, "[data-state-badge]", "done")
+    assert has_element?(view, "[data-state-badge]", "Done")
 
     {:ok, home, _} = live(conn, "/tickets")
-    assert has_element?(home, "#ticket-example-repo-1 [data-state-badge]", "done")
+    assert has_element?(home, "#ticket-example-repo-1 [data-state-badge]", "Done")
     assert Work.get(run.id).finished_at == nil
   end
 

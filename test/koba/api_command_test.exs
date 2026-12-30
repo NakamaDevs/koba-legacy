@@ -73,8 +73,12 @@ defmodule Koba.ApiCommandTest do
     port = server!()
     text = koba!(context, port, ["show", "example/repo#7"])
     assert text =~ "example/repo#7  Synthetic 7"
-    assert text =~ ~r/^State: +building, waits for the agent/m
+    assert text =~ ~r/^State: +Building, waits for the agent/m
     assert text =~ ~r/^Step: +7 of 20, Tests and code/m
+    # The ticket says its workspace, also in the answer of the API (#122).
+    [_, workspace] = Regex.run(~r/^Workspace: (ws-[0-9a-f]{24})$/m, text)
+    api = Jason.decode!(koba!(context, port, ["show", "example/repo#7", "--json"]))
+    assert api["workspace_id"] == workspace
     assert text =~ ~r/^Run: +working, .*\$1\.75/m
     assert text =~ "Which format does the export use?"
     assert text =~ "Koba needs the answer before step 8"
@@ -119,12 +123,12 @@ defmodule Koba.ApiCommandTest do
 
     # The same list as in the test of the page.
     assert lines == [
-             {"unknown", "6"},
-             {"building", "7"},
+             {"No recent result", "6"},
+             {"Building", "7"},
              {"Needs your answer", "4"},
-             {"building", "9"},
+             {"Building", "9"},
              {"run ended, ticket open", "20"},
-             {"done", "20"}
+             {"Done", "20"}
            ]
   end
 

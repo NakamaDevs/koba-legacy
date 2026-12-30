@@ -40,14 +40,17 @@ defmodule Koba.Tickets.Finding do
 
   @doc """
   What a state means for a person. The state `:accepting` has three cases, and each one has its own text
-  and its own color (#75). The other states give their own name.
+  and its own color (#75). Each other state is its own kind.
   """
   def kind(%{state: :accepting, waiting_for: :person}), do: :to_test
   def kind(%{state: :accepting, waiting_for: :check}), do: :checking
   def kind(%{state: :accepting}), do: :to_close
   def kind(%{state: state}), do: state
 
-  @doc "Says in plain words who must do what. The pages, the API, and the messages use this text."
+  @doc """
+  Says in plain words who must do what. The pages, the API, and the messages use this text. No page
+  shows the name of a state (#75), so each state has its words here, and only here.
+  """
   def text(%{state: _} = finding), do: finding |> kind() |> text()
   def text(:to_test), do: "Ready for you to test"
   def text(:checking), do: "Checking the release"
@@ -55,6 +58,15 @@ defmodule Koba.Tickets.Finding do
   def text(:accepting), do: "In acceptance"
   def text(:waiting_answer), do: "Needs your answer"
   def text(:run_ended_ticket_open), do: "run ended, ticket open"
+  def text(:new), do: "Not started"
+  def text(:clarifying), do: "Defining scope"
+  def text(:building), do: "Building"
+  def text(:verifying), do: "Running tests"
+  def text(:releasing), do: "Releasing"
+  def text(:blocked), do: "Work blocked"
+  def text(:stale), do: "No recent activity"
+  def text(:done), do: "Done"
+  def text(:unknown), do: "No recent result"
   def text(nil), do: ""
   def text(state), do: state |> to_string() |> String.replace("_", " ")
 

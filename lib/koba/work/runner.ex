@@ -1898,6 +1898,7 @@ defmodule Koba.Work.Runner do
       Repo.insert!(%Decision{
         run_id: run.id,
         attempt_id: attempt.id,
+        workspace_id: run.workspace_id,
         text: decision["text"],
         reason: decision["reason"],
         options: decision["options"] || [],

@@ -605,11 +605,14 @@ defmodule KobaWeb.CoreComponents do
   def read_time(nil), do: "none"
   def read_time(time), do: Calendar.strftime(time, "%Y-%m-%d %H:%M UTC")
 
-  @doc "Changes a state name to text: `:waiting_answer` gives \"waiting answer\"."
-  def words(nil), do: ""
+  @finding_states Koba.Tickets.Finding.states()
 
-  def words(name) when name in [:accepting, :waiting_answer, :run_ended_ticket_open],
-    do: Koba.Tickets.Finding.text(name)
+  @doc """
+  Changes a name to text: `:pull_request` gives "pull request". The state of a ticket gets the words of
+  `Koba.Tickets.Finding.text/1`, not its name (#75).
+  """
+  def words(nil), do: ""
+  def words(name) when name in @finding_states, do: Koba.Tickets.Finding.text(name)
 
   def words(name), do: name |> to_string() |> String.replace("_", " ")
 

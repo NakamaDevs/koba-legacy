@@ -7,11 +7,15 @@ defmodule Koba.Analytics.Store do
   @setup "SET threads=1; SET memory_limit='64MB'; SET max_temp_directory_size='0B'; SET enable_external_access=false; SET autoinstall_known_extensions=false; SET autoload_known_extensions=false; "
   @table "CREATE TABLE IF NOT EXISTS facts (workspace VARCHAR NOT NULL, repository VARCHAR NOT NULL, number VARCHAR NOT NULL, run VARCHAR NOT NULL, attempt VARCHAR NOT NULL, step INTEGER NOT NULL, attempt_number INTEGER NOT NULL, state VARCHAR NOT NULL, queued_at BIGINT, started_at BIGINT, finished_at BIGINT, observed_at BIGINT NOT NULL, PRIMARY KEY (workspace, repository, number, run, attempt)); "
   @metadata "ALTER TABLE facts ADD COLUMN IF NOT EXISTS origin VARCHAR; ALTER TABLE facts ADD COLUMN IF NOT EXISTS revision VARCHAR; " <>
-              "ALTER TABLE facts ADD COLUMN IF NOT EXISTS cost_micros BIGINT; ALTER TABLE facts ADD COLUMN IF NOT EXISTS tokens BIGINT; "
+              "ALTER TABLE facts ADD COLUMN IF NOT EXISTS cost_micros BIGINT; ALTER TABLE facts ADD COLUMN IF NOT EXISTS tokens BIGINT; " <>
+              "ALTER TABLE facts ADD COLUMN IF NOT EXISTS peak_memory_mib BIGINT; ALTER TABLE facts ADD COLUMN IF NOT EXISTS peak_disk_mib BIGINT; " <>
+              "ALTER TABLE facts ADD COLUMN IF NOT EXISTS test_seconds BIGINT; ALTER TABLE facts ADD COLUMN IF NOT EXISTS host_class VARCHAR; "
   # What a measurement has more than the times. An export and an import keep these (K68, #148, #145).
-  @more ~w(origin revision cost_micros tokens)a
+  @more ~w(origin revision cost_micros tokens peak_memory_mib peak_disk_mib test_seconds host_class)a
+  @more_cols Enum.join(@more, ",")
   @cols "workspace,repository,number,run,attempt,step,attempt_number,state,queued_at,started_at,finished_at,observed_at"
-  @select "workspace,repository,number,run,attempt,step,attempt_number AS try,state,queued_at,started_at,finished_at,observed_at,origin,revision,cost_micros,tokens"
+  @select "workspace,repository,number,run,attempt,step,attempt_number AS try,state,queued_at,started_at,finished_at,observed_at," <>
+            @more_cols
 
   @doc """
   `mode` says who has the facts. `:measured` is the collector of this Koba: its origin and revision win.
@@ -201,9 +205,11 @@ defmodule Koba.Analytics.Store do
             " OR (facts.cost_micros IS DISTINCT FROM excluded.cost_micros AND excluded.cost_micros IS NOT NULL)",
         else: ""
 
-    "INSERT INTO facts (#{@cols},origin,revision,cost_micros,tokens) VALUES (#{values}) ON CONFLICT (workspace,repository,number,run,attempt) DO UPDATE SET " <>
+    "INSERT INTO facts (#{@cols},#{@more_cols}) VALUES (#{values}) ON CONFLICT (workspace,repository,number,run,attempt) DO UPDATE SET " <>
       metadata <>
       "cost_micros=coalesce(excluded.cost_micros, facts.cost_micros), tokens=coalesce(excluded.tokens, facts.tokens), " <>
+      "peak_memory_mib=coalesce(excluded.peak_memory_mib, facts.peak_memory_mib), peak_disk_mib=coalesce(excluded.peak_disk_mib, facts.peak_disk_mib), " <>
+      "test_seconds=coalesce(excluded.test_seconds, facts.test_seconds), host_class=coalesce(excluded.host_class, facts.host_class), " <>
       "step=excluded.step, attempt_number=excluded.attempt_number, state=excluded.state, queued_at=coalesce(excluded.queued_at, facts.queued_at), " <>
       "started_at=excluded.started_at, finished_at=excluded.finished_at, observed_at=excluded.observed_at " <>
       "WHERE (excluded.observed_at > facts.observed_at OR (excluded.observed_at = facts.observed_at AND ((facts.finished_at IS NULL AND excluded.finished_at IS NOT NULL) OR (facts.queued_at IS NULL AND excluded.queued_at IS NOT NULL)#{change}))) " <>

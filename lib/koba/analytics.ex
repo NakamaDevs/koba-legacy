@@ -8,7 +8,10 @@ defmodule Koba.Analytics do
   @dates ~w(queued_at started_at finished_at observed_at)a
   # A fact can have these. An export has them, and an import keeps them (#148). The cost is in millionths
   # of a dollar, and `tokens` is a count. Nil says that the value is unknown.
-  @optional ~w(origin revision cost_micros tokens)a
+  # The peaks are in MiB: the memory and the disk space that the computer lost from the start of the attempt
+  # to its end. `test_seconds` is the time of the programs that ran checks. `host_class` is the kind of
+  # computer, for example "local/darwin" or "rex", and never its name (#145).
+  @optional ~w(origin revision cost_micros tokens peak_memory_mib peak_disk_mib test_seconds host_class)a
   @origins [nil, "program/headless", "program/rex", "claude/headless", "claude/rex"]
   @max_batch 500
 
@@ -70,8 +73,13 @@ defmodule Koba.Analytics do
     origin in @origins and
       (is_nil(revision) or
          (is_binary(revision) and revision =~ ~r/\A[0-9a-f]{40}(?:[0-9a-f]{24})?\z/)) and
-      count?(fact[:cost_micros]) and count?(fact[:tokens])
+      count?(fact[:cost_micros]) and count?(fact[:tokens]) and
+      count?(fact[:peak_memory_mib]) and count?(fact[:peak_disk_mib]) and
+      count?(fact[:test_seconds]) and host?(fact[:host_class])
   end
+
+  defp host?(nil), do: true
+  defp host?(class), do: is_binary(class) and class =~ ~r/\A[a-z0-9][a-z0-9_\/-]{0,63}\z/
 
   defp count?(nil), do: true
   defp count?(number), do: is_integer(number) and number in 0..1_000_000_000_000

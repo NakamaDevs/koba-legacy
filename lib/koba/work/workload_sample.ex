@@ -3,6 +3,8 @@ defmodule Koba.Work.WorkloadSample do
   use Ecto.Schema
 
   schema "work_workload_samples" do
+    # The attempt that the sample measured (#145). Nil for a sample of an older Koba.
+    field :attempt_id, :binary_id
     field :step, :integer
     field :kind, :string
     field :seconds, :integer

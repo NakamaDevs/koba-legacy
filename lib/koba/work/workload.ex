@@ -35,6 +35,7 @@ defmodule Koba.Work.Workload do
     seconds = max(attempt.worked || 0, DateTime.diff(attempt.finished_at, attempt.started_at))
 
     Repo.insert(%WorkloadSample{
+      attempt_id: attempt.id,
       step: attempt.step,
       kind: attempt.kind,
       seconds: seconds,

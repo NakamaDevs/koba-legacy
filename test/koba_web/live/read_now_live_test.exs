@@ -51,18 +51,18 @@ defmodule KobaWeb.ReadNowLiveTest do
 
   test "K55-AC11 one press shows that the issue closed, and that it opened again", %{conn: conn} do
     {:ok, view, _} = live(conn, @page)
-    refute has_element?(view, @badge, "done")
+    refute has_element?(view, @badge, "Done")
 
     tracker!(one(1, ~U[2026-12-28 09:00:00Z]))
     press(view)
-    assert has_element?(view, @badge, "done")
+    assert has_element?(view, @badge, "Done")
     assert has_element?(view, "h1", "Read now")
     assert_received {:one, "example/repo", "1"}
 
     tracker!(one(1))
     press(view)
-    assert has_element?(view, @badge, "new")
-    refute has_element?(view, @badge, "done")
+    assert has_element?(view, @badge, "Not started")
+    refute has_element?(view, @badge, "Done")
     assert_received {:one, "example/repo", "1"}
 
     # No other ticket and no other repository.
@@ -78,7 +78,7 @@ defmodule KobaWeb.ReadNowLiveTest do
     tracker!({:error, "no network"})
     capture_log(fn -> press(view) end)
     assert has_element?(view, "#read-error", "Koba could not read this ticket")
-    assert has_element?(view, @badge, "new")
+    assert has_element?(view, @badge, "Not started")
     assert has_element?(view, "h1", "Synthetic 1")
 
     # Another page of the ticket also says it.
@@ -114,7 +114,7 @@ defmodule KobaWeb.ReadNowLiveTest do
     # A closed one also has its page.
     tracker!(one(10, ~U[2026-12-28 09:00:00Z]))
     {:ok, view, _} = live(conn, "/tickets/example/repo/10")
-    assert has_element?(view, @badge, "done")
+    assert has_element?(view, @badge, "Done")
   end
 
   test "K55-AC13 a pull request, a wrong number, and an unknown repository", %{conn: conn} do

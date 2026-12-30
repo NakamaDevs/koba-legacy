@@ -99,6 +99,8 @@ defmodule Koba.Api.Answer do
        |> Map.merge(%{
          read_at: last.read_at,
          read_error: last.problem && words(last.problem),
+         # The workspace of the newest run, or the one that a start now gets (#122).
+         workspace_id: workspace_id(ticket.repository, runs),
          # Only the number and the accounts of the comments that Koba left out. See `Koba.Trusted`.
          author: Map.get(ticket, :author),
          omitted_comments: Map.get(ticket, :omitted),
@@ -146,6 +148,11 @@ defmodule Koba.Api.Answer do
   end
 
   defp words(reason), do: clean(Observer.One.text(reason))
+
+  defp workspace_id(_repository, [%{workspace_id: "" <> id} | _]), do: id
+
+  defp workspace_id(repository, _runs),
+    do: Koba.Workspaces.Identity.id(Application.fetch_env!(:koba, :workspace), repository)
 
   @doc "The questions that wait for the owner, in the order of Home."
   def questions do

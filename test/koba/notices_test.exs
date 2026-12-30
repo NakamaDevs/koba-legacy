@@ -183,6 +183,25 @@ defmodule Koba.NoticesTest do
     assert id == second.id
   end
 
+  test "#122 a notification without a run has the ID of the workspace" do
+    id =
+      Koba.Workspaces.Registry.legacy_id(Path.expand(Application.fetch_env!(:koba, :workspace)))
+
+    finding = %{
+      repository: "example/repo",
+      package: "plug",
+      version: "1.0.0",
+      advisory: "GHSA-0000",
+      severity: "high"
+    }
+
+    assert %Notice{source: "People", workspace_id: ^id} = Notices.people("One new item.", "1")
+    assert %Notice{source: "Security", workspace_id: ^id} = Notices.security(finding)
+
+    assert %Notice{source: "Task", workspace_id: ^id} =
+             Notices.review(%{task_id: "review", id: Ecto.UUID.generate()}, "Review")
+  end
+
   test "K49-AC13 a review that ended, and a warning until it is resolved" do
     now = DateTime.utc_now(:second)
     fields = %Run{trigger: "manual", state: "running", started_at: now}

@@ -243,7 +243,12 @@ defmodule Koba.RunnerTest do
     end
 
     assert valid[16].handoff["version"] == "1.1.0"
-    assert [%Decision{text: "Use one index"}] = Repo.all(Decision)
+
+    assert [%Decision{text: "Use one index", workspace_id: "ws-" <> _ = workspace}] =
+             Repo.all(Decision)
+
+    # The decision keeps the workspace of its run (#122).
+    assert workspace == Koba.Work.get(run.id).workspace_id
     assert read(root, "prompt.2") =~ "ticket.md"
     assert read(root, "prompt.7") =~ "K1-AC1"
     refute File.exists?(Path.join(root, "rex.log"))

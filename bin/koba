@@ -525,6 +525,7 @@ sub show {
     left($ticket);
     print 'Read:  ' . at($ticket->{read_at}) . "\n" if $ticket->{read_at};
     print '       ' . safe($ticket->{read_error}) . "\n" if $ticket->{read_error};
+    print 'Workspace: ' . safe($ticket->{workspace_id}) . "\n" if $ticket->{workspace_id};
     print 'Step:  ' . ($step ? "$step->{number} of 20, " . safe($step->{name}) : 'not known') . "\n";
 
     my $run = need($ticket, 'run');

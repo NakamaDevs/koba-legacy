@@ -204,6 +204,8 @@ defmodule Koba.Notices do
   # Gives the notification. An open one of the same event gets the new text and a higher count.
   defp add(fields) do
     now = now()
+    # A notification without a run is of the workspace of this Koba (#122).
+    fields = Map.put_new_lazy(fields, :workspace_id, fn -> workspace_id(fields[:repository]) end)
 
     again =
       from(n in Notice,
@@ -232,6 +234,9 @@ defmodule Koba.Notices do
     broadcast()
     notice
   end
+
+  defp workspace_id(repository),
+    do: Koba.Workspaces.Identity.id(Application.fetch_env!(:koba, :workspace), repository)
 
   @doc "The owner saw these."
   def see(ids) do

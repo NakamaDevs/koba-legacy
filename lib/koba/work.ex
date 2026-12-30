@@ -652,6 +652,7 @@ defmodule Koba.Work do
             Repo.insert!(%Koba.Work.Decision{
               run_id: run.id,
               attempt_id: attempt.id,
+              workspace_id: run.workspace_id,
               text: words,
               reason: "The owner reversed a decision of the agent.",
               state: "owner"
