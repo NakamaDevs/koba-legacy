@@ -10,8 +10,9 @@ defmodule Koba.Projects.Setup do
   new. An action that failed can start again. When Koba does not know the result, the action is "unsure":
   Koba does not try again, and the owner looks and says what is there.
 
-  What this module writes: a project in Linear (`projectCreate`), an issue on GitHub, and `koba.json`. A
-  thread in Discord is the work of a person, so it gets a draft of a ticket.
+  What this module writes: a project in Linear (`projectCreate`), an issue on GitHub, a thread in Discord, and
+  `koba.json`. Koba makes the thread with its bot (`Koba.Projects.Threads`). Without the token of the bot, or
+  without its permission, the thread is the work of a person, so it gets a draft of a ticket.
   """
   use Ecto.Schema
 
@@ -19,7 +20,8 @@ defmodule Koba.Projects.Setup do
 
   alias Koba.{Config, Linear, Repo, ServerMode, Workspace}
   alias Koba.Planner.Tracker
-  alias Koba.Projects.{ConfigFile, Drafts}
+  alias Koba.Projects.{ConfigFile, Drafts, Threads}
+  alias Koba.Tasks.Publisher
 
   @refusal "A server sets up no project. Use Koba on your computer."
   @kinds ~w(config linear github_issue discord)
@@ -117,6 +119,9 @@ defmodule Koba.Projects.Setup do
       title: title(kind),
       person?: false,
       public?: false,
+      # The thing is in koba.json already, so there is nothing to make.
+      there?: false,
+      note: nil,
       existing: nil,
       problem: nil,
       place: nil,
@@ -191,12 +196,46 @@ defmodule Koba.Projects.Setup do
   end
 
   defp preview("discord", input, config) do
-    %{
-      person?: true,
-      place: "The planner of Koba, for #{input["repository"]}",
-      text: "Title: #{thread_title(input)}\n\n#{thread_spec(input, config)}",
-      existing: thread(config, input)
-    }
+    known = thread(config, input)
+
+    case known || Threads.look(config, input["name"]) do
+      %{} ->
+        %{
+          there?: true,
+          place: "discord.threads in koba.json",
+          text: "Name: #{known["name"]}",
+          existing: known
+        }
+
+      {:ok, place} ->
+        %{
+          place:
+            "Discord, server #{config["discord"]["guild"]}, channel " <>
+              "#{place.channel_name || place.channel}",
+          text:
+            "Name: #{input["name"]}" <>
+              if(place.forum?, do: "\nFirst message: #{thread_message(input)}", else: ""),
+          existing: place.existing,
+          note:
+            "After that, add the thread to the destinations of Oshaberi. Then Koba can send a message to it."
+        }
+
+      {:person, reason} ->
+        %{
+          person?: true,
+          place: "The planner of Koba, for #{input["repository"]}",
+          text: "Title: #{thread_title(input)}\n\n#{thread_spec(input, config)}",
+          note: reason <> "."
+        }
+
+      {:error, reason} ->
+        %{
+          place: "Discord",
+          text: "Name: #{input["name"]}",
+          problem:
+            "Koba cannot look for a thread with this name: #{reason}. It makes no thread before it can look."
+        }
+    end
   end
 
   # A thread in `koba.json` with the name of the repository or of the project.
@@ -245,6 +284,12 @@ defmodule Koba.Projects.Setup do
   end
 
   defp thread_title(input), do: "Make the Discord thread of #{input["name"]}"
+
+  # The first message of a thread in a forum.
+  defp thread_message(input) do
+    purpose = if input["purpose"] == "", do: "", else: "\n\n" <> input["purpose"]
+    String.slice("The news of the project #{input["name"]}." <> purpose, 0, 1_900)
+  end
 
   defp thread_spec(input, config) do
     guild = get_in(config, ["discord", "guild"])
@@ -434,7 +479,36 @@ defmodule Koba.Projects.Setup do
     end
   end
 
+  defp perform("discord", input, %{"id" => id, "name" => name}) when is_binary(id),
+    do: save_thread(input, %{"id" => id, "name" => name, "connected" => true})
+
+  # Koba looks again, because the preview can be old.
   defp perform("discord", input, _connect) do
+    config = Workspace.config()
+
+    case thread(config, input) || Threads.look(config, input["name"]) do
+      %{} ->
+        {:error, "koba.json has the thread of this project already. Koba makes no second one."}
+
+      {:ok, %{existing: %{"name" => name}}} ->
+        {:error, "The thread #{name} is there already. Connect it, and Koba makes no new one."}
+
+      {:ok, place} ->
+        case Threads.create(place, input["name"], thread_message(input)) do
+          {:ok, made} -> save_thread(input, made)
+          {:person, _reason} -> person_thread(input)
+          other -> other
+        end
+
+      {:person, _reason} ->
+        person_thread(input)
+
+      {:error, reason} ->
+        {:error, "Koba cannot look for a thread with this name: #{reason}"}
+    end
+  end
+
+  defp person_thread(input) do
     plan =
       Drafts.add(
         input["repository"],
@@ -467,6 +541,32 @@ defmodule Koba.Projects.Setup do
            "note",
            "The project is there, but koba.json does not have it: #{reason}"
          )}
+    end
+  end
+
+  # The thread exists now. A file that Koba cannot write does not make a second thread at the next try.
+  defp save_thread(input, thread) do
+    config = Workspace.config()
+    name = input["name"]
+
+    add = fn
+      %{"discord" => %{} = discord} = config ->
+        threads = Map.put(discord["threads"] || %{}, name, thread["id"])
+        %{config | "discord" => Map.put(discord, "threads", threads)}
+
+      _ ->
+        {:error, ~s(koba.json has no "discord")}
+    end
+
+    result = Map.put(thread, "url", Publisher.link(config, thread["id"]))
+
+    case ConfigFile.update(add) do
+      :ok ->
+        {:ok, result}
+
+      {:error, reason} ->
+        {:ok,
+         Map.put(result, "note", "The thread is there, but koba.json does not have it: #{reason}")}
     end
   end
 

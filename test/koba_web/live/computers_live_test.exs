@@ -355,6 +355,14 @@ defmodule KobaWeb.ComputersLiveTest do
     assert Computers.get(id)
   end
 
+  test "an event with an unknown name does not stop the page", %{conn: conn} do
+    id = saved!("studio", [clone(%{})])
+    {:ok, page, _html} = live(conn, ~p"/computers/#{id}")
+
+    render_hook(page, "not-an-event", %{})
+    assert has_element?(page, "[data-clone='work/app']")
+  end
+
   test "an unknown computer goes back to the list", %{conn: conn} do
     for id <- [Ecto.UUID.generate(), "x"],
         do:

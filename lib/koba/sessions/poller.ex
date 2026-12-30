@@ -20,6 +20,9 @@ defmodule Koba.Sessions.Poller do
     {:noreply, state}
   end
 
+  # `Koba.Tasks.read/2` decides if a regular read starts.
+  defp observe("schedule"), do: Koba.Tasks.read("read-sessions", Koba.Sessions.steps())
+
   defp observe(trigger),
     do: Koba.Tasks.record("read-sessions", trigger, Koba.Sessions.steps())
 

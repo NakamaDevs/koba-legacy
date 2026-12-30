@@ -126,6 +126,23 @@
 
 ### Fixed
 
+- The pages show plain words for the state of a task run, of the ticket of a triage event, and of a look at a destination (#75)
+- The page of a computer stays when it gets an event with an unknown name
+- On a server, a run without a Rex server has the name "Another computer", not "This computer" (#111)
+- The page Outbox shows the revision and the expected state of each write, and the text of a conflict (#141)
+- The filter for a computer on Tickets, Sessions and Queue & runs is in the address, so a reload keeps it (#111)
+- The triage reads the open errors of Sentry as its own source when Koba has SENTRY_AUTH_TOKEN and SENTRY_ORG. A failure that Sentry and GitHub Actions both report is one event. Without a token, the source is off, and the page Triage says so (#165)
+- Koba makes the Discord thread of a project with its bot after the owner confirms the preview, and writes its number to koba.json. A thread with the same name is offered, and Koba makes no second one. Without the token or the permission of the bot, a person makes the thread (#200)
+- Each new attempt of a ticket run records what pays for its session, a subscription or an API key, and the page of the ticket shows it for each step, or "not known" (#168)
+- The review of the runs looks at one full repository each 7 days with a session that can only read files, and proposes at most 3 simplifications as tickets in the backlog, in the limit of new tickets for one day. A proposal that changes a check of permissions, of secrets, or of a loss of data gets no ticket and waits for the owner (#169)
+- Koba shows tokens, and no money, where a subscription pays: in the step of a review run, on the page of a ticket, in the queue, on Overview, and in `koba show`. An API key shows its dollars, and without a record Koba says "at API prices, what pays: not known" (#168)
+- The review of the runs starts a look when a run does not start for 15 minutes, and the queue and the state of the ticket say that it waits and since when (#168)
+- The regular reads wait while no run is open, the queue is empty, and nothing changed. The page Tasks says so, and the page of a read has "Pause the schedule" (#168)
+- Overview shows the failure rate of the attempts and the observation range of each metric, from the first to the last observation (#190)
+- A fact has the tokens of its attempt and the revision of an agent attempt, and Koba reads the health pages that a project names into a separate table and shows the result, or "Not known", on Overview (#145)
+- A write of the outbox that the tracker already has now keeps the state that Koba read, for each kind of write (#141)
+- A schedule and each run of a task now carry the workspace ID, the tasks page gives it, and an old line of the queue gets it at its next write (#122)
+- When Rex no longer has the session of an ended run, Koba records its tabs as closed and removes the message that it could not close them (#35)
 - The complete test run is green again: the guard opens only the exact sign-in addresses, a server refuses the events of Outbox and Fields, each page event has its place, and only one module starts a program (#160, #162, #164)
 - A run whose repository moved to another workspace hides its Rex location again (#122)
 - The review of the runs shows the percentage of each limit of the subscription, and it shows the price of the sessions as money only when an API key pays (#152)

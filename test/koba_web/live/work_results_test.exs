@@ -214,6 +214,74 @@ defmodule KobaWeb.WorkResultsTest do
     assert html |> LazyHTML.from_fragment() |> LazyHTML.query("#repair-measured") |> Enum.empty?()
   end
 
+  test "#190 #145 the timing shows the failure rate, each window, and health that is not known" do
+    from = ~U[2026-12-01 08:00:00Z]
+    to = ~U[2026-12-30 16:39:00Z]
+    metric = %{sample: 4, p50: 12.0, p90: 20.0, p95: 30.0, first_at: from, last_at: to}
+
+    data = %{
+      sample: 5,
+      failures: 1,
+      ended: 4,
+      failure_rate: 0.25,
+      retries: 2,
+      first_at: from,
+      last_at: to,
+      observed_at: to,
+      duration: metric,
+      queue: %{sample: 0, p50: nil, p95: nil, first_at: nil, last_at: nil},
+      cost: %{sample: 0, micros: nil, first_at: nil, last_at: nil},
+      tokens: %{sample: 2, total: 1507, first_at: from, last_at: to},
+      steps: [
+        %{step: 7, sample: 5, failures: 1, failure_rate: 0.25, retries: 2, duration: metric}
+        |> Map.put(:queue, %{sample: 0})
+      ],
+      health: [
+        %{
+          repository: "example/repo",
+          pages: 1,
+          sample: 3,
+          good: 2,
+          healthy: false,
+          first_at: from,
+          last_at: to
+        },
+        %{
+          repository: "example/new",
+          pages: 1,
+          sample: 0,
+          good: 0,
+          healthy: nil,
+          first_at: nil,
+          last_at: nil
+        }
+      ]
+    }
+
+    range = "2026-12-01 08:00 UTC to 2026-12-30 16:39 UTC"
+
+    render = fn args ->
+      render_component(&KobaWeb.DeliveryComponents.timings/1, args) |> LazyHTML.from_fragment()
+    end
+
+    text = fn doc, selector -> doc |> LazyHTML.query(selector) |> LazyHTML.text() end
+    doc = render.(%{sample: {:ready, data}})
+
+    assert text.(doc, "#work-failures") =~ "25.0% · 1 of 4 ended attempts"
+    assert text.(doc, "#work-window") =~ range
+    assert text.(doc, "#work-duration") =~ "4 samples · " <> range
+    assert text.(doc, "#work-tokens") =~ "2 samples · " <> range
+    assert text.(doc, "#work-step-7") =~ "1 · 25.0%"
+    assert text.(doc, "#work-health [data-health='example/repo']") =~ "3 reads · " <> range
+    assert text.(doc, "#work-health [data-health='example/repo']") =~ "Not healthy · 2 of 3 good"
+    assert text.(doc, "#work-health [data-health='example/new']") =~ "Not known"
+    assert text.(doc, "#work-health") =~ ~r/User-visible checks\s*Not known/
+
+    # No project names a health page: Koba says that it does not know, and not that all is good.
+    doc = render.(%{sample: {:ready, %{data | health: []}}})
+    assert text.(doc, "#work-health") =~ ~r/Application health\s*Not known/
+  end
+
   setup {Koba.FolderFixture, :folder}
 
   test "K82-AC4 Work follows the cached DuckDB sample and keeps unknown waits separate", %{

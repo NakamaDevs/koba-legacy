@@ -38,8 +38,8 @@ defmodule Koba.Triage do
         "id" => @id,
         "name" => "Triage the problems",
         "about" =>
-          "Reads the failed runs of GitHub Actions, the failed checks of Koba, and the new issues of all " <>
-            "repositories. A model triages at most #{@sessions} new problems. The page Triage has the results.",
+          "Reads the failed runs of GitHub Actions, the open errors of Sentry, the failed checks of Koba, " <>
+            "and the new issues of all repositories. A model triages at most #{@sessions} new problems. The page Triage has the results.",
         "kind" => "triage",
         "minutes" => 120,
         "steps" => @steps,
@@ -345,11 +345,14 @@ defmodule Koba.Triage do
     {:ok, "#{length(events)} events, #{new} without a triage, #{length(due)} for a model", due}
   end
 
-  # The source that says most is first: a failed run, then a failed check, then an issue.
+  # The source that says most is first: a failed run, then an error of Sentry, a failed check, and an issue.
   defp together(parts) do
     [first | _] =
       parts =
-      Enum.sort_by(parts, &Enum.find_index(~w(actions check issue), fn s -> s == &1.source end))
+      Enum.sort_by(
+        parts,
+        &Enum.find_index(~w(actions sentry check issue), fn s -> s == &1.source end)
+      )
 
     %{
       repository: first.repository,
@@ -378,7 +381,7 @@ defmodule Koba.Triage do
   defp earliest(nil, time), do: time
   defp earliest(old, time), do: Enum.min([old, time], DateTime)
 
-  @base %{"actions" => 30, "check" => 20, "issue" => 10}
+  @base %{"actions" => 30, "sentry" => 30, "check" => 20, "issue" => 10}
   @severity %{"critical" => 40, "high" => 25, "medium" => 10, "low" => 0}
 
   @doc "A higher number is a worse problem: the source, how often, how many sources, and the last triage."
@@ -586,6 +589,7 @@ defmodule Koba.Triage do
     """
     GET /repos/<owner>/<name>/actions/runs?branch=<default branch>   # the newest run of each workflow
     GET /repos/<owner>/<name>/actions/runs/<run>/jobs                 # the failed job, and the end of its log
+    GET <Sentry>/api/0/organizations/<organization>/issues/?query=is:unresolved   # only with a token
     # The open findings of the checks of Koba, and the open tickets without a priority, an assignee, or a status.
     """
   end

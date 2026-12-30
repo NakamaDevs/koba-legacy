@@ -6,11 +6,12 @@ defmodule Koba.Triage.Sources do
   - "actions": a workflow of GitHub Actions whose newest run on the default branch failed.
   - "check": an open finding of a check that a task of Koba ran.
   - "issue": an open ticket without a priority, an assignee, or a status, from an account that is input.
+  - "sentry": an open error of Sentry, when Koba has a token for it. See `Koba.Triage.Sentry`.
   """
 
   alias Koba.{Board, Config, Trusted, Workspace}
   alias Koba.Tasks.{Checks, Findings}
-  alias Koba.Triage.{Event, GitHub}
+  alias Koba.Triage.{Event, GitHub, Sentry}
 
   # The newest runs of a repository that Koba reads.
   @runs 40
@@ -35,7 +36,10 @@ defmodule Koba.Triage.Sources do
         {_, name}, {all, errors} -> {all, ["#{name}: GitHub gave no answer in time" | errors]}
       end)
 
-    {actions ++ checks(config) ++ issues(config, repositories), Enum.reverse(errors)}
+    {sentry, sentry_errors} = Sentry.events(config)
+
+    {actions ++ sentry ++ checks(config) ++ issues(config, repositories),
+     Enum.reverse(errors) ++ sentry_errors}
   end
 
   @doc "The failed workflows of the default branch of a repository."

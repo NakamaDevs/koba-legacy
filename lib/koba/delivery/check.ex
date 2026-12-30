@@ -11,4 +11,14 @@ defmodule Koba.Delivery.Check do
     field :text, :string
     field :checked_at, :utc_datetime
   end
+
+  @doc """
+  The state of a look in plain words. The pages use this text, and no page shows the name of a state (#75).
+  Each state has its words here, and only here.
+  """
+  def text("verified"), do: "Verified"
+  def text("failed"), do: "Failed"
+  def text("pending"), do: "Not verified yet"
+  def text(nil), do: ""
+  def text(state), do: state |> to_string() |> String.replace("_", " ")
 end

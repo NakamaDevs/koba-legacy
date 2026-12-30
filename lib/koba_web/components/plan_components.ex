@@ -338,7 +338,7 @@ defmodule KobaWeb.PlanComponents do
           {number(@item.number)} {@item.title}
         </a>
         <span :if={!@item.url} class="min-w-0 flex-1 font-medium">{@item.title}</span>
-        <.badge variant="outline">{state(@item.state)}</.badge>
+        <.badge variant="outline">{Koba.Planner.Item.text(@item.state)}</.badge>
         <.button
           :if={@item.state == "backlog" and @work.allowed?}
           size="sm"
@@ -390,11 +390,6 @@ defmodule KobaWeb.PlanComponents do
   end
 
   defp number(number), do: if(number =~ ~r/\A\d+\z/, do: "#" <> number, else: number)
-
-  defp state("writes"), do: "Koba makes the ticket"
-  defp state("unsure"), do: "not sure"
-  defp state("backlog"), do: "Backlog"
-  defp state("todo"), do: "Todo"
 
   @doc "The trackers of the repositories of these plans."
   def targets(plans) do

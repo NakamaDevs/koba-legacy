@@ -133,6 +133,9 @@ defmodule KobaWeb.ComputerLive do
      socket |> put_flash(:info, "#{name} is removed") |> push_navigate(to: ~p"/computers")}
   end
 
+  # An event with a name that this page does not know changes nothing, and the page stays.
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
   defp ask(socket, name, fields) do
     fields = Map.put(fields, :id, Ecto.UUID.generate())
 

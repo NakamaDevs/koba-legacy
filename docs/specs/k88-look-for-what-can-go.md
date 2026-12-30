@@ -1,6 +1,7 @@
 # K88: Look for what can go away in each review
 
-Issue: [#156](https://github.com/NakamaDevs/koba/issues/156). Release: the next one. State: in work. This spec adds to
+Issues: [#156](https://github.com/NakamaDevs/koba/issues/156) and
+[#169](https://github.com/NakamaDevs/koba/issues/169). Release: the next one. State: in work. This spec adds to
 [K23](k23-steps-to-the-end.md) and [K50](k50-model-of-a-step.md).
 
 ## Goal
@@ -17,7 +18,7 @@ what is not necessary, and the page of a ticket shows how much the ticket added 
 2. **It looks for four things:** code that nothing uses, a second way to do the same, a test that repeats another one, and
    text that nobody needs.
 3. **It looks only at what the ticket added, and at what the ticket made unnecessary.** The full repository is the work of
-   [#152](https://github.com/NakamaDevs/koba/issues/152).
+   the review of the runs. See decisions 17 to 22.
 4. **A removal is a finding with the part `remove`.** `text` says what can go away. `remove.same` says why the behavior stays
    the same. `remove.guard` says if it takes out or weakens a check of permissions, of secrets, or of a loss of data.
    A finding without `remove` is a defect, as before.
@@ -68,15 +69,33 @@ what is not necessary, and the page of a ticket shows how much the ticket added 
     numbers, and the schema of the result then needs this part. The reviewer writes it, and not the author. When there is no
     good reason, the review also gives a finding. The page shows the reason next to the numbers.
 
+**The full repository (#169)**
+
+17. **The review of the runs looks at one full repository each 7 days.** It is the step "Look for what can go away" of the
+    task `review-runs`. It runs only in a look that found a changed run, so a workspace without movement uses no model.
+    With more than one repository, the one with the oldest look is next.
+18. **One session that can only read files does it.** It has the tools `Read`, `Glob`, and `Grep`, the same command as the
+    model of the page Plan, and a limit of 15 minutes. It looks for the same four things as the review of step 10.
+19. **It gives at most 3 proposals.** Each one says what can go away, why the behavior stays the same, and the answer
+    `guard`. An answer without one of these parts is no proposal.
+20. **A proposal gets its ticket in the same way as a group of the review of the runs:** a draft from
+    `Koba.Planner.Source`, then the ticket, in the same limit of new tickets for one day. The ticket goes to the backlog
+    and not to the queue, because it corrects no failure. The owner decides when it starts.
+21. **A proposal that changes a check of permissions, of secrets, or of a loss of data gets no ticket.** The message
+    forbids such a proposal. When the model says `guard`, or when the words of the proposal name such a check, the
+    proposal stays on the page with "Waits for you", and Koba makes no draft and no ticket for it.
+22. **No new look starts while a proposal waits for the limit of a day.** The same proposal for the same repository is
+    one group, so it has one ticket.
+
 ## Not in this ticket
 
-- The look at the full repository that proposes one simplification as a ticket. It is a part of the task of #152,
-  which does not exist yet.
 - The removal of the old tests of low value. This is #153.
 
 ## Limits
 
 - No program can know that a removal weakens a check. The reviewer says it with `guard`, and Koba only enforces the answer.
+  For a proposal of the full repository, a list of words is a second, coarse check. It can hold a proposal that is safe.
+- A model can give the same proposal with other words after 7 days. Koba then makes a second ticket.
 - No program checks that a reason is good, or that the commit of step 11 has only removals.
 - A file that moved counts as removed and added. Its growth is zero. A binary file has no lines.
 - The groups come from the names of the files. A test in the same file as the code counts as code.
@@ -131,6 +150,22 @@ Scenario: K88-AC9 A large growth needs a reason
   Then the message of the review has the numbers, and its result must have the reason
   And the page shows the reason
   And with exactly 500 lines, no reason is necessary
+
+Scenario: K88-AC10 The review of the runs looks at the full repository
+  Given a repository with a clone, and no look in the last 7 days
+  When the review of the runs looks
+  Then one session that can only read files gives at most 3 proposals
+  And a look of the last 7 days, or a proposal that waits, starts no model
+
+Scenario: K88-AC11 A proposal becomes a ticket
+  Given a proposal, and a day that has a new ticket left
+  Then Koba makes its ticket in the backlog, and does not put it in the queue
+  And without a ticket left for the day, the proposal waits for tomorrow
+
+Scenario: K88-AC12 A proposal never changes a check without the owner
+  When a proposal has `guard`, or names permissions, secrets, or a loss of data
+  Then Koba makes no draft and no ticket for it
+  And the page shows it with "Waits for you"
 ```
 
 ## Proof

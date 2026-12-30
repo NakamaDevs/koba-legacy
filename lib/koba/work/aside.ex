@@ -151,5 +151,6 @@ defmodule Koba.Work.Aside do
   defp first, do: Repo.one(from(l in QueueLine, select: min(l.position))) || 1
   defp last, do: Repo.one(from(l in QueueLine, select: max(l.position))) || 0
 
-  defp update(line, changes), do: line |> Ecto.Changeset.change(changes) |> Repo.update!()
+  defp update(line, changes),
+    do: line |> Ecto.Changeset.change(changes ++ QueueLine.workspace(line)) |> Repo.update!()
 end

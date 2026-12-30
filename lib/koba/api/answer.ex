@@ -210,7 +210,12 @@ defmodule Koba.Api.Answer do
   defp run([run | _], story),
     do: run |> run() |> Map.put(:steps, story && Enum.map(story.steps, &step/1))
 
-  defp short(run), do: Map.take(run, [:state, :started_at, :finished_at, :cost])
+  # `use` is the text that the pages show: tokens for a subscription, and dollars for an API key (#168).
+  defp short(run) do
+    run
+    |> Map.take([:state, :started_at, :finished_at, :cost])
+    |> Map.put(:use, Koba.RunsReview.Usage.run_text(run))
+  end
 
   # Each try used its time and its cost, also a try that does not count any more.
   defp step(step) do
@@ -225,7 +230,8 @@ defmodule Koba.Api.Answer do
       tries: length(tries),
       decisions: for(d <- step.decisions, do: %{text: clean(d.text), reason: clean(d.reason)}),
       seconds: tries |> Enum.map(& &1.worked) |> Enum.sum(),
-      cost: tries |> Enum.map(& &1.cost) |> Enum.sum() |> Kernel.*(1.0)
+      cost: tries |> Enum.map(& &1.cost) |> Enum.sum() |> Kernel.*(1.0),
+      use: tries |> Koba.RunsReview.Usage.parts() |> Koba.RunsReview.Usage.cost_text()
     }
   end
 

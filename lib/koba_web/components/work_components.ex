@@ -21,6 +21,10 @@ defmodule KobaWeb.WorkComponents do
     works:
       {"works", "lucide-loader-circle motion-safe:animate-spin", @blue,
        "The agent works. You have nothing to do."},
+    # A run that does not start for 15 minutes waits, and it does not work (#168).
+    not_started:
+      {"waits", "lucide-hourglass", @amber,
+       "The run does not start. Koba examines it. You have nothing to do now."},
     queued:
       {"in the queue", "lucide-hourglass", @stone,
        "Koba starts the next step by itself. You have nothing to do."},
@@ -77,13 +81,21 @@ defmodule KobaWeb.WorkComponents do
 
   def work_state(assigns) do
     phase = Work.phase(assigns.run, questions(assigns.asking, assigns.run))
-    phase = if(phase == :works, do: Work.wait(assigns.run)) || phase
+    since = if phase == :works, do: Work.not_started_since(assigns.run)
+    phase = if(phase == :works, do: Work.wait(assigns.run) || (since && :not_started)) || phase
     # The pause of the queue has the same name as the pause of one run.
     key = if phase == :paused and assigns.run.pause != nil, do: :run_paused, else: phase
     {name, icon, color, sentence} = Map.fetch!(@phases, key)
 
     assigns =
-      assign(assigns, phase: phase, name: name, icon: icon, color: color, sentence: sentence)
+      assign(assigns,
+        phase: phase,
+        name: name,
+        icon: icon,
+        color: color,
+        sentence: sentence,
+        since: since
+      )
 
     ~H"""
     <span
@@ -92,7 +104,9 @@ defmodule KobaWeb.WorkComponents do
       class={["inline-flex items-center gap-1.5 text-sm font-medium", @color]}
     >
       <.lucide name={@icon} class="size-4 shrink-0" />
-      <span class="whitespace-nowrap">{@name}</span>
+      <span class="whitespace-nowrap">
+        {@name}{if @phase == :not_started, do: " since #{local_time(@since)}"}
+      </span>
     </span>
     <span :if={@sentence?} class="text-sm">{@sentence}</span>
     """
@@ -596,7 +610,9 @@ defmodule KobaWeb.WorkComponents do
           · temporary folder <code>{environment.folder}</code>
         </span>
         · started {local_time(@run.started_at)}
-        <span :if={@run.cost > 0}>· ${:erlang.float_to_binary(@run.cost, decimals: 2)} at API prices</span>
+        <span :for={text <- List.wrap(Koba.RunsReview.Usage.run_text(@run))} data-run-use>
+          · {text}
+        </span>
       </p>
 
       <.agent_message

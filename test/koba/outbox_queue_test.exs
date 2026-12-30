@@ -113,6 +113,34 @@ defmodule Koba.OutboxQueueTest do
     assert_received :sent
   end
 
+  test "a write that the tracker already has also keeps its expected state", %{board: board} do
+    for action <- ~w(assign unassign close release) do
+      {:ok, write} =
+        Queue.add(%{
+          key: "tracker:example/repo#7:#{action}",
+          kind: "tracker",
+          repository: "example/repo",
+          ticket: "7",
+          action: action
+        })
+
+      assert %{expected: %{"read_at" => "" <> _} = expected} = Queue.advance(write)
+      assert map_size(expected) > 1
+    end
+
+    # The account is not the assignee, so Koba has nothing to remove. The entry still says what Koba read.
+    assert %{state: "delivered", expected: %{"issue" => "OPEN", "assigned" => false}} =
+             Queue.by_key("tracker:example/repo#7:unassign")
+
+    # The board already has the status. Koba sends nothing.
+    assert_received :sent
+    Agent.update(board, fn _ -> "In Progress" end)
+    write = Queue.advance(status!())
+    refute_received :sent
+    assert write.state == "delivered"
+    assert %{"issue" => "OPEN", "status" => "In Progress"} = write.expected
+  end
+
   test "a new request for the same key has the next revision" do
     write = status!()
     {:ok, _} = Queue.finish(write.id)

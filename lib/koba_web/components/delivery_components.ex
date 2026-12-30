@@ -250,7 +250,9 @@ defmodule KobaWeb.DeliveryComponents do
         data: measurements,
         repairs: repairs,
         steps: steps,
-        outcomes: measurements && measurements[:outcomes]
+        outcomes: measurements && measurements[:outcomes],
+        health:
+          Koba.Delivery.scoped((measurements && measurements[:health]) || [], assigns.repository)
       )
 
     ~H"""
@@ -280,29 +282,57 @@ defmodule KobaWeb.DeliveryComponents do
           id={id}
           class="flex flex-wrap items-center justify-between gap-1"
         >
-          <dt class="text-muted-foreground">{title} · {plural(stats.sample, "sample")}</dt>
+          <dt class="text-muted-foreground">
+            {title} · {plural(stats.sample, "sample")}{window(stats)}
+          </dt>
           <dd>
             {if stats.sample == 0,
               do: "Unknown",
               else: "Median #{time(stats.p50)} · P95 #{time(stats.p95)}"}
           </dd>
         </div>
-        <div class="flex justify-between gap-1">
-          <dt>Failures</dt><dd>{@data.failures}</dd>
+        <div id="work-failures" class="flex flex-wrap justify-between gap-1">
+          <dt>Failure rate</dt><dd>{failure_rate(@data)}</dd>
         </div>
         <div class="flex justify-between gap-1">
           <dt>Retries</dt><dd>{@data.retries}</dd>
         </div>
         <div :if={@data[:cost]} id="work-cost" class="flex justify-between gap-1">
-          <dt>Cost · {plural(@data.cost.sample, "sample")}</dt>
-          <dd>{if @data.cost.sample == 0, do: "Unknown", else: money(@data.cost.micros)}</dd>
+          <dt>Cost · {plural(@data.cost.sample, "sample")}{window(@data.cost)}</dt>
+          <dd>{if @data.cost.sample == 0, do: "Unknown", else: use_text(@data)}</dd>
         </div>
         <div :if={@data[:tokens]} id="work-tokens" class="flex justify-between gap-1">
-          <dt>Tokens · {plural(@data.tokens.sample, "sample")}</dt>
+          <dt>Tokens · {plural(@data.tokens.sample, "sample")}{window(@data.tokens)}</dt>
           <dd>{if @data.tokens.sample == 0, do: "Unknown", else: @data.tokens.total}</dd>
+        </div>
+        <div id="work-window" class="flex flex-wrap justify-between gap-1">
+          <dt>Observation range</dt>
+          <dd>
+            {if @data[:first_at] && @data[:last_at],
+              do: "#{read_time(@data.first_at)} to #{read_time(@data.last_at)}",
+              else: "Unknown"}
+          </dd>
         </div>
         <div class="text-muted-foreground">
           <dt>Last sample</dt><dd>{read_time(@data.observed_at)}</dd>
+        </div>
+      </dl>
+      <dl :if={@data} id="work-health" class="mt-2 space-y-1 border-t pt-2 tabular-nums">
+        <div :if={@health == []} class="flex flex-wrap justify-between gap-1">
+          <dt>Application health</dt><dd>Not known</dd>
+        </div>
+        <div
+          :for={entry <- @health}
+          data-health={entry.repository}
+          class="flex flex-wrap justify-between gap-1"
+        >
+          <dt class="min-w-0 [overflow-wrap:anywhere]">
+            Application health · {entry.repository} · {plural(entry.sample, "read")}{window(entry)}
+          </dt>
+          <dd>{health_text(entry)}</dd>
+        </div>
+        <div class="flex flex-wrap justify-between gap-1">
+          <dt>User-visible checks</dt><dd>Not known</dd>
         </div>
       </dl>
       <div :if={@steps != []} id="work-step-timing" class="mt-2 overflow-x-auto">
@@ -326,7 +356,7 @@ defmodule KobaWeb.DeliveryComponents do
               <td class="py-1 pr-2">{step_time(step.duration, :p50)}</td>
               <td class="py-1 pr-2">{step_time(step.duration, :p95)}</td>
               <td class="py-1 pr-2">{step_time(step.queue, :p50)}</td>
-              <td class="py-1 pr-2">{step.failures}</td>
+              <td class="py-1 pr-2">{step_failures(step)}</td>
               <td class="py-1">{step.retries}</td>
             </tr>
           </tbody>
@@ -411,8 +441,39 @@ defmodule KobaWeb.DeliveryComponents do
   defp time(n) when is_number(n), do: "#{div(round(n), 60)} min #{rem(round(n), 60)} s"
   defp time(_), do: "Unknown"
 
+  # The window of one metric: the first and the last attempt, or read, that gave it a sample.
+  defp window(%{first_at: %DateTime{} = first, last_at: %DateTime{} = last}),
+    do: " · #{read_time(first)} to #{read_time(last)}"
+
+  defp window(_stats), do: ""
+
+  defp failure_rate(%{failure_rate: rate, failures: failures, ended: ended}) when is_number(rate),
+    do: "#{percent(rate)} · #{failures} of #{plural(ended, "ended attempt")}"
+
+  defp failure_rate(data), do: "Unknown · #{plural(data.failures, "failure")}"
+
+  defp step_failures(%{failure_rate: rate, failures: failures}) when is_number(rate),
+    do: "#{failures} · #{percent(rate)}"
+
+  defp step_failures(step), do: step.failures
+
+  defp percent(rate), do: "#{Float.round(rate * 100, 1)}%"
+
+  defp health_text(%{healthy: nil}), do: "Not known"
+
+  defp health_text(%{healthy: healthy, good: good, sample: sample}),
+    do: "#{if healthy, do: "Healthy", else: "Not healthy"} · #{good} of #{sample} good"
+
   defp step_time(%{sample: 0}, _key), do: "Unknown"
   defp step_time(stats, key), do: time(stats[key])
 
   defp money(micros), do: Koba.Analytics.Budget.dollars(micros)
+
+  # These samples have no record of what paid for each one, so the payment of the account decides. A
+  # subscription shows tokens and no money (#168).
+  defp use_text(data) do
+    alias Koba.RunsReview.Usage
+    tokens = data[:tokens] && data.tokens.total
+    Usage.cost_text([{Usage.account(), (data.cost.micros || 0) / 1_000_000, tokens}])
+  end
 end

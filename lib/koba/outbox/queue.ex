@@ -203,6 +203,16 @@ defmodule Koba.Outbox.Queue do
       {:blocked, text} ->
         save(write, state: "blocked", reason: text)
 
+      # The adapter read the destination, and sends nothing. The entry keeps what the adapter read.
+      {:done, result, observed} ->
+        write |> expect(observed) |> delivered(result, now)
+
+      {:conflict, text, observed} ->
+        write |> expect(observed) |> save(state: "conflict", reason: text)
+
+      {:blocked, text, observed} ->
+        write |> expect(observed) |> save(state: "blocked", reason: text)
+
       :missing ->
         send_once(write, adapter, now)
 

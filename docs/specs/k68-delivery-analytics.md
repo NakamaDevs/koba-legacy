@@ -80,3 +80,16 @@ Scenario: K68-AC6 A healthy control
   And the original comparison stays available
   And a new regression of the same stage marks the same repair as repeated
 ```
+
+## The rate, the window, the tokens, the revision and the health (#190, #145)
+
+- A summary gives the failure rate: the failed attempts divided by the ended attempts. An open attempt has no result.
+- Each metric has its observation window: the first and the last attempt that gave it a sample.
+- The tokens of a fact are the tokens in and the tokens out of its attempt. An attempt without a number has no value.
+- The revision of a program is the commit that it saw. The revision of a review is the commit that it read. An
+  agent writes no commit, so its revision is the commit that the last program before it saw in the same run.
+- Koba reads each health page that a project names in `koba.json`, at most one time in 5 minutes. The reads are in
+  the table `health` of the same file, apart from the delivery facts. A row has a hash of the address, the time,
+  the result, the status and the milliseconds. A read older than 30 days goes.
+- Overview shows "Not known" for a project without a read, for a workspace without a health page, and for the
+  user-visible checks. Koba has no read of a user-visible check.

@@ -62,8 +62,11 @@ defmodule Koba.ApiCommandTest do
 
     run =
       run!(7, [mode: "steps", step: 7, cost: 1.75], [
-        {3, "claude", "failed", [worked: 300, cost: 0.5]},
-        {3, "claude", "done", said("Two criteria.") ++ [worked: 400, cost: 0.75]},
+        {3, "claude", "failed",
+         [worked: 300, cost: 0.5, payment: "subscription", tokens_in: 900, tokens_out: 100]},
+        {3, "claude", "done",
+         said("Two criteria.") ++
+           [worked: 400, cost: 0.75, payment: "subscription", tokens_in: 180, tokens_out: 20]},
         {7, "claude", "working", [worked: 3700, cost: 0.5]}
       ])
 
@@ -79,14 +82,25 @@ defmodule Koba.ApiCommandTest do
     [_, workspace] = Regex.run(~r/^Workspace: (ws-[0-9a-f]{24})$/m, text)
     api = Jason.decode!(koba!(context, port, ["show", "example/repo#7", "--json"]))
     assert api["workspace_id"] == workspace
-    assert text =~ ~r/^Run: +working, .*\$1\.75/m
+
+    # A subscription shows tokens and no money. Without a record of what pays, the price of the API shows (#168).
+    assert text =~
+             ~r/^Run: +working, .*, 1200 tokens, a subscription pays \+ \$0\.50 at API prices, what pays: not known$/m
+
+    refute text =~ "$1.75"
     assert text =~ "Which format does the export use?"
     assert text =~ "Koba needs the answer before step 8"
-    assert text =~ ~r/^ +3 Requirements and spec: done, 2 tries, 11 min 40 s, \$1\.25$/m
+
+    assert text =~
+             ~r/^ +3 Requirements and spec: done, 2 tries, 11 min 40 s, 1200 tokens, a subscription pays$/m
+
     assert text =~ "Two criteria."
     assert text =~ "Decision: Use CSV"
     assert text =~ "Reason: The users have CSV files"
-    assert text =~ ~r/^ +7 Tests and code: working, 1 h 1 min, \$0\.50$/m
+
+    assert text =~
+             ~r/^ +7 Tests and code: working, 1 h 1 min, \$0\.50 at API prices, what pays: not known$/m
+
     refute text =~ "Local checks"
 
     text = koba!(context, port, ["show", "example/linear#APP-7"])

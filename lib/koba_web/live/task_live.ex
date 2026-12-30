@@ -136,7 +136,8 @@ defmodule KobaWeb.TaskLive do
 
   def handle_event("pause", _params, socket) do
     %{task: task, paused?: paused?} = socket.assigns
-    if !Tasks.read?(task), do: Tasks.pause(task, !paused?)
+    # A regular read has the same pause as each other task (#168).
+    Tasks.pause(task, !paused?)
     {:noreply, load(socket)}
   end
 
@@ -380,6 +381,7 @@ defmodule KobaWeb.TaskLive do
       lanes: if(run && run.state == "running" && !Tasks.read?(task), do: Lanes.status()),
       publish_problem: Publisher.problem(Workspace.config()),
       next: Tasks.next(task, List.first(runs), paused?),
+      waits: Tasks.hold(task),
       steps: Tasks.progress(task, run)
     )
     |> read_log()
@@ -501,9 +503,12 @@ defmodule KobaWeb.TaskLive do
               do: "Paused.",
               else: "Next time: #{local_time(@next)}."}
           </p>
+          <p :if={@waits && !@paused?} id="waits" class="text-sm text-muted-foreground">
+            {@waits}
+          </p>
         </div>
         <div :if={!@work.server?} class="flex gap-2">
-          <.button :if={!Tasks.read?(@task)} id="pause" variant="outline" phx-click="pause">
+          <.button id="pause" variant="outline" phx-click="pause">
             <.lucide
               name={if @paused?, do: "lucide-calendar-check", else: "lucide-pause"}
               class="mr-1.5 size-4"
@@ -1020,7 +1025,7 @@ defmodule KobaWeb.TaskLive do
               :for={{run, seconds} <- @chart.bars}
               patch={~p"/tasks/#{@task["id"]}?#{[run: run.id]}"}
               data-bar={run.state}
-              aria-label={"#{local_time(run.started_at)}, #{run.state}, #{Tasks.time_text(seconds)}"}
+              aria-label={"#{local_time(run.started_at)}, #{Tasks.Run.text(run.state)}, #{Tasks.time_text(seconds)}"}
               class="group relative flex h-full max-w-6 flex-1 flex-col items-center justify-end"
             >
               <span
@@ -1041,7 +1046,7 @@ defmodule KobaWeb.TaskLive do
                 style={"height: max(2px, #{seconds * 85 / @chart.longest}%)"}
               ></span>
               <span class="pointer-events-none absolute bottom-full z-10 hidden rounded-md border bg-popover px-2 py-1 text-xs whitespace-nowrap text-popover-foreground shadow-sm group-hover:block group-focus-visible:block">
-                {local_time(run.started_at)}: {Tasks.time_text(seconds)}, {run.state}
+                {local_time(run.started_at)}: {Tasks.time_text(seconds)}, {Tasks.Run.text(run.state)}
               </span>
             </.link>
           </div>

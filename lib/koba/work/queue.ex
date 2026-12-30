@@ -226,6 +226,7 @@ defmodule Koba.Work.Queue do
       stop: if(setting.queue == "on", do: facts.stop && text({:stop, facts.stop})),
       capacity: facts.capacity,
       cost: facts.cost,
+      use: use_text(),
       limit: setting.day_cost,
       works:
         for(
@@ -305,7 +306,17 @@ defmodule Koba.Work.Queue do
       run.message ||
         if(run.state == "waits", do: "Waits for you", else: "Works on step #{run.step || 1}")
 
-    if line.by_hand, do: "Started by hand. " <> text, else: text
+    text = if line.by_hand, do: "Started by hand. " <> text, else: text
+
+    # A run that does not start waits, and it does not work (#168).
+    case Work.not_started_since(run) do
+      nil ->
+        text
+
+      since ->
+        "Waits since #{Calendar.strftime(since, "%Y-%m-%d %H:%M UTC")}: the run does not start. " <>
+          "Koba examines it. " <> text
+    end
   end
 
   @doc "How a line of the queue ended."
@@ -474,6 +485,32 @@ defmodule Koba.Work.Queue do
     (Repo.aggregate(steps, :sum, :cost) || 0.0) + (Repo.aggregate(single, :sum, :cost) || 0.0)
   end
 
+  @doc """
+  What the agents used today, as the text of `Koba.RunsReview.Usage.cost_text/1`: tokens for a subscription, and
+  dollars for an API key. The limit of one day still counts the price of the API, see `cost/0`.
+  """
+  def use_text do
+    today = DateTime.truncate(midnight(), :second)
+
+    steps =
+      Repo.all(
+        from a in Attempt,
+          where: a.started_at >= ^today and a.kind in ["claude", "fix"],
+          select: map(a, [:kind, :payment, :cost, :tokens_in, :tokens_out])
+      )
+
+    single =
+      Repo.all(
+        from r in Run,
+          where: r.mode == "single" and r.started_at >= ^today and r.cost > 0.0,
+          select: r.cost
+      )
+
+    Koba.RunsReview.Usage.cost_text(
+      Koba.RunsReview.Usage.parts(steps) ++ Enum.map(single, &{nil, &1, nil})
+    )
+  end
+
   defp midnight do
     utc =
       DateTime.utc_now()
@@ -600,7 +637,7 @@ defmodule Koba.Work.Queue do
     # The owner can remove the line in this time.
     free = from(l in QueueLine, where: l.id == ^line.id and is_nil(l.run_id))
 
-    with {1, _} <- Repo.update_all(free, set: [run_id: id]),
+    with {1, _} <- Repo.update_all(free, set: [run_id: id] ++ QueueLine.workspace(line)),
          {:ok, ticket} <- ticket(line.repository, number(line.number)),
          # The same look at the workspace as the page has before a start. See K71.
          {:ok, run} <- Work.start_checked(ticket, line.options, id, line.workspace_id) do
@@ -896,6 +933,8 @@ defmodule Koba.Work.Queue do
         &{Enum.find_index(@due, fn due -> due == &1.due end), &1.position, &1.id}
       )
 
-  defp update(line, changes), do: line |> Ecto.Changeset.change(changes) |> Repo.update!()
+  defp update(line, changes),
+    do: line |> Ecto.Changeset.change(changes ++ QueueLine.workspace(line)) |> Repo.update!()
+
   defp same?(one, other), do: String.downcase(one) == String.downcase(other)
 end

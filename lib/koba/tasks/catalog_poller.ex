@@ -24,6 +24,10 @@ defmodule Koba.Tasks.CatalogPoller do
     {:noreply, :reads}
   end
 
+  # `Koba.Tasks.read/2` decides if a regular read starts.
+  defp observe("schedule"),
+    do: Koba.Tasks.read("read-tasks", [{"tasks", &Koba.Tasks.Catalog.observe/0}])
+
   defp observe(trigger),
     do: Koba.Tasks.record("read-tasks", trigger, [{"tasks", &Koba.Tasks.Catalog.observe/0}])
 end

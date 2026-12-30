@@ -412,7 +412,8 @@ defmodule Koba.TasksTest do
     assert_received {:tracker, "example/repo"}
     refute_received {:tracker, _}
 
-    # The regular read has no limit, and the other reads have none.
+    # The regular read has no limit, and the other reads have none. It reads because a run is open (#168).
+    Koba.ApiFixture.run!(1)
     send(poller, :read)
     _ = :sys.get_state(poller)
     assert_received {:tracker, "example/repo"}
@@ -456,5 +457,44 @@ defmodule Koba.TasksTest do
     assert Enum.map(Tasks.all(), & &1["id"]) == ~w(read-tickets read-pulls read-workspace)
     refute inspect(Tasks.all()) =~ "clones"
     assert Tasks.find("daily") == nil
+  end
+
+  test "#168 a regular read waits while nothing is open, and a person can pause it" do
+    task = Tasks.find("read-pulls")
+    test = self()
+    steps = [{"pulls", fn -> send(test, :read) && :ok end}]
+
+    # The first read always runs.
+    Tasks.read("read-pulls", steps)
+    assert_received :read
+
+    # No run is open, the queue is empty, and nothing changed: the read waits, and the page says so.
+    assert {:waits, text} = Tasks.read("read-pulls", steps)
+    assert text =~ "Waits: no run is open, the queue is empty"
+    refute_received :read
+    assert [^text] = for(row <- Tasks.overview(), row.task["id"] == "read-pulls", do: row.waits)
+
+    # A start by hand always reads.
+    Tasks.record("read-pulls", "manual", steps)
+    assert_received :read
+
+    # An open run of a ticket is work, so the read starts.
+    run = Koba.ApiFixture.run!(1)
+    assert Tasks.hold(task) == nil
+    Tasks.read("read-pulls", steps)
+    assert_received :read
+
+    # A pause by hand stops the regular read, also while a run is open.
+    Tasks.pause(task, true)
+    assert {:waits, "The schedule is paused." <> _} = Tasks.read("read-pulls", steps)
+    refute_received :read
+    Tasks.pause(task, false)
+
+    # After the run ended, the read waits again, but not longer than 6 hours.
+    run |> Ecto.Changeset.change(finished_at: run.changed_at) |> Repo.update!()
+    now = DateTime.utc_now(:second)
+    assert {:waits, _} = Tasks.read("read-pulls", steps, now)
+    Tasks.read("read-pulls", steps, DateTime.add(now, 6 * 3600 + 60))
+    assert_received :read
   end
 end

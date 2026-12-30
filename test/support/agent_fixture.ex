@@ -186,6 +186,7 @@ defmodule Koba.AgentFixture do
         [ -s "#{root}/terminal.pid" ] && kill -HUP "$(cat "#{root}/terminal.pid")" 2> /dev/null
         exit 0 ;;
       "block ls")
+        [ -e "#{root}/session-gone" ] && { echo 'Error: session target "session:1" not found'; exit 1; }
         [ -e "#{root}/blocks.json" ] && { cat "#{root}/blocks.json"; exit 0; }
         [ -e "#{root}/other" ] && echo '{"blocks":[{"block_id":"block:2"}]}' || echo '{"blocks":[]}' ;;
       "capture "*)

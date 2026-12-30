@@ -55,6 +55,85 @@ defmodule Koba.RunsReview.Usage do
 
   def payment_text(_), do: "Koba does not know what pays for the sessions."
 
+  @doc """
+  A text for the page about what pays for the attempts of one step. It gets the payment of each attempt. An
+  attempt whose session did not say it is "not known": Koba does not take the payment of another session.
+  """
+  def pays_text(payments) do
+    case Enum.uniq(payments) do
+      ["subscription"] -> "a subscription pays"
+      ["API key"] -> "an API key pays"
+      kinds -> if "API key" in kinds, do: "an API key pays a part", else: "what pays: #{@unknown}"
+    end
+  end
+
+  @doc """
+  The one text for the use of sessions, for each page, the API and the command. It gets a list of
+  `{payment, dollars at API prices, tokens}`. A subscription shows tokens and never money. An API key shows its
+  dollars. When Koba does not know what pays, it shows the price of the API and says so.
+  """
+  def cost_text([]), do: "no model"
+
+  def cost_text(parts) do
+    sums =
+      Enum.reduce(parts, %{}, fn {payment, cost, tokens}, sums ->
+        kind = if payment in ["subscription", "API key"], do: payment, else: @unknown
+
+        Map.update(sums, kind, {cost || 0.0, tokens || 0}, fn {costs, all} ->
+          {costs + (cost || 0.0), all + (tokens || 0)}
+        end)
+      end)
+
+    for(kind <- ["subscription", "API key", @unknown], sum = sums[kind], do: one(kind, sum))
+    |> Enum.join(" + ")
+  end
+
+  defp one("subscription", {_cost, 0}), do: "tokens #{@unknown}, a subscription pays"
+  defp one("subscription", {_cost, tokens}), do: "#{tokens} tokens, a subscription pays"
+  defp one("API key", {cost, _tokens}), do: "#{dollars(cost)}, an API key pays"
+  defp one(_, {cost, 0}) when cost <= 0, do: "cost #{@unknown}, what pays: #{@unknown}"
+  defp one(_, {cost, tokens}) when cost <= 0, do: "#{tokens} tokens, what pays: #{@unknown}"
+  defp one(_, {cost, _tokens}), do: "#{dollars(cost)} at API prices, what pays: #{@unknown}"
+
+  defp dollars(cost), do: "$" <> :erlang.float_to_binary(cost / 1, decimals: 2)
+
+  @doc "What the tries of agents used, for `cost_text/1`. A program has no session."
+  def parts(attempts) do
+    for attempt <- attempts, attempt.kind in ~w(claude fix) do
+      {attempt.payment, attempt.cost, (attempt.tokens_in || 0) + (attempt.tokens_out || 0)}
+    end
+  end
+
+  @doc "The text of `cost_text/1` for one run of a ticket, or nil when no session worked in it."
+  def run_text(run) do
+    attempts =
+      Repo.all(
+        from a in Attempt,
+          where: a.run_id == ^run.id and a.kind in ["claude", "fix"],
+          select: map(a, [:kind, :payment, :cost, :tokens_in, :tokens_out])
+      )
+
+    cond do
+      attempts != [] -> attempts |> parts() |> cost_text()
+      # A run of one session has no attempt, so its payment has no record.
+      (run.cost || 0) > 0 -> cost_text([{nil, run.cost, nil}])
+      true -> nil
+    end
+  end
+
+  @doc """
+  What pays for the account, from the last look of the review of the runs. Only a number for all sessions
+  together uses it, because such a number has no record for each session.
+  """
+  def account do
+    case Koba.Tasks.Program.last_result("review-runs") do
+      %{result: %{"usage" => %{"payment" => payment}}} -> payment
+      _ -> @unknown
+    end
+  rescue
+    _ -> @unknown
+  end
+
   def payment("none"), do: "subscription"
   def payment(source) when is_binary(source) and source != "", do: "API key"
   def payment(_), do: @unknown

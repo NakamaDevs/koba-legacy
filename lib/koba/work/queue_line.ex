@@ -43,4 +43,15 @@ defmodule Koba.Work.QueueLine do
     # The task of a release, for the pages.
     field :release, :any, virtual: true
   end
+
+  @doc """
+  The change that gives an old line the ID of its workspace, or no change when the line has the ID or Koba
+  cannot tell which workspace it is. Each write of a line adds it, so no old line needs a bulk change (#122).
+  """
+  def workspace(%__MODULE__{workspace_id: nil, repository: "" <> repository}) do
+    root = Application.fetch_env!(:koba, :workspace)
+    if id = Koba.Workspaces.Identity.id(root, repository), do: [workspace_id: id], else: []
+  end
+
+  def workspace(_line), do: []
 end

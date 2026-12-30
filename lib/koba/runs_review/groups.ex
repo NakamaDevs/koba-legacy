@@ -8,8 +8,7 @@ defmodule Koba.RunsReview.Groups do
 
   # In characters.
   @text 600
-  # Seconds without a change after which a run that did not start is a finding.
-  @quiet 15 * 60
+  # A run that did not start and did not change for 15 minutes is a finding. See `Koba.Work.not_started_since/2`.
 
   @doc """
   `rows` are maps with `:run`, `:repository`, `:number`, `:position`, `:step`, `:kind`, `:state`, `:message`,
@@ -37,8 +36,7 @@ defmodule Koba.RunsReview.Groups do
   def waiting(runs, now, own \\ []) do
     runs
     |> Enum.filter(fn run ->
-      run.state == "starting" and run.queued_at == nil and run.held == nil and run.pause == nil and
-        DateTime.diff(now, run.changed_at) >= @quiet and
+      Koba.Work.not_started_since(run, now) != nil and
         {String.downcase(run.repository), run.number} not in own
     end)
     |> Enum.group_by(&{String.downcase(&1.repository), sign(&1.message)})

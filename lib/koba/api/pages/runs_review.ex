@@ -42,6 +42,7 @@ defmodule Koba.Api.Pages.RunsReview do
       repository: group.repository,
       step: group.step,
       what: group.title,
+      proposal: if(group.kind == "simplification", do: List.first(group.data["texts"] || [])),
       state: group.state,
       times: group.count,
       tickets: group.data["tickets"] || [],

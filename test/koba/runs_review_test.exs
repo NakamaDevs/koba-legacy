@@ -6,6 +6,8 @@ defmodule Koba.RunsReviewTest do
   """
   use Koba.DataCase, async: false
 
+  import Ecto.Query, only: [from: 2]
+
   alias Koba.{Repo, RunsReview}
   alias Koba.RunsReview.{Groups, Usage}
   alias Koba.Work.Run
@@ -252,6 +254,163 @@ defmodule Koba.RunsReviewTest do
     assert Usage.report_of([]) == %{"limits" => [], "extra_use" => "not known"}
   end
 
+  describe "the look at the full repository (#169)" do
+    import Koba.AgentFixture
+
+    alias Koba.{Planner, Tasks}
+    alias Koba.RunsReview.{Group, Simplify}
+
+    setup do
+      root = agents!()
+      Koba.Work.save_setting(place: "headless")
+      # Another test can leave a group, and the limit counts all tickets of the day.
+      Repo.delete_all(Group)
+      Tasks.put_option(RunsReview.id(), "simplified", %{})
+      Tasks.put_option(RunsReview.id(), "tickets_a_day", 3)
+
+      # A false tracker. Without a stub, a request fails the test, so no test asks the real one.
+      token = System.get_env("GITHUB_TOKEN")
+      System.put_env("GITHUB_TOKEN", "synthetic")
+      Application.put_env(:koba, :tracker_options, plug: {Req.Test, __MODULE__})
+      Req.Test.set_req_test_to_shared()
+
+      on_exit(fn ->
+        Application.delete_env(:koba, :tracker_options)
+
+        if token,
+          do: System.put_env("GITHUB_TOKEN", token),
+          else: System.delete_env("GITHUB_TOKEN")
+      end)
+
+      %{root: root}
+    end
+
+    defp proposal(title, fields \\ %{}) do
+      Map.merge(
+        %{
+          "title" => title,
+          "what" => "The module lib/old.ex has no caller.",
+          "same" => "No code and no test calls it.",
+          "guard" => false,
+          "files" => ["lib/old.ex"]
+        },
+        fields
+      )
+    end
+
+    defp answers!(root, proposals) do
+      answer = %{is_error: false, structured_output: %{proposals: proposals}, total_cost_usd: 0.1}
+      File.write!(Path.join(root, "plan.json"), Jason.encode!(answer))
+    end
+
+    test "K88-AC10 a session that can only read files proposes at most 3, and a look is not due again",
+         %{
+           root: root
+         } do
+      answers!(root, for(n <- 1..5, do: proposal("Remove the old module #{n}")))
+      now = DateTime.utc_now(:second)
+
+      assert {:ok, "3 proposals for example/repo. 0 of them" <> _} = Simplify.look(now)
+      groups = Repo.all(Group)
+      assert length(groups) == 3
+      assert Enum.all?(groups, &(&1.kind == "simplification" and &1.state == "found"))
+
+      # The session reads the repository, and it has no tool that writes or runs.
+      args = File.read!(Path.join(root, "plan.args"))
+      assert args =~ "--tools\nRead,Glob,Grep\n"
+      assert args =~ "--safe-mode"
+
+      assert args =~
+               "Do not propose a change to permissions, to secrets, or to the removal of data."
+
+      # A proposal that waits, and a look of this week, start no model.
+      File.rm!(Path.join(root, "plan.args"))
+      assert {:skip, _} = Simplify.look(now)
+      Repo.delete_all(Group)
+      assert {:skip, "The last look" <> _} = Simplify.look(DateTime.add(now, 6, :day))
+      refute File.exists?(Path.join(root, "plan.args"))
+
+      # After 7 days, the same proposal has the same key, so it has one group and one ticket.
+      assert {:ok, _} = Simplify.look(DateTime.add(now, 7, :day))
+      assert File.exists?(Path.join(root, "plan.args"))
+      assert length(Repo.all(Group)) == 3
+    end
+
+    test "K88-AC11 a proposal gets its ticket as each other group, in the limit of one day", %{
+      root: root
+    } do
+      answers!(root, [proposal("Remove the old module"), proposal("Remove the second parser")])
+      Tasks.put_option(RunsReview.id(), "tickets_a_day", 0)
+      assert {:ok, _} = Simplify.look()
+
+      # The limit of the day is used. No draft and no request to the tracker.
+      assert {:ok, "0 new tickets"} = RunsReview.tickets()
+      assert [%{state: "limit"}, %{state: "limit"}] = Repo.all(Group)
+      assert Planner.Source.plans(for g <- Repo.all(Group), do: "runs:" <> g.key) == %{}
+
+      test = self()
+
+      Req.Test.stub(__MODULE__, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test, {:tracker, conn.request_path, Jason.decode!(body)})
+
+        if String.ends_with?(conn.request_path, "/issues"),
+          do: Req.Test.json(conn, %{number: 12, node_id: "I12", html_url: "https://t.test/12"}),
+          else: Req.Test.json(conn, %{data: %{}})
+      end)
+
+      Tasks.put_option(RunsReview.id(), "tickets_a_day", 1)
+      assert {:ok, "1 new ticket"} = RunsReview.tickets()
+      assert [made] = Repo.all(from g in Group, where: g.state == "ticket")
+      assert [%{state: "limit"}] = Repo.all(from g in Group, where: g.state != "ticket")
+
+      assert_received {:tracker, "/repos/example/repo/issues",
+                       %{"title" => title, "body" => body}}
+
+      assert title == made.title
+      assert body =~ "The module lib/old.ex has no caller."
+      assert body =~ "No code and no test calls it."
+
+      # The ticket is in the backlog, and it does not go before the other work.
+      assert made.note =~ "Ticket 12 proposes it. It is in the backlog"
+
+      assert %{items: [%{state: "backlog", number: "12"}]} =
+               Planner.Source.plan("runs:" <> made.key)
+
+      assert Koba.Work.Queue.waiting() == %{}
+    end
+
+    test "K88-AC12 a proposal that changes a check of permissions, secrets or data gets no ticket",
+         %{
+           root: root
+         } do
+      answers!(root, [
+        proposal("Remove the second check of the role", %{"guard" => true}),
+        # The model did not say it, but the words say it.
+        proposal("Remove the test of the token", %{
+          "what" => "test/token_test.exs repeats a test."
+        }),
+        proposal("Remove the copy before a removal", %{"files" => ["lib/backup.ex"]}),
+        # An answer without the reason is no proposal.
+        proposal("Remove a text", %{"same" => " "})
+      ])
+
+      assert {:ok, "3 proposals for example/repo. 3 of them change a check" <> _} =
+               Simplify.look()
+
+      assert {:ok, "0 new tickets"} = RunsReview.tickets()
+
+      groups = Repo.all(Group)
+      assert length(groups) == 3
+
+      for group <- groups do
+        assert group.state == "owner"
+        assert group.note =~ "Only you can decide it."
+        assert Planner.Source.plan("runs:" <> group.key) == nil
+      end
+    end
+  end
+
   test "only an API key shows the price of the sessions as money" do
     data = %{"cost" => 91.46, "tokens" => 1_200}
     assert RunsReview.use_text(data, "API key") == "$91.46 of sessions"
@@ -275,5 +434,77 @@ defmodule Koba.RunsReviewTest do
     text = RunsReview.source(group, "example/repo").text
     assert text =~ "1200 tokens of sessions"
     refute text =~ "$"
+  end
+
+  test "#168 one function says the use: tokens for a subscription, and money only for an API key" do
+    assert Usage.cost_text([{"subscription", 26.47, 1_200}]) == "1200 tokens, a subscription pays"
+
+    assert Usage.cost_text([{"subscription", 0.02, nil}]) ==
+             "tokens not known, a subscription pays"
+
+    assert Usage.cost_text([{"API key", 1.5, 900}]) == "$1.50, an API key pays"
+    assert Usage.cost_text([{nil, 26.47, 1_200}]) == "$26.47 at API prices, what pays: not known"
+    assert Usage.cost_text([{"not known", 0.0, 0}]) == "cost not known, what pays: not known"
+    assert Usage.cost_text([]) == "no model"
+
+    # Each payment keeps its own sum, so the dollars of a subscription never show.
+    parts = [{"subscription", 3.0, 500}, {"subscription", 2.0, 700}, {"API key", 0.25, 10}]
+    assert Usage.cost_text(parts) == "1200 tokens, a subscription pays + $0.25, an API key pays"
+
+    # A program has no session.
+    tries = [
+      %{kind: "claude", payment: "subscription", cost: 1.0, tokens_in: 100, tokens_out: 20},
+      %{kind: "program", payment: nil, cost: 0.0, tokens_in: nil, tokens_out: nil}
+    ]
+
+    assert Usage.parts(tries) == [{"subscription", 1.0, 120}]
+  end
+
+  test "#168 a run that does not start for 15 minutes starts a look, and the queue says that it waits" do
+    now = ~U[2026-01-05 12:00:00Z]
+    last_end = DateTime.add(now, -10, :minute)
+    refute RunsReview.early?(now, last_end)
+
+    run =
+      Repo.insert!(%Run{
+        id: Ecto.UUID.generate(),
+        repository: "example/repo",
+        number: "1",
+        title: "Synthetic",
+        place: "rex",
+        mode: "steps",
+        clone: "repo",
+        folder: ".",
+        branch: "main",
+        state: "starting",
+        message: "The session is different",
+        started_at: DateTime.add(now, -16, :minute),
+        changed_at: DateTime.add(now, -16, :minute)
+      })
+
+    # At 14 minutes it is too early. At 16 minutes the look starts, and only one time.
+    refute RunsReview.early?(DateTime.add(now, -2, :minute), last_end)
+    assert RunsReview.early?(now, last_end)
+    refute RunsReview.early?(now, now)
+
+    task = Enum.find(Koba.Tasks.programs(), &(&1["id"] == RunsReview.id()))
+    done = Koba.Tasks.open(RunsReview.id(), "schedule")
+    Koba.Tasks.close(done.id, "done")
+
+    Repo.update_all(from(r in Koba.Tasks.Run, where: r.id == ^done.id),
+      set: [finished_at: last_end]
+    )
+
+    assert Koba.Tasks.interval_due?(task, now)
+    refute Koba.Tasks.interval_due?(task, DateTime.add(now, -2, :minute))
+
+    # The queue does not say that this ticket works.
+    line = %Koba.Work.QueueLine{kind: "ticket", repository: "example/repo", number: "1"}
+    text = Koba.Work.Queue.work_text(line, run)
+    assert text =~ ~r/\AWaits since \d{4}-\d\d-\d\d \d\d:\d\d UTC: the run does not start\./
+    assert Koba.Work.not_started_since(%{run | queued_at: now}) == nil
+
+    assert Koba.Work.Queue.work_text(line, %{run | state: "working"}) ==
+             "The session is different"
   end
 end

@@ -58,6 +58,66 @@ defmodule KobaWeb.OutboxLive do
     )
   end
 
+  # The names of the parts of the expected state. See `Koba.Outbox.Tracker.observed/2` and `Koba.Outbox.Git`.
+  @expected %{
+    "issue" => "Issue",
+    "status" => "Board status",
+    "release" => "Release",
+    "assigned" => "Assigned to the account of Koba",
+    "state" => "State",
+    "revision" => "Commit of the remote"
+  }
+
+  # What the destination had at the read of Koba, as a list of names and values. The time is not in it.
+  defp expected(%{expected: %{} = expected}) do
+    for {name, value} <- Enum.sort(expected), name != "read_at" do
+      {@expected[name] || name, word(value)}
+    end
+  end
+
+  defp expected(_write), do: []
+
+  defp word(nil), do: "nothing"
+  defp word(true), do: "yes"
+  defp word(false), do: "no"
+  defp word(value) when is_binary(value) or is_number(value), do: to_string(value)
+  defp word(value), do: Jason.encode!(value)
+
+  defp read_at(%{expected: %{"read_at" => "" <> text}}) do
+    case DateTime.from_iso8601(text) do
+      {:ok, time, _} -> time
+      _ -> nil
+    end
+  end
+
+  defp read_at(_write), do: nil
+
+  attr :write, :map, required: true
+  attr :class, :string, default: nil
+
+  # The request number of a write, and the state of the destination that the send depends on.
+  defp write_detail(assigns) do
+    assigns = assign(assigns, expected: expected(assigns.write), read_at: read_at(assigns.write))
+
+    ~H"""
+    <details id={"outbox-detail-#{@write.id}"} class={["text-xs text-muted-foreground", @class]}>
+      <summary class="cursor-pointer py-1 underline-offset-4 hover:underline">Detail</summary>
+      <dl class="grid gap-x-4 gap-y-1 pb-1 sm:grid-cols-[auto_1fr]">
+        <dt>Request</dt>
+        <dd data-revision={@write.revision}>
+          {@write.revision}<span :if={@write.revision > 1}>, the owner or Koba asked again</span>
+        </dd>
+        <dt>Expected state of the destination</dt>
+        <dd data-expected class="break-words">
+          <span :if={@expected == []}>Koba did not read the destination yet.</span>
+          <span :for={{name, value} <- @expected} class="block">{name}: {value}</span>
+          <span :if={@read_at} class="block">Read at {local_time(@read_at)}</span>
+        </dd>
+      </dl>
+    </details>
+    """
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -117,9 +177,20 @@ defmodule KobaWeb.OutboxLive do
                   <span :if={write.attempts > 0} class="text-muted-foreground">
                     , sent {plural(write.attempts, "time")}
                   </span>
-                  <span :if={write.reason} class="block break-words text-muted-foreground">
+                  <span
+                    :if={write.reason}
+                    data-conflict={write.state == "conflict"}
+                    class={[
+                      "block break-words",
+                      if(write.state == "conflict",
+                        do: "text-amber-700 dark:text-amber-400",
+                        else: "text-muted-foreground"
+                      )
+                    ]}
+                  >
                     {write.reason}
                   </span>
+                  <.write_detail write={write} />
                 </.table_cell>
                 <.table_cell class="whitespace-nowrap text-right">
                   <.button
@@ -168,6 +239,7 @@ defmodule KobaWeb.OutboxLive do
               <span :if={write.state == "ended"} class="text-muted-foreground">
                 {Queue.words(write.state)}
               </span>
+              <.write_detail write={write} class="w-full" />
             </li>
           </ul>
           <p :if={@done == []} class="text-sm text-muted-foreground">Koba delivered nothing yet.</p>

@@ -21,9 +21,14 @@ defmodule Koba.Workspace.Poller do
   def handle_continue(:read, _changed_at), do: read()
 
   @impl true
-  def handle_info(:read, _changed_at) do
+  # `Koba.Tasks.read/2` decides if a regular read starts. The start, a change of the file, and a start by
+  # hand always read.
+  def handle_info(:read, changed_at) do
     Process.send_after(self(), :read, Koba.Tasks.read_interval())
-    read()
+
+    if Koba.Tasks.hold(Koba.Tasks.find("read-workspace")),
+      do: {:noreply, changed_at},
+      else: read()
   end
 
   def handle_info(:run_now, _changed_at), do: read("manual")

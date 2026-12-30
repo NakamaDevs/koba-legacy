@@ -22,7 +22,7 @@ defmodule Koba.Inspection.Location do
       %{
         state: state(run, attempt, now),
         note: nil,
-        computer: if(run.server, do: run.server, else: "This computer"),
+        computer: Koba.Work.Computer.name(run),
         server: run.server || "Local",
         session: run.session,
         block: run.block,

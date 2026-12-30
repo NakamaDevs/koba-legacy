@@ -35,6 +35,10 @@ defmodule Koba.Work.Attempt do
     field :asked_model, :string
     field :model, :string
 
+    # What pays for the session: "subscription" or "API key", from the first event of the session. It is nil
+    # when the session did not say it. See `Koba.RunsReview.Usage`.
+    field :payment, :string
+
     # The workspace of the run, the program that ran the attempt ("claude-code" or "codex"), and its profile.
     field :workspace_id, :string
     field :adapter, :string

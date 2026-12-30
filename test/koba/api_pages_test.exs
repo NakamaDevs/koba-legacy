@@ -277,7 +277,13 @@ defmodule Koba.ApiPagesTest do
       end)
 
     tasks = page("tasks")
-    assert [%{"id" => "daily", "run" => %{"state" => "failed"}}] = tasks["parts"]["reviews"]
+
+    assert [%{"id" => "daily", "run" => %{"state" => "failed"} = last} = daily] =
+             tasks["parts"]["reviews"]
+
+    # The schedule and its run carry the ID of the workspace (#122).
+    assert "ws-" <> _ = daily["workspace_id"]
+    assert last["workspace_id"] == daily["workspace_id"]
     assert length(tasks["parts"]["reads"]) == 6
     {:ok, view, _} = live(conn, "/tasks")
 

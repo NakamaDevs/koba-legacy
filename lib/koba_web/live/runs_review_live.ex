@@ -196,7 +196,8 @@ defmodule KobaWeb.RunsReviewLive do
           <.card_title class="text-lg">What repeats</.card_title>
           <.card_description>
             The same failure in more than one attempt, a correction without an effect, a step that
-            goes back in most tickets, and a run that does not start for 15 minutes.
+            goes back in most tickets, and a run that does not start for 15 minutes. Each {RunsReview.Simplify.days()} days,
+            Koba also looks at one full repository, and proposes at most {RunsReview.Simplify.most()} things that can go away.
           </.card_description>
         </.card_header>
         <.card_content>
@@ -216,7 +217,15 @@ defmodule KobaWeb.RunsReviewLive do
                 </.badge>
                 <span class="font-medium break-words">{group.title}</span>
               </div>
-              <p class="text-xs text-muted-foreground">
+              <p :if={group.kind == "simplification"} class="text-xs text-muted-foreground">
+                {group.repository}. A proposal of the look at the full repository. Found: {local_time(
+                  group.last_at
+                )}.
+              </p>
+              <p :if={group.kind == "simplification"} data-proposal class="break-words">
+                {List.first(group.data["texts"] || [])} Why the behavior stays the same: {group.proof}
+              </p>
+              <p :if={group.kind != "simplification"} class="text-xs text-muted-foreground">
                 {group.repository}. {group.count} times in {length(group.data["tickets"] || [])} tickets, {minutes(
                   group.data["seconds"]
                 )} of work, {RunsReview.use_text(group.data, @view.usage["payment"])}. Last time: {local_time(

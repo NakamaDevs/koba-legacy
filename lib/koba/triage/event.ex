@@ -8,7 +8,7 @@ defmodule Koba.Triage.Event do
   schema "triage_events" do
     field :repository, :string
     field :project, :string
-    # "actions", "check", or "issue"
+    # "actions", "sentry", "check", or "issue"
     field :sources, {:array, :string}, default: []
     field :title, :string
     field :text, :string

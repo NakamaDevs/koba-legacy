@@ -135,6 +135,8 @@ defmodule KobaWeb.TasksLive do
   defp blank(text), do: text
 
   defp next_text(%{paused?: true}), do: "Paused"
+  # A regular read waits while nothing is open (#168).
+  defp next_text(%{waits: "" <> _}), do: "Waits for work"
   defp next_text(%{next: nil, task: %{"schedule" => nil}}), do: "None"
   defp next_text(%{next: nil}), do: "Soon"
   defp next_text(row), do: local_time(row.next)
@@ -169,6 +171,13 @@ defmodule KobaWeb.TasksLive do
           <.table_cell class="whitespace-nowrap">{Tasks.schedule_text(row.task)}</.table_cell>
           <.table_cell class="whitespace-nowrap" data-column="next">
             {next_text(row)}
+            <p
+              :if={row[:waits] && !row.paused?}
+              data-waits
+              class="max-w-64 whitespace-normal text-xs text-muted-foreground"
+            >
+              {row.waits}
+            </p>
           </.table_cell>
           <.table_cell data-column="last">
             <%= if row.run do %>

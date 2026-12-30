@@ -19,4 +19,16 @@ defmodule Koba.Planner.Item do
     field :number, :string
     field :url, :string
   end
+
+  @doc """
+  The state of an item in plain words. The pages use this text, and no page shows the name of a state
+  (#75). Each state has its words here, and only here.
+  """
+  def text("draft"), do: "Draft"
+  def text("writes"), do: "Koba makes the ticket"
+  def text("unsure"), do: "not sure"
+  def text("backlog"), do: "Backlog"
+  def text("todo"), do: "Todo"
+  def text(nil), do: ""
+  def text(state), do: state |> to_string() |> String.replace("_", " ")
 end

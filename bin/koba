@@ -416,7 +416,7 @@ sub finish {
 sub run {
     my ($run) = @_;
     my $step = $run->{step} ? ", step $run->{step}" : '';
-    print 'Run:   ' . words($run->{state}) . "$step, " . dollars($run->{cost}) . "\n";
+    print 'Run:   ' . words($run->{state}) . "$step, " . used($run) . "\n";
 }
 
 # A text from outside cannot control the terminal, turn the direction of a line, or make a new line.
@@ -453,6 +453,14 @@ sub words {
 sub at { my ($time) = @_; $time = safe($time); $time =~ s/T(\d\d:\d\d):\d\dZ\z/ $1 UTC/; return $time }
 sub name { my ($ticket) = @_; return safe("$ticket->{repository}#$ticket->{number}") }
 sub dollars { my ($cost) = @_; return sprintf '$%.2f', $cost // 0 }
+
+# Koba says what the run used: tokens for a subscription, and dollars for an API key. An older Koba gives only
+# the price of the API.
+sub used {
+    my ($run) = @_;
+    return safe($run->{use}) if defined $run->{use};
+    return ($run->{cost} // 0) > 0 ? dollars($run->{cost}) . ' at API prices' : 'no session of a model';
+}
 
 sub duration {
     my ($seconds) = @_;
@@ -532,7 +540,7 @@ sub show {
     if ($run) {
         my $end = $run->{finished_at} ? ', ended ' . at($run->{finished_at}) : '';
         print 'Run:   ' . words($run->{state}) . ', started ' . at($run->{started_at}) . $end . ', '
-            . dollars($run->{cost}) . "\n";
+            . used($run) . "\n";
     }
     else { print "Run:   No agent worked on this ticket.\n" }
 
@@ -569,7 +577,7 @@ sub started {
     my ($step) = @_;
     my $tries = $step->{tries} > 1 ? ", $step->{tries} tries" : '';
     my $text = sprintf "  %2d %s: %s%s, %s, %s\n", $step->{number}, safe($step->{name}), words($step->{state}),
-        $tries, duration($step->{seconds}), dollars($step->{cost});
+        $tries, duration($step->{seconds}), used($step);
     $text .= '     ' . safe($step->{summary}) . "\n" if $step->{summary};
     for my $decision (@{$step->{decisions}}) {
         $text .= '     Decision: ' . safe($decision->{text}) . "\n";

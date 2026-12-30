@@ -586,6 +586,22 @@ defmodule Koba.Work do
     end
   end
 
+  # A run that does not start for this time waits, and it does not work. The review of the runs uses the same
+  # time, see `Koba.RunsReview.Groups`.
+  @quiet 15 * 60
+  def quiet, do: @quiet
+
+  @doc """
+  Since when a run does not start, or nil: it is in `starting`, it is in no queue, no hold and no pause, and it
+  did not change for 15 minutes. A run in the queue or in a pause waits for a known reason.
+  """
+  def not_started_since(run, now \\ DateTime.utc_now()) do
+    if run.state == "starting" and Map.get(run, :finished_at) == nil and run.queued_at == nil and
+         run.held == nil and run.pause == nil and run.changed_at != nil and
+         DateTime.diff(now, run.changed_at) >= @quiet,
+       do: run.changed_at
+  end
+
   @doc "The conversation exists after the first event of the agent."
   def talked?(run), do: Enum.any?(run.events, &(&1["event"] not in ~w(failed note)))
 

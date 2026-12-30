@@ -124,6 +124,26 @@ defmodule KobaWeb.StoryLiveTest do
     refute has_element?(view, "#decision")
   end
 
+  test "#168 each step of an agent says what pays for it, or that Koba does not know", %{
+    conn: conn
+  } do
+    run!(%{step: 7}, [
+      {1, "program", "done", said("The ticket has a text.")},
+      {3, "claude", "done", said("Two criteria.") ++ [payment: "subscription"]},
+      {5, "claude", "done", said("Three small changes.") ++ [payment: "API key"]},
+      {6, "claude", "done", said("An old try.")}
+    ])
+
+    html = conn |> open() |> render() |> LazyHTML.from_fragment()
+    facts = html |> LazyHTML.query("[data-step-facts]") |> Enum.map(&LazyHTML.text/1)
+
+    assert Enum.count(facts, &(&1 =~ "a subscription pays")) == 1
+    assert Enum.count(facts, &(&1 =~ "an API key pays")) == 1
+    assert Enum.count(facts, &(&1 =~ "what pays: not known")) == 1
+    # A program has no session, so nothing pays for it.
+    assert Enum.any?(facts, &(&1 =~ "no model" and not (&1 =~ "pays")))
+  end
+
   test "K42-AC10 the page shows the full summary of a step", %{conn: conn} do
     long = String.duplicate("word ", 70) <> "end."
     error = String.duplicate("error ", 200)

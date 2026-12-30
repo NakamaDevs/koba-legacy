@@ -77,6 +77,38 @@ defmodule Koba.AnalyticsTest do
     assert result.observed_at == ~U[2026-01-01 00:00:40Z]
   end
 
+  test "#190 a summary has the failure rate and the observation window of each metric", %{
+    config: config
+  } do
+    facts = [
+      fact(),
+      fact(%{
+        attempt: "b",
+        state: "failed",
+        queued_at: nil,
+        finished_at: ~U[2026-01-02 00:00:00Z]
+      }),
+      fact(%{attempt: "c", state: "working", queued_at: nil, finished_at: nil})
+    ]
+
+    assert :ok = Analytics.record(config, facts)
+    assert {:ok, result} = Analytics.summary(config, %{workspace: "workspace"})
+
+    # The open attempt has no result, so the rate is 1 of 2.
+    assert %{sample: 3, failures: 1, ended: 2, failure_rate: 0.5} = result
+    assert [%{step: 7, failure_rate: 0.5}] = result.steps
+    assert result.first_at == ~U[2026-01-01 00:00:10Z]
+    assert result.last_at == ~U[2026-01-02 00:00:00Z]
+
+    assert %{sample: 2, first_at: ~U[2026-01-01 00:00:30Z], last_at: ~U[2026-01-02 00:00:00Z]} =
+             result.duration
+
+    assert %{sample: 1, first_at: ~U[2026-01-01 00:00:30Z], last_at: ~U[2026-01-01 00:00:30Z]} =
+             result.queue
+
+    assert %{sample: 0, first_at: nil, last_at: nil} = result.tokens
+  end
+
   test "K68-AC3 import validates scope and rejects SQL as data", %{config: config} do
     other = %{config | path: config.path <> ".other"}
     dangerous = fact(%{repository: "example/repo'; DROP TABLE facts; --"})

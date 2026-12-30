@@ -451,20 +451,18 @@ defmodule KobaWeb.CoreComponents do
     """
   end
 
+  # The words of each state are in `Koba.Tasks.Run.text/1`.
   @task_states %{
-    "waiting" => {"waiting", "lucide-circle", "text-muted-foreground"},
+    "waiting" => {"lucide-circle", "text-muted-foreground"},
     "running" =>
-      {"running", "lucide-loader-circle motion-safe:animate-spin",
-       "text-blue-600 dark:text-blue-400"},
-    "done" => {"done", "lucide-circle-check", "text-emerald-700 dark:text-emerald-400"},
-    "problem" =>
-      {"found a problem", "lucide-triangle-exclamation-point",
-       "text-amber-700 dark:text-amber-400"},
-    "failed" => {"error", "lucide-circle-x", "text-red-700 dark:text-red-400"},
-    "skipped" => {"skipped", "lucide-circle-minus", "text-muted-foreground"},
-    "tried" => {"dry run", "lucide-flask-conical", "text-violet-700 dark:text-violet-400"},
-    "stopped" => {"stopped", "lucide-circle-stop", "text-stone-700 dark:text-stone-300"},
-    "interrupted" => {"interrupted", "lucide-unplug", "text-stone-700 dark:text-stone-300"}
+      {"lucide-loader-circle motion-safe:animate-spin", "text-blue-600 dark:text-blue-400"},
+    "done" => {"lucide-circle-check", "text-emerald-700 dark:text-emerald-400"},
+    "problem" => {"lucide-triangle-exclamation-point", "text-amber-700 dark:text-amber-400"},
+    "failed" => {"lucide-circle-x", "text-red-700 dark:text-red-400"},
+    "skipped" => {"lucide-circle-minus", "text-muted-foreground"},
+    "tried" => {"lucide-flask-conical", "text-violet-700 dark:text-violet-400"},
+    "stopped" => {"lucide-circle-stop", "text-stone-700 dark:text-stone-300"},
+    "interrupted" => {"lucide-unplug", "text-stone-700 dark:text-stone-300"}
   }
 
   @doc "Shows the state of a run or of a step: an icon with a color, and always its name."
@@ -472,8 +470,8 @@ defmodule KobaWeb.CoreComponents do
   attr :class, :string, default: nil
 
   def task_state(assigns) do
-    {text, icon, color} = Map.fetch!(@task_states, assigns.state)
-    assigns = assign(assigns, text: text, icon: icon, color: color)
+    {icon, color} = Map.fetch!(@task_states, assigns.state)
+    assigns = assign(assigns, text: Koba.Tasks.Run.text(assigns.state), icon: icon, color: color)
 
     ~H"""
     <span

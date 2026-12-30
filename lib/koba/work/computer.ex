@@ -2,7 +2,14 @@ defmodule Koba.Work.Computer do
   @moduledoc """
   The computer of a run, for a name on a row and for a filter (#111).
 
-  A run in Rex on another computer has the name of its Rex server. Each other run is on this computer.
+  A run in Rex on another computer has the name of its Rex server. On the Koba of a computer, each other run
+  is on this computer.
+
+  A Koba on a server starts no agent (`Koba.ServerMode`), so each run in its database came with the move of
+  the history (`Koba.History`), from the Koba of a computer. Such a run without a Rex server was on that
+  computer, and not on the server. The run does not keep the name of that computer, so its name here says
+  only that it is another one.
+
   `Koba.Inspection.Location` uses the same rule on the page of a ticket.
   """
 
@@ -12,15 +19,19 @@ defmodule Koba.Work.Computer do
   alias Koba.Work.Run
 
   @here "This computer"
+  @other "Another computer"
 
   @doc "The name of this computer on a page."
   def here, do: @here
 
   @doc "The name of the computer of a run."
   def name(%{server: "" <> server}) when server != "", do: server
-  def name(_run), do: @here
+  def name(_run), do: local()
 
-  @doc "All computers that a run names. This computer is first."
+  # The computer of a run without a Rex server.
+  defp local, do: if(Koba.ServerMode.on?(), do: @other, else: @here)
+
+  @doc "All computers that a run names. The computer of a run without a Rex server is first."
   def names do
     servers =
       Repo.all(
@@ -32,7 +43,7 @@ defmodule Koba.Work.Computer do
         )
       )
 
-    [@here | servers]
+    [local() | servers]
   end
 
   @doc "The computer of the newest run of each ticket. The key is the repository in small letters and the number."

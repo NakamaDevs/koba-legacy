@@ -62,14 +62,16 @@ defmodule Koba.Outbox.Tracker do
   @done ["done", "closed", "complete", "completed"]
 
   @doc """
-  What the tracker has now: `{:done, result}` when the write is there, `{:missing, observed}` when Koba must
-  send it, `{:conflict, text}`, `{:blocked, text}`, or `{:unavailable, text}` when the tracker gives no answer.
+  What the tracker has now: `{:done, result, observed}` when the write is there, `{:missing, observed}` when
+  Koba must send it, `{:conflict, text, observed}`, `{:blocked, text, observed}`, or `{:unavailable, text}`
+  when the tracker gives no answer. Each answer of a read has the state of the tracker, also when Koba sends
+  nothing, so each kind of write has its expected state (#141).
   """
   def lookup(%Write{} = write) do
     with {:ok, found} <- read(write) do
       case state(write, found) do
         :missing -> unchanged(write, found)
-        other -> other
+        {kind, value} -> {kind, value, observed(write, found)}
       end
     end
   end

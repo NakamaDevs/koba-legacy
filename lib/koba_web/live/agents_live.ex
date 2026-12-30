@@ -28,6 +28,7 @@ defmodule KobaWeb.AgentsLive do
     work = Map.put(socket.assigns.work, :settings?, settings?)
     title = if settings?, do: "Execution", else: "Queue & runs"
     socket = assign(socket, work: work, page_title: title)
+    socket = KobaWeb.ComputerFilter.select(socket, params)
     load? = connected?(socket) and settings? and not work.server? and is_nil(work.servers)
     {:noreply, if(load?, do: KobaWeb.WorkHook.load_servers(socket), else: socket)}
   end
@@ -35,7 +36,7 @@ defmodule KobaWeb.AgentsLive do
   # The filter only reads, so each visitor can use it.
   @impl true
   def handle_event("computer", params, socket),
-    do: {:noreply, KobaWeb.ComputerFilter.select(socket, params)}
+    do: {:noreply, KobaWeb.ComputerFilter.patch(socket, ~p"/agents", params)}
 
   def handle_event(_event, _params, %{assigns: %{work: %{allowed?: false}}} = socket),
     do: {:noreply, put_flash(socket, :error, unknown(socket))}

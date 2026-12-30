@@ -358,7 +358,8 @@ defmodule KobaWeb.ProjectsLive do
                     {"config", "An entry in koba.json"},
                     {"linear", "A project in Linear"},
                     {"github_issue", "A first issue on GitHub"},
-                    {"discord", "A thread in Discord (a person makes it, Koba writes the ticket)"}
+                    {"discord",
+                     "A thread in Discord (without the token or the permission of the bot, a person makes it, and Koba writes the ticket)"}
                   ]
                 }
                 class="flex min-h-9 items-center gap-2"
@@ -408,9 +409,13 @@ defmodule KobaWeb.ProjectsLive do
                   Only a person can make this. Koba writes a draft of a ticket in the planner.
                 </p>
                 <p :if={step.existing} class="text-amber-700 dark:text-amber-400">
-                  {step.existing["name"]} is there already. {if step.kind == "linear",
-                    do: "Connect it, and Koba makes no new one."}
+                  {step.existing["name"]} is there already. {cond do
+                    step.there? -> "koba.json has it, so Koba makes nothing."
+                    step.existing["id"] -> "Connect it, and Koba makes no new one."
+                    true -> nil
+                  end}
                 </p>
+                <p :if={step.note} class="text-muted-foreground break-words">{step.note}</p>
                 <p :if={step.problem} role="alert" class="text-red-700 dark:text-red-400">
                   {step.problem}
                 </p>
@@ -435,8 +440,8 @@ defmodule KobaWeb.ProjectsLive do
                 <div :if={@work.allowed? && !step.problem} class="flex flex-wrap gap-2">
                   <.button
                     :if={
-                      (step.action == nil or step.action.state == "failed") and
-                        !(step.kind == "linear" and step.existing)
+                      (step.action == nil or step.action.state == "failed") and !step.there? and
+                        !(step.existing && step.existing["id"])
                     }
                     id={"setup-run-" <> step.kind}
                     size="sm"
@@ -448,13 +453,13 @@ defmodule KobaWeb.ProjectsLive do
                   </.button>
                   <.button
                     :if={
-                      (step.action == nil or step.action.state == "failed") and step.kind == "linear" and
-                        step.existing
+                      ((step.action == nil or step.action.state == "failed") and !step.there? and
+                         step.existing) && step.existing["id"]
                     }
-                    id="setup-connect-linear"
+                    id={"setup-connect-" <> step.kind}
                     size="sm"
                     phx-click="run"
-                    phx-value-kind="linear"
+                    phx-value-kind={step.kind}
                     phx-value-connect="true"
                     phx-disable-with="Koba writes…"
                   >

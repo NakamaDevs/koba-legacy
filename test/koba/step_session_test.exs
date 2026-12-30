@@ -387,6 +387,28 @@ defmodule Koba.StepSessionTest do
     assert args =~ "--model\nhaiku\n"
   end
 
+  test "#168 the session says what pays for it, and the attempt keeps it", %{root: root} do
+    # The source "none" is a subscription. Each other source is an API key.
+    stream!(root, 7, [%{type: "system", subtype: "init", apiKeySource: "none"}])
+    started = start!(root, 7)
+    text = File.read!(Path.join(started.folder, "events.jsonl"))
+    {changes, _} = Outcome.read(text, started.attempt)
+    assert changes.payment == "subscription"
+    refute Enum.any?(changes.events, &(&1["event"] == "pays"))
+
+    stream!(root, 8, [%{type: "system", subtype: "init", apiKeySource: "ANTHROPIC_API_KEY"}])
+    started = start!(root, 8, %{number: "8"})
+    text = File.read!(Path.join(started.folder, "events.jsonl"))
+    assert {%{payment: "API key"}, _} = Outcome.read(text, started.attempt)
+
+    # A session that does not say it changes nothing, so the payment stays not known.
+    stream!(root, 9, [%{type: "system", subtype: "init", model: "claude-haiku-4-5"}])
+    started = start!(root, 9, %{number: "9"})
+    text = File.read!(Path.join(started.folder, "events.jsonl"))
+    {changes, _} = Outcome.read(text, started.attempt)
+    refute Map.has_key?(changes, :payment)
+  end
+
   test "K50-AC1 K50-AC6 a later review reads only what changed, when the owner wants it" do
     review = &%{"review" => %{"commit" => &1, "files" => &2}}
     findings = [%{"text" => "SLOW", "open" => true}, %{"text" => "OLD", "open" => false}]

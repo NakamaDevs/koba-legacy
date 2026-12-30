@@ -59,6 +59,10 @@ defmodule Koba.Analytics.Collector do
          since: nil,
          queue: %{},
          batch: Keyword.get(options, :batch, 200),
+         # The health pages that the projects name, and the program that reads one. See `Koba.Analytics.Health`.
+         health: Keyword.get(options, :health, &Analytics.Health.targets/0),
+         reader: Keyword.get(options, :reader, &Analytics.Health.read/1),
+         health_at: nil,
          interval: Keyword.get(options, :interval, 5_000)
        },
        0
@@ -90,9 +94,24 @@ defmodule Koba.Analytics.Collector do
   end
 
   def handle_info(:refresh, state) do
-    args = Map.take(state, [:config, :workspace, :batch, :queue, :since])
+    now = System.monotonic_time(:millisecond)
+    due = is_nil(state.health_at) or now - state.health_at >= @reconcile
+
+    args =
+      state
+      |> Map.take([:config, :workspace, :batch, :queue, :since, :health, :reader])
+      |> Map.put(:health_due, due)
+
     task = Task.Supervisor.async_nolink(Koba.Work.Programs, fn -> refresh(args) end)
-    {:noreply, %{state | task: task, timer: nil, pending: false}}
+
+    {:noreply,
+     %{
+       state
+       | task: task,
+         timer: nil,
+         pending: false,
+         health_at: if(due, do: now, else: state.health_at)
+     }}
   end
 
   def handle_info({ref, result}, %{task: %Task{ref: ref}} = state) do
@@ -165,7 +184,11 @@ defmodule Koba.Analytics.Collector do
       repairs = Analytics.Budget.account(repairs(config, workspace))
 
       summary =
-        Map.merge(summary, %{repairs: repairs, outcomes: Analytics.Budget.outcomes(repairs)})
+        Map.merge(summary, %{
+          repairs: repairs,
+          outcomes: Analytics.Budget.outcomes(repairs),
+          health: Analytics.Health.sample(args, now)
+        })
 
       {:ok, summary, DateTime.add(now, -30), Map.keys(args.queue)}
     else
@@ -241,7 +264,18 @@ defmodule Koba.Analytics.Collector do
           old: a.old,
           cost: a.cost,
           tokens: fragment("?->>'tokens'", a.proof),
-          commit: fragment("?->>'commit'", a.proof),
+          tokens_in: a.tokens_in,
+          tokens_out: a.tokens_out,
+          # A program writes the commit that it saw. A review writes the commit that it read. An agent writes
+          # none, so its revision is the commit that the last program before it saw in the same run.
+          commit:
+            fragment(
+              "coalesce(?->>'commit', ?->'review'->>'commit', (SELECT p.proof->>'commit' FROM work_attempts p WHERE p.run_id = ? AND p.position < ? AND p.proof->>'commit' IS NOT NULL ORDER BY p.position DESC LIMIT 1))",
+              a.proof,
+              a.proof,
+              a.run_id,
+              a.position
+            ),
           cold: fragment("?->>'cold_start'", a.proof),
           programs: fragment("?->'programs'", a.proof),
           server: r.server,
@@ -285,12 +319,14 @@ defmodule Koba.Analytics.Collector do
         do: row.commit
 
     row
-    |> Map.drop([:kind, :place, :old, :commit, :cold, :cost, :programs, :server, :memory, :disk])
+    |> Map.drop(
+      ~w(kind place old commit cold cost programs server memory disk tokens_in tokens_out)a
+    )
     |> Map.merge(%{
       origin: origin,
       revision: revision,
       cost_micros: micros(row.cost),
-      tokens: whole(row.tokens),
+      tokens: tokens(row),
       peak_memory_mib: row.memory,
       peak_disk_mib: row.disk,
       test_seconds: test_seconds(row.programs),
@@ -324,7 +360,11 @@ defmodule Koba.Analytics.Collector do
   defp micros(cost) when is_number(cost) and cost > 0, do: round(cost * 1_000_000)
   defp micros(_cost), do: nil
 
-  # The proof of an attempt has the tokens only when its program wrote them.
+  # An agent reports the tokens in and the tokens out, and the attempt keeps them. The proof of an attempt
+  # has tokens only when its program wrote them. An attempt without a number has no value, and not 0.
+  defp tokens(%{tokens_in: nil, tokens_out: nil, tokens: text}), do: whole(text)
+  defp tokens(%{tokens_in: read, tokens_out: written}), do: (read || 0) + (written || 0)
+
   defp whole(text) when is_binary(text) do
     case Integer.parse(text) do
       {number, ""} when number >= 0 -> number

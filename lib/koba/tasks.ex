@@ -294,9 +294,17 @@ defmodule Koba.Tasks do
     cond do
       last == nil -> true
       last.finished_at == nil -> false
-      true -> DateTime.diff(now, last.finished_at, :second) >= minutes(task) * 60
+      DateTime.diff(now, last.finished_at, :second) >= minutes(task) * 60 -> true
+      true -> early?(task, now, last.finished_at)
     end
   end
+
+  # A program can ask for a run before its time, with a check that uses no model. It gets the end of its last
+  # run, so that one cause starts only one run.
+  defp early?(%{"program" => module}, now, last_end),
+    do: function_exported?(module, :early?, 2) and module.early?(now, last_end)
+
+  defp early?(_task, _now, _last_end), do: false
 
   @doc "The next time in UTC, or nil."
   def next(task, last_run, paused?, now \\ DateTime.utc_now(:second))
@@ -333,7 +341,7 @@ defmodule Koba.Tasks do
     for task <- all() do
       run = runs[task["id"]]
       paused? = task["id"] in paused
-      %{task: task, run: run, paused?: paused?, next: next(task, run, paused?)}
+      %{task: task, run: run, paused?: paused?, next: next(task, run, paused?), waits: hold(task)}
     end
   end
 
@@ -561,16 +569,34 @@ defmodule Koba.Tasks do
   def setting(task, now) do
     schedule = task["schedule"]
 
+    workspace = workspace_id(task)
+
     case Repo.get(Setting, task["id"]) do
-      %{schedule: ^schedule} = setting ->
+      %{schedule: ^schedule, workspace_id: ^workspace} = setting ->
         setting
+
+      # An older row gets the ID of its workspace, and its schedule applies from the same time as before.
+      %{schedule: ^schedule} = setting ->
+        setting |> Ecto.Changeset.change(workspace_id: workspace) |> Repo.update!()
 
       old ->
         (old || %Setting{task_id: task["id"]})
-        |> Ecto.Changeset.change(schedule: schedule, since: now)
+        |> Ecto.Changeset.change(schedule: schedule, since: now, workspace_id: workspace)
         |> Repo.insert_or_update!()
     end
   end
+
+  @doc """
+  The ID of the workspace of a task or of its ID, for its schedule and for each run. A task of one repository,
+  such as a board, has the workspace of that repository. Each other task has the workspace of the root. The answer is
+  nil when Koba cannot tell which workspace it is (#122).
+  """
+  def workspace_id(%{"repository" => "" <> repository}), do: identity(repository)
+  def workspace_id("board:" <> repository), do: identity(repository)
+  def workspace_id(_task), do: identity(nil)
+
+  defp identity(repository),
+    do: Koba.Workspaces.Identity.id(Application.fetch_env!(:koba, :workspace), repository)
 
   def slot_done?(task_id, slot),
     do: Repo.exists?(from r in Run, where: r.task_id == ^task_id and r.slot >= ^slot)
@@ -593,6 +619,7 @@ defmodule Koba.Tasks do
         slot: slot,
         choice: choice,
         state: "running",
+        workspace_id: workspace_id(task_id),
         started_at: DateTime.utc_now(:second)
       })
 
@@ -687,6 +714,75 @@ defmodule Koba.Tasks do
   def add_items(run, projects) do
     for project <- projects,
         do: Repo.insert!(%Item{run_id: run.id, name: project["name"], url: project["url"]})
+  end
+
+  # A regular read that waits reads again after this time at the latest, in seconds. Without it, Koba
+  # does not see a ticket that somebody made in the tracker while nothing was open.
+  @longest_wait 6 * 60 * 60
+
+  @doc """
+  The one place that starts a regular read at its time. The read does not start while its schedule is
+  paused, and it waits while nothing is open: no run of a ticket, no line in the queue, and no change since
+  its last read. A start by hand does not come here, so it always reads. Gives the result of `record/3`, or
+  `{:waits, text}`.
+  """
+  def read(task_id, steps, now \\ DateTime.utc_now(:second)) do
+    case hold(find(task_id), now) do
+      nil -> record(task_id, "schedule", steps)
+      text -> {:waits, text}
+    end
+  end
+
+  @doc """
+  Why a regular read does not start now, or nil. The first read after the start of Koba always runs, because
+  the pages need it.
+  """
+  def hold(task, now \\ DateTime.utc_now(:second))
+
+  def hold(%{"process" => _} = task, now) do
+    id = task["id"]
+    last = Repo.one(from r in Run, where: r.task_id == ^id, order_by: [desc: r.id], limit: 1)
+    at = last && last.finished_at
+
+    cond do
+      paused?(id) ->
+        "The schedule is paused. This read starts only by hand."
+
+      at == nil or DateTime.compare(last.started_at, started_at()) == :lt ->
+        nil
+
+      DateTime.diff(now, at) >= @longest_wait or movement?(at) ->
+        nil
+
+      true ->
+        "Waits: no run is open, the queue is empty, and nothing changed since the last read. It reads " <>
+          "again when there is work, and at the latest at #{clock(DateTime.add(at, @longest_wait))}."
+    end
+  end
+
+  def hold(_task, _now), do: nil
+
+  # The time at which this Koba started.
+  defp started_at do
+    {milliseconds, _} = :erlang.statistics(:wall_clock)
+    DateTime.add(DateTime.utc_now(), -milliseconds, :millisecond)
+  end
+
+  # If a run of a ticket is open, the queue has a line, or something changed after `at`: a run, the queue, or
+  # a task that a person started.
+  defp movement?(at) do
+    alias Koba.Work.QueueLine
+
+    Repo.exists?(
+      from r in Koba.Work.Run,
+        where: (is_nil(r.finished_at) and is_nil(r.pause)) or r.changed_at > ^at
+    ) or
+      Repo.exists?(
+        from l in QueueLine,
+          where:
+            (is_nil(l.ended_at) and is_nil(l.aside_at)) or l.added_at > ^at or l.ended_at > ^at
+      ) or
+      Repo.exists?(from r in Run, where: r.trigger == "manual" and r.started_at > ^at)
   end
 
   @doc """

@@ -23,7 +23,7 @@ defmodule KobaWeb.TicketsLive do
     {:ok,
      socket
      |> assign(page_title: "Tickets", rest_timer: nil, cleanup: nil, cleanup_report: nil)
-     # The filter for one computer (#111). No selection shows all computers.
+     # The filter for one computer (#111). The address has the selection. No selection shows all computers.
      |> assign(computer: nil, computers: Koba.Work.Computer.names())
      |> rest()}
   end
@@ -35,16 +35,13 @@ defmodule KobaWeb.TicketsLive do
     {:noreply,
      socket
      |> assign(only: only, all?: params["all"] == "true", choice: choice(params))
+     |> KobaWeb.ComputerFilter.select(params)
      |> load()}
   end
 
   @impl true
-  def handle_event("computer", params, socket) do
-    {:noreply,
-     socket
-     |> KobaWeb.ComputerFilter.select(params)
-     |> assign(ticket_computers: Koba.Work.Computer.of_tickets())}
-  end
+  def handle_event("computer", params, socket),
+    do: {:noreply, KobaWeb.ComputerFilter.patch(socket, ~p"/tickets", params)}
 
   def handle_event("read_now", _params, socket) do
     socket =

@@ -52,6 +52,7 @@ defmodule Koba.Analytics.Store do
     sql = """
     SELECT grouping(step) AS total, step, count(*) AS sample,
       count(*) FILTER (WHERE state IN ('failed','returned','base','changes_needed')) AS failures,
+      count(*) FILTER (WHERE state NOT IN ('starting','working','waits')) AS ended,
       count(*) FILTER (WHERE attempt_number > 1) AS retries,
       count(*) FILTER (WHERE finished_at IS NULL) AS open,
       min(started_at) AS first_at, max(coalesce(finished_at, started_at)) AS last_at,
@@ -61,8 +62,12 @@ defmodule Koba.Analytics.Store do
       count(queue) AS queue_sample, quantile_cont(queue, 0.5) AS queue_p50,
       quantile_cont(queue, 0.9) AS queue_p90, quantile_cont(queue, 0.95) AS queue_p95,
       count(cost_micros) AS cost_sample, sum(cost_micros)::BIGINT AS cost_micros,
-      count(tokens) AS tokens_sample, sum(tokens)::BIGINT AS tokens
-    FROM (SELECT *, CASE WHEN finished_at >= started_at THEN (finished_at-started_at)::DOUBLE END AS duration,
+      count(tokens) AS tokens_sample, sum(tokens)::BIGINT AS tokens,
+      min(seen_at) FILTER (WHERE duration IS NOT NULL) AS duration_first, max(seen_at) FILTER (WHERE duration IS NOT NULL) AS duration_last,
+      min(seen_at) FILTER (WHERE queue IS NOT NULL) AS queue_first, max(seen_at) FILTER (WHERE queue IS NOT NULL) AS queue_last,
+      min(seen_at) FILTER (WHERE cost_micros IS NOT NULL) AS cost_first, max(seen_at) FILTER (WHERE cost_micros IS NOT NULL) AS cost_last,
+      min(seen_at) FILTER (WHERE tokens IS NOT NULL) AS tokens_first, max(seen_at) FILTER (WHERE tokens IS NOT NULL) AS tokens_last
+    FROM (SELECT *, coalesce(finished_at, started_at) AS seen_at, CASE WHEN finished_at >= started_at THEN (finished_at-started_at)::DOUBLE END AS duration,
       CASE WHEN started_at >= queued_at THEN (started_at-queued_at)::DOUBLE END AS queue
       FROM facts WHERE #{filter(scope)})
     GROUP BY GROUPING SETS ((), (step)) ORDER BY total DESC, step;
@@ -129,6 +134,9 @@ defmodule Koba.Analytics.Store do
     %{
       sample: sample,
       failures: row["failures"],
+      # The part of the ended attempts that failed. An open attempt has no result, so it is not in the rate.
+      ended: row["ended"],
+      failure_rate: if(row["ended"] in [nil, 0], do: nil, else: row["failures"] / row["ended"]),
       retries: row["retries"],
       open: row["open"],
       open_fraction: if(sample == 0, do: 0.0, else: row["open"] / sample),
@@ -138,18 +146,89 @@ defmodule Koba.Analytics.Store do
       duration: metric(row, "duration"),
       queue: metric(row, "queue"),
       # A sample of 0 says that the value is unknown, and not that it is 0.
-      cost: %{sample: row["cost_sample"] || 0, micros: row["cost_micros"]},
-      tokens: %{sample: row["tokens_sample"] || 0, total: row["tokens"]}
+      cost:
+        Map.merge(
+          %{sample: row["cost_sample"] || 0, micros: row["cost_micros"]},
+          range(row, "cost")
+        ),
+      tokens:
+        Map.merge(
+          %{sample: row["tokens_sample"] || 0, total: row["tokens"]},
+          range(row, "tokens")
+        )
     }
   end
 
   defp metric(row, key),
-    do: %{
-      sample: row[key <> "_sample"],
-      p50: row[key <> "_p50"],
-      p90: row[key <> "_p90"],
-      p95: row[key <> "_p95"]
-    }
+    do:
+      Map.merge(
+        %{
+          sample: row[key <> "_sample"],
+          p50: row[key <> "_p50"],
+          p90: row[key <> "_p90"],
+          p95: row[key <> "_p95"]
+        },
+        range(row, key)
+      )
+
+  # The observation window of one metric: the first and the last attempt that gave it a sample.
+  defp range(row, key),
+    do: %{first_at: date(row[key <> "_first"]), last_at: date(row[key <> "_last"])}
+
+  @health "CREATE TABLE IF NOT EXISTS health (workspace VARCHAR NOT NULL, repository VARCHAR NOT NULL, page VARCHAR NOT NULL, observed_at BIGINT NOT NULL, ok BOOLEAN NOT NULL, status INTEGER, millis BIGINT, PRIMARY KEY (workspace, repository, page, observed_at)); "
+  @health_days 30
+
+  @doc """
+  Save the reads of health pages (#145). They are in their own table, apart from the delivery facts.
+  A row has no address: `page` is a short hash of it. Reads older than #{@health_days} days go.
+  """
+  def health_record(config, workspace, rows, %DateTime{} = now) do
+    old = DateTime.to_unix(now) - @health_days * 86_400
+
+    inserts =
+      Enum.map_join(rows, " ", fn row ->
+        values =
+          [workspace, row.repository, row.page, now, row.ok, row.status, row.millis]
+          |> Enum.map_join(",", &value/1)
+
+        "INSERT INTO health VALUES (#{values}) ON CONFLICT DO NOTHING;"
+      end)
+
+    sql =
+      @health <>
+        "BEGIN TRANSACTION; DELETE FROM health WHERE observed_at < #{old}; " <>
+        inserts <> " COMMIT; SELECT 1 AS ok;"
+
+    with {:ok, _} <- execute(config, sql, false), do: :ok
+  rescue
+    _ -> {:error, :database}
+  end
+
+  @doc "For each health page of one workspace: the count of reads, the good reads, the window and the last result."
+  def health_summary(config, workspace) do
+    sql =
+      @health <>
+        "SELECT repository, page, count(*) AS sample, count(*) FILTER (WHERE ok) AS good, " <>
+        "min(observed_at) AS first_at, max(observed_at) AS last_at, arg_max(ok, observed_at) AS last_ok " <>
+        "FROM health WHERE workspace=#{value(workspace)} GROUP BY repository, page ORDER BY repository, page;"
+
+    with {:ok, rows} <- execute(config, sql, false) do
+      {:ok,
+       for row <- rows do
+         %{
+           repository: row["repository"],
+           page: row["page"],
+           sample: row["sample"],
+           good: row["good"],
+           first_at: date(row["first_at"]),
+           last_at: date(row["last_at"]),
+           last_ok: row["last_ok"] == true
+         }
+       end}
+    end
+  rescue
+    _ -> {:error, :database}
+  end
 
   defp fact(row),
     do:
@@ -217,6 +296,8 @@ defmodule Koba.Analytics.Store do
   end
 
   defp value(nil), do: "NULL"
+  defp value(true), do: "TRUE"
+  defp value(false), do: "FALSE"
   defp value(%DateTime{} = date), do: Integer.to_string(DateTime.to_unix(date))
   defp value(number) when is_integer(number), do: Integer.to_string(number)
 

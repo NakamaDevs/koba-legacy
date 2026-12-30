@@ -62,6 +62,7 @@ defmodule Koba.Api.Pages.Jobs do
       about: Tasks.about(task),
       schedule: Tasks.schedule_text(task),
       paused: paused?,
+      workspace_id: Tasks.workspace_id(task),
       next: Tasks.next(task, List.first(last), paused?),
       run: run && short(run),
       choice: if(Tasks.review?(task), do: Tasks.choice_text(Tasks.choice(task["id"]), task)),
@@ -262,6 +263,7 @@ defmodule Koba.Api.Pages.Jobs do
       about: Tasks.about(task),
       schedule: Tasks.schedule_text(task),
       paused: row.paused?,
+      workspace_id: Tasks.workspace_id(task),
       next: row.next,
       run: run && Map.put(short(run), :now_at, Tasks.now_at(row))
     }
@@ -269,7 +271,7 @@ defmodule Koba.Api.Pages.Jobs do
 
   defp short(run) do
     run
-    |> Map.take([:id, :state, :trigger, :started_at, :finished_at, :error])
+    |> Map.take([:id, :state, :trigger, :started_at, :finished_at, :error, :workspace_id])
     |> Map.put(:seconds, run.finished_at && DateTime.diff(run.finished_at, run.started_at))
   end
 

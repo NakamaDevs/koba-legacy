@@ -4,7 +4,7 @@
 #   perl event.pl step 7 …   the step that the agent works on
 #   perl event.pl ask FILE   questions for the owner, as docs/specs/k21-questions.md says
 #   perl event.pl result FILE   the end of a turn of a step, from claude.pl
-#   perl event.pl say|retry|slow|model TEXT  what claude.pl read in the stream
+#   perl event.pl say|retry|slow|model|pays TEXT  what claude.pl read in the stream
 #   perl event.pl program FILE  the result of program.pl
 #   perl event.pl review FILE   the digests of the changed files, from gate.pl
 #   perl event.pl note|failed TEXT

@@ -41,6 +41,8 @@ my ($grace, $proof) = ($ENV{KOBA_GRACE} // 10, 30);
 my $limit;
 # The model that Claude Code said last. It can change it by itself.
 my $said = '';
+# The source of the key that Claude Code said. See `says_pays`.
+my $pays = '';
 
 umask 077;
 $| = 1;
@@ -480,6 +482,7 @@ sub line {
     my ($type, $sub) = map { $_ // '' } @$data{qw(type subtype)};
 
     says_model($data->{model}) if $type eq 'system' && $sub eq 'init';
+    says_pays($data->{apiKeySource}) if $type eq 'system' && $sub eq 'init';
     if ($type eq 'result') {
         # Koba asked for this interruption, so its error is not an error of the step.
         if ($data->{is_error} && $interrupted) { $interrupted = 0; return }
@@ -552,6 +555,14 @@ sub says_model {
     my ($name) = @_;
     return if !defined $name || ref $name || $name eq $said || $name !~ m{\A[\w.:/\@\[\]-]{1,200}\z}a;
     note('model', $said = $name);
+}
+
+# What pays for the session: "none" is a subscription, and each other source is an API key. It is
+# only the name of the source, and never a key.
+sub says_pays {
+    my ($source) = @_;
+    return if !defined $source || ref $source || $source eq $pays || $source !~ m{\A[\w .:/-]{1,80}\z}a;
+    note('pays', $pays = $source);
 }
 
 sub one {

@@ -21,7 +21,7 @@ defmodule Koba.Pulls.Poller do
   end
 
   defp observe(trigger) do
-    Koba.Tasks.record("read-pulls", trigger, [
+    record(trigger, [
       {"pulls",
        fn ->
          repositories = Koba.Pulls.sources()
@@ -31,6 +31,10 @@ defmodule Koba.Pulls.Poller do
        end}
     ])
   end
+
+  # `Koba.Tasks.read/2` decides if a regular read starts.
+  defp record("schedule", steps), do: Koba.Tasks.read("read-pulls", steps)
+  defp record(trigger, steps), do: Koba.Tasks.record("read-pulls", trigger, steps)
 
   defp read do
     observe("schedule")

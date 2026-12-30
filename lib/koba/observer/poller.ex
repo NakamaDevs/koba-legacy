@@ -44,7 +44,7 @@ defmodule Koba.Observer.Poller do
 
   # A repository with no open issue is not a source, but its last tickets must go.
   defp observe_all(trigger) do
-    Tasks.record("read-tickets", trigger, [
+    record(trigger, [
       {"tickets",
        fn ->
          (Observer.names() ++ Workspace.sources()) |> Enum.uniq() |> Observer.read() |> result()
@@ -58,6 +58,10 @@ defmodule Koba.Observer.Poller do
        end}
     ])
   end
+
+  # `Koba.Tasks.read/2` decides if a regular read starts.
+  defp record("schedule", steps), do: Tasks.read("read-tickets", steps)
+  defp record(trigger, steps), do: Tasks.record("read-tickets", trigger, steps)
 
   defp read(state) do
     observe_all("schedule")

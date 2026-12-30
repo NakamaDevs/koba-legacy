@@ -111,6 +111,7 @@ defmodule KobaWeb.TriageLive do
       events: states |> Triage.events() |> Triage.with_tickets(),
       dry?: Triage.dry_run?(),
       rule: Triage.auto_ticket(),
+      sentry: Triage.Sentry.text(),
       repositories: for(entry <- Workspace.config()["repositories"], do: entry["repository"]),
       run: List.first(runs),
       last: last
@@ -124,6 +125,7 @@ defmodule KobaWeb.TriageLive do
   defp state_text("ignored"), do: "Ignored"
 
   defp origin("actions"), do: "GitHub Actions"
+  defp origin("sentry"), do: "Sentry"
   defp origin("check"), do: "Check of Koba"
   defp origin("issue"), do: "New issue"
   defp origin(other), do: other
@@ -199,14 +201,12 @@ defmodule KobaWeb.TriageLive do
         </span>
       </p>
       <p :if={@ticket && @ticket.number} class="text-sm">
-        Ticket
-        <a
+        Ticket <a
           href={@ticket.url}
           target="_blank"
           rel="noopener noreferrer"
           class="underline underline-offset-4"
-        >{@ticket.number}</a>
-        is in {@ticket.state}.
+        >{@ticket.number}</a>: {Koba.Planner.Item.text(@ticket.state)}.
       </p>
       <p :if={@ticket && @ticket.error} class="text-sm text-red-700 dark:text-red-400 break-words">
         {@ticket.error}
@@ -266,10 +266,11 @@ defmodule KobaWeb.TriageLive do
         <div>
           <h1 class="text-2xl font-semibold tracking-tight">Triage</h1>
           <p class="text-sm text-muted-foreground">
-            The problems that Koba found in all repositories: failed runs of GitHub Actions, failed checks of
-            Koba, and new issues. A model triages at most {Triage.sessions()} of them in one run, the worst
+            The problems that Koba found in all repositories: failed runs of GitHub Actions, open errors of
+            Sentry, failed checks of Koba, and new issues. A model triages at most {Triage.sessions()} of them in one run, the worst
             first. A triage is a draft, and it starts no correction.
           </p>
+          <p id="sentry-source" class="text-sm text-muted-foreground">{@sentry}</p>
           <.link
             id="triage-task"
             navigate={~p"/tasks/#{Triage.id()}"}
@@ -277,7 +278,7 @@ defmodule KobaWeb.TriageLive do
           >
             <.lucide name="lucide-clock" class="size-4" />
             {if @run,
-              do: "Last run: #{@run.state}, #{local_time(@run.started_at)}",
+              do: "Last run: #{Tasks.Run.text(@run.state)}, #{local_time(@run.started_at)}",
               else: "No run yet"}
           </.link>
         </div>

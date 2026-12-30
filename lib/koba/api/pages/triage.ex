@@ -24,6 +24,7 @@ defmodule Koba.Api.Pages.Triage do
       events: length(events),
       without_triage: Enum.count(events, fn {event, _} -> event.sessions == 0 end),
       dry_run: Triage.dry_run?(),
+      sentry: Triage.Sentry.text(),
       tickets_without_a_click: Triage.auto_ticket(),
       last_run:
         last &&

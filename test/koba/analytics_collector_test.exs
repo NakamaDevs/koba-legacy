@@ -99,6 +99,89 @@ defmodule Koba.Analytics.CollectorTest do
              Enum.find(facts, &(&1.attempt == plain.id))
   end
 
+  test "#145 a fact has the tokens of its attempt, and an agent has the revision of its run", %{
+    config: config
+  } do
+    t = ~U[2026-12-27 11:00:00Z]
+    base = String.duplicate("a", 40)
+    read = String.duplicate("b", 40)
+
+    run =
+      Koba.ApiFixture.run!(74, [mode: "steps"], [
+        {7, "claude", "done", [started_at: t, finished_at: DateTime.add(t, 5)]},
+        {1, "program", "done",
+         [started_at: t, finished_at: DateTime.add(t, 5), proof: %{"commit" => base}]},
+        {7, "claude", "done",
+         [
+           started_at: DateTime.add(t, 10),
+           finished_at: DateTime.add(t, 20),
+           tokens_in: 1200,
+           tokens_out: 300
+         ]},
+        {10, "claude", "done",
+         [
+           started_at: DateTime.add(t, 30),
+           finished_at: DateTime.add(t, 40),
+           tokens_out: 7,
+           proof: %{"review" => %{"commit" => read}}
+         ]}
+      ])
+
+    [first, program, agent, review] = Attempts.list(run)
+    start_supervised!({Collector, config: config, workspace: "synthetic", interval: 5})
+    assert_receive :analytics_updated, 10_000
+    assert {:ok, facts} = Analytics.export(config, @scope)
+    fact = fn attempt -> Enum.find(facts, &(&1.attempt == attempt.id)) end
+
+    # No program saw a commit before the first attempt, and it reported no tokens: the values are not known.
+    assert %{tokens: nil, revision: nil} = fact.(first)
+    assert %{tokens: nil, revision: ^base} = fact.(program)
+    assert %{tokens: 1500, revision: ^base} = fact.(agent)
+    assert %{tokens: 7, revision: ^read} = fact.(review)
+    assert {:ready, %{tokens: %{sample: 2, total: 1507}}} = Collector.snapshot()
+  end
+
+  test "#145 a health read is apart from the facts, and a project without a read is not known", %{
+    config: config
+  } do
+    pages = [
+      %{repository: "example/app", address: "https://app.example/health", page: "p1"},
+      %{repository: "example/app", address: "https://app.example/ready", page: "p2"},
+      %{repository: "example/down", address: "https://down.example/health", page: "p3"}
+    ]
+
+    reader = fn
+      "https://down.example/health" -> %{ok: false, status: 503, millis: 9}
+      _address -> %{ok: true, status: 200, millis: 4}
+    end
+
+    options = [config: config, workspace: "synthetic", interval: 5]
+    start_supervised!({Collector, options ++ [health: fn -> pages end, reader: reader]})
+    assert_receive :analytics_updated, 10_000
+    assert {:ready, %{sample: 0, health: [app, down]}} = Collector.snapshot()
+    assert %{repository: "example/app", pages: 2, sample: 2, good: 2, healthy: true} = app
+    assert %DateTime{} = app.first_at
+    assert app.first_at == app.last_at
+    assert %{repository: "example/down", sample: 1, good: 0, healthy: false} = down
+    assert {:ok, []} = Analytics.export(config, @scope)
+    {text, 0} = System.cmd(config.executable, ["-readonly", config.path, "-c", "FROM health"])
+    refute text =~ "example/health"
+
+    # A page that the project named later has no read. Koba does not say that the project is healthy.
+    new = %{repository: "example/new", address: "https://new.example/health", page: "p4"}
+
+    args = %{
+      config: config,
+      workspace: "synthetic",
+      health: fn -> [new] end,
+      reader: fn _address -> raise "No read is due" end,
+      health_due: false
+    }
+
+    assert [%{repository: "example/new", sample: 0, healthy: nil, first_at: nil}] =
+             Analytics.Health.sample(args, DateTime.utc_now(:second))
+  end
+
   test "#145 a file of an older Koba keeps its rows and gets the new fields", %{config: config} do
     old =
       "CREATE TABLE facts (workspace VARCHAR NOT NULL, repository VARCHAR NOT NULL, number VARCHAR NOT NULL, " <>

@@ -21,6 +21,7 @@ defmodule KobaWeb.StoryComponents do
       owner_words: 1
     ]
 
+  alias Koba.RunsReview.Usage
   alias Koba.Work
   alias Koba.Work.Runner
   alias Phoenix.LiveView.JS
@@ -364,9 +365,7 @@ defmodule KobaWeb.StoryComponents do
             </span>
             · <code>{@run.folder}</code>
             · started {local_time(@run.started_at)}
-            <span :if={@run.cost > 0}>
-              · ${:erlang.float_to_binary(@run.cost, decimals: 2)} at API prices
-            </span>
+            <span :for={text <- List.wrap(Usage.run_text(@run))} data-run-use>· {text}</span>
           </p>
           <.agent_events
             run={@run}
@@ -536,8 +535,8 @@ defmodule KobaWeb.StoryComponents do
   defp tab_state(%{"state" => "ended"}), do: "its command ended"
   defp tab_state(_tab), do: "Koba does not know its state"
 
-  # Who did the step, its time, and its cost, as the sum of all tries. A program has no model, and an old
-  # try of an agent has no cost that Koba knows.
+  # Who did the step, its time, its cost, and what pays for it, as the sum of all tries. A program has no
+  # model, and an old try of an agent has no cost and no payment that Koba knows.
   defp facts(%{tries: []}), do: nil
 
   defp facts(step) do
@@ -550,16 +549,11 @@ defmodule KobaWeb.StoryComponents do
         sum -> sum + max(DateTime.diff(try.finished_at || now, try.started_at), 0)
       end
 
-    cost = agents |> Enum.map(&(&1.cost || 0.0)) |> Enum.sum()
-
     [
       doer(tries),
       if(seconds > 0, do: "worked #{duration(seconds)}"),
-      cond do
-        agents == [] -> "no model"
-        cost > 0 -> "$#{:erlang.float_to_binary(cost, decimals: 2)} at API prices"
-        true -> "cost not known"
-      end,
+      # One function decides this text: a subscription shows tokens, and never money (#168).
+      agents |> Usage.parts() |> Usage.cost_text(),
       if(length(tries) > 1, do: "#{length(tries)} tries"),
       if(step.waited > 0, do: "waited #{duration(step.waited)} for a person")
     ]

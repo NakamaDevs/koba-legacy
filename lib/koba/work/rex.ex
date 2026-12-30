@@ -183,6 +183,17 @@ defmodule Koba.Work.Rex do
     end
   end
 
+  @doc """
+  `:gone` when Rex says that it does not have the session of the run, `:there` when it has it, and `:unknown`
+  when Rex does not answer. It only reads. A session that is gone has no pane, so each tab in it is closed.
+  """
+  def session(run) do
+    case run(["block", "ls", "-s", run.session, "--json"], run.server) do
+      {:ok, _} -> :there
+      {:error, message} -> if no_session?(message), do: :gone, else: :unknown
+    end
+  end
+
   @doc "Writes a file below the home folder of the server. Rex copies it there."
   def write(server, path, text) do
     folder = Path.join(System.tmp_dir!(), "koba-rex-#{System.unique_integer([:positive])}")

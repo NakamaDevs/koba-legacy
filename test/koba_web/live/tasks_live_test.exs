@@ -305,16 +305,15 @@ defmodule KobaWeb.TasksLiveTest do
     assert has_element?(view, "#workflow [data-task-state=failed]")
   end
 
-  test "K12-AC8 pauses a review, but not a read", %{conn: conn} do
+  test "K12-AC8 pauses a review, and #168 also a read", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/tasks/weekly")
     view |> element("#pause") |> render_click()
     assert has_element?(view, "#schedule", "Paused")
     assert Repo.aggregate(Koba.Tasks.Run, :count) == 0
 
     {:ok, view, _} = live(conn, ~p"/tasks/read-pulls")
-    refute has_element?(view, "#pause")
-    render_click(view, "pause", %{})
-    refute has_element?(view, "#schedule", "Paused")
+    view |> element("#pause") |> render_click()
+    assert has_element?(view, "#schedule", "Paused")
   end
 
   test "K12-AC8 an unknown task goes back to the list", %{conn: conn} do
@@ -333,5 +332,22 @@ defmodule KobaWeb.TasksLiveTest do
     assert has_element?(view, "#flash-error", ~r/can start at \d\d:\d\d:\d\d UTC/)
     _ = :sys.get_state(poller)
     refute_received {:tracker, _}
+  end
+
+  test "#168 a regular read says that it waits, and its page has the pause button", %{conn: conn} do
+    Tasks.record("read-tickets", "schedule", [{"tickets", fn -> :ok end}])
+
+    {:ok, view, _} = live(conn, ~p"/tasks")
+    assert has_element?(view, "#task-read-tickets [data-column=next]", "Waits for work")
+    assert has_element?(view, "#task-read-tickets [data-waits]", "no run is open")
+
+    {:ok, view, _} = live(conn, ~p"/tasks/read-tickets")
+    assert has_element?(view, "#waits", "Waits: no run is open, the queue is empty")
+    assert has_element?(view, "#pause", "Pause the schedule")
+    view |> element("#pause") |> render_click()
+    assert has_element?(view, "#schedule", "Paused.")
+    assert has_element?(view, "#pause", "Turn on the schedule")
+    assert Tasks.paused?("read-tickets")
+    assert Tasks.hold(Tasks.find("read-tickets")) =~ "The schedule is paused."
   end
 end

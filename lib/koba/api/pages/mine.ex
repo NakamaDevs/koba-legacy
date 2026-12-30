@@ -90,7 +90,7 @@ defmodule Koba.Api.Pages.Mine do
   defp entry(write) do
     write
     |> Map.take(
-      ~w(id kind repository ticket action state reason attempts inserted_at delivered_at)a
+      ~w(id kind repository ticket action state reason attempts revision expected inserted_at delivered_at)a
     )
     |> Map.put(:text, TrackerWrites.text(write))
   end

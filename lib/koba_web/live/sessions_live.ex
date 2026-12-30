@@ -29,17 +29,27 @@ defmodule KobaWeb.SessionsLive do
   @impl true
   def handle_params(params, _uri, socket) do
     only = if params["repository"] not in [nil, ""], do: to_string(params["repository"])
-    {:noreply, socket |> assign(only: only, count: @page) |> load()}
+
+    {:noreply,
+     socket
+     |> assign(only: only, count: @page)
+     |> KobaWeb.ComputerFilter.select(params)
+     |> load()}
   end
 
   @impl true
   def handle_event("select", %{"repository" => name}, socket) do
-    path = if name == "", do: ~p"/sessions", else: ~p"/sessions?#{[repository: name]}"
-    {:noreply, push_patch(socket, to: path)}
+    query =
+      Map.reject(
+        %{repository: name, computer: socket.assigns.computer},
+        &(elem(&1, 1) in [nil, ""])
+      )
+
+    {:noreply, push_patch(socket, to: ~p"/sessions?#{query}")}
   end
 
   def handle_event("computer", params, socket),
-    do: {:noreply, socket |> KobaWeb.ComputerFilter.select(params) |> load()}
+    do: {:noreply, KobaWeb.ComputerFilter.patch(socket, ~p"/sessions", params)}
 
   def handle_event("more", _params, socket) do
     %{only: only, last: last, count: count} = socket.assigns

@@ -170,7 +170,8 @@ defmodule Koba.Work.Tabs do
   @doc """
   Closes the tabs of the steps and the other tabs of the run, by their saved IDs. Then it ends the session, but
   only when no pane is left in it. Each closed tab gets its mark, so a second call is safe. When Rex does not
-  answer, the IDs stay, the run says why, and a later look tries again.
+  answer, the IDs stay, the run says why, and a later look tries again. When Rex says that it does not have the
+  session, its tabs are closed, so Koba records that and removes the message.
   """
   def close(run) do
     run = refresh(Work.get(run.id))
@@ -183,11 +184,38 @@ defmodule Koba.Work.Tabs do
       :ok
     else
       {:error, text} ->
-        text = "Koba could not close all tabs. It tries again later. #{text}"
-        now = Work.get(run.id)
-        if now.tabs_problem != text, do: Work.update(now, tabs_problem: text)
-        {:error, text}
+        # Koba cannot close a tab in a session that Rex no longer has, and nothing is open there.
+        with true <- session_gone?(run),
+             :ok <- close_others(forget_session(run)) do
+          Work.update(Work.get(run.id), tabs_closed_at: DateTime.utc_now(), tabs_problem: nil)
+          :ok
+        else
+          _ ->
+            text = "Koba could not close all tabs. It tries again later. #{text}"
+            now = Work.get(run.id)
+            if now.tabs_problem != text, do: Work.update(now, tabs_problem: text)
+            {:error, text}
+        end
     end
+  end
+
+  defp session_gone?(%{place: "rex", session: "" <> _} = run), do: Rex.session(run) == :gone
+  defp session_gone?(_run), do: false
+
+  # Rex closed the panes with the session. So Koba records each tab of this session as closed, and the run
+  # has no session. A process without Rex is not in the session, and it stays open in the list.
+  defp forget_session(run) do
+    Repo.update_all(from(a in Attempt, where: a.run_id == ^run.id and not is_nil(a.block)),
+      set: [window: nil, block: nil]
+    )
+
+    ids =
+      for %{"kind" => "rex"} = tab <- run.tabs || [],
+          (tab["session"] || run.session) == run.session,
+          do: tab["id"]
+
+    mark(run, ids)
+    Work.update(Work.get(run.id), RexScope.location(run, nil, nil, nil, nil))
   end
 
   @doc "The same without a wait of the caller."

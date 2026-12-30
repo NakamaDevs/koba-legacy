@@ -18,6 +18,25 @@ defmodule Koba.Tasks.Run do
     # The projects of only this run, and what a task without projects keeps.
     field :choice, :map
     field :result, :map
+
+    # The workspace of the task when the run started, from `Koba.Workspaces.Identity`. Nil in an old run.
+    field :workspace_id, :string
     has_many :items, Koba.Tasks.Item, preload_order: [asc: :name]
   end
+
+  @doc """
+  The state of a run, of a step, or of a check in plain words. The pages use this text, and no page shows
+  the name of a state (#75). Each state has its words here, and only here.
+  """
+  def text("waiting"), do: "waiting"
+  def text("running"), do: "running"
+  def text("done"), do: "done"
+  def text("problem"), do: "found a problem"
+  def text("failed"), do: "error"
+  def text("skipped"), do: "skipped"
+  def text("tried"), do: "dry run"
+  def text("stopped"), do: "stopped"
+  def text("interrupted"), do: "interrupted"
+  def text(nil), do: ""
+  def text(state), do: state |> to_string() |> String.replace("_", " ")
 end

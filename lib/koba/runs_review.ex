@@ -8,13 +8,17 @@ defmodule Koba.RunsReview do
   (`Koba.RunsReview.Judge`). One cause makes one ticket in the repository of the cause, and the ticket goes to
   the first place of the queue. The correction is a ticket as each other one, with the same steps and the same
   gate. A group whose correction did not help does not start a correction again.
+
+  From time to time, the same run also looks at one full repository for what can go away
+  (`Koba.RunsReview.Simplify`). A proposal gets its ticket in the same way, with the same limit for one day,
+  but the ticket goes to the backlog and not to the queue: the owner decides when it starts.
   """
 
   import Ecto.Query, only: [from: 2]
 
   alias Koba.{Planner, Repo, Tasks, Work, Workspace}
   alias Koba.Planner.{Item, Plan, Source}
-  alias Koba.RunsReview.{CheckLine, Group, Groups, Judge, Usage}
+  alias Koba.RunsReview.{CheckLine, Group, Groups, Judge, Simplify, Usage}
   alias Koba.Tasks.Program
   alias Koba.Work.{Attempt, Queue, Run}
 
@@ -29,6 +33,7 @@ defmodule Koba.RunsReview do
     {"read", "Read the runs that changed"},
     {"group", "Find what repeats"},
     {"judge", "Find the causes"},
+    {"simplify", "Look for what can go away"},
     {"tickets", "Make the tickets"},
     {"measure", "Measure the corrections"}
   ]
@@ -78,7 +83,7 @@ defmodule Koba.RunsReview do
         Tasks.put_option(@id, "looked_at", DateTime.to_iso8601(now))
 
       {:skip, text} ->
-        Program.skip(run, ~w(group judge tickets measure), text)
+        Program.skip(run, ~w(group judge simplify tickets measure), text)
         Tasks.put_option(@id, "looked_at", DateTime.to_iso8601(now))
 
       {:error, text} ->
@@ -88,10 +93,25 @@ defmodule Koba.RunsReview do
 
   defp look(run, %{rows: rows} = found, payment) do
     {:ok, _, groups} = Program.step(run, "group", fn _ -> group(found, payment) end)
-    Program.step(run, "judge", fn _ -> judge(groups) end)
+    Program.step(run, "judge", fn _ -> judge(groups, payment) end)
+    Program.step(run, "simplify", fn _ -> Simplify.look() end)
     Program.step(run, "tickets", fn _ -> tickets() end)
     Program.step(run, "measure", fn _ -> measure(rows) end)
     :ok
+  end
+
+  @doc """
+  If a look must start before its time: a run of a ticket did not start, and it got to 15 minutes without a
+  change after the last look and after the end of the last run of this task. This check uses no model.
+  `Koba.Tasks.interval_due?/2` asks it.
+  """
+  def early?(now, last_end) do
+    since = Enum.max([last_end | List.wrap(looked_at())], DateTime)
+
+    Enum.any?(open_runs(), fn run ->
+      at = Work.not_started_since(run, now)
+      at != nil and DateTime.compare(DateTime.add(at, Work.quiet()), since) == :gt
+    end)
   end
 
   defp looked_at do
@@ -229,7 +249,7 @@ defmodule Koba.RunsReview do
   end
 
   # A group gets a new judgement only when it is much more frequent.
-  defp judge(groups) do
+  defp judge(groups, payment) do
     new =
       Enum.filter(groups, fn group ->
         group.state in ["found", "limit"] and
@@ -250,16 +270,22 @@ defmodule Koba.RunsReview do
         end
 
         {:ok,
-         "#{map_size(answers)} of #{length(new)} groups have a cause. Cost: $#{Float.round(cost / 1, 2)}"}
+         "#{map_size(answers)} of #{length(new)} groups have a cause. " <>
+           "Use: #{Usage.cost_text([{payment, cost, nil}])}"}
       end
     end
   end
 
-  defp tickets do
+  @doc """
+  Makes the tickets of the groups that have a cause, and of the proposals of the look at a full repository,
+  until the limit of new tickets for one day. The group with the most work is first.
+  """
+  def tickets do
     groups =
       Repo.all(
         from g in Group,
-          where: g.state in ["found", "limit"] and not is_nil(g.cause),
+          where:
+            g.state in ["found", "limit"] and (not is_nil(g.cause) or g.kind == "simplification"),
           order_by: [desc: fragment("(?->>'seconds')::bigint", g.data)]
       )
 
@@ -316,10 +342,18 @@ defmodule Koba.RunsReview do
 
     with {:ok, plan, _} <- Source.draft(source(group, target)),
          %{} = item <- Source.item(plan) || {:error, "The draft of this group is gone"},
-         {:ok, item} <- create(plan, item) do
-      first_in_queue(plan.repository, item)
+         {:ok, item} <- create(plan, item, status(group)) do
+      if group.kind == "simplification",
+        do:
+          {:ok,
+           "Ticket #{item.number} proposes it. It is in the backlog, and you decide when it starts."},
+        else: first_in_queue(plan.repository, item)
     end
   end
+
+  # A proposal corrects no failure, so its ticket does not go before the other work.
+  defp status(%{kind: "simplification"}), do: "backlog"
+  defp status(_group), do: "todo"
 
   # A defect of Koba goes to the repository of Koba, when the workspace has it.
   defp target(%{cause: "koba"} = group) do
@@ -337,6 +371,24 @@ defmodule Koba.RunsReview do
   def use_text(data, _payment), do: "#{data["tokens"] || 0} tokens of sessions"
 
   @doc "The source of a group for `Koba.Planner.Source`. A private repository gives no name and no text to another one."
+  def source(%{kind: "simplification"} = group, target) do
+    data = group.data
+
+    %{
+      key: "runs:" <> group.key,
+      kind: "look at the full repository",
+      repository: target,
+      title: group.title,
+      text:
+        "A look at the full repository proposes this simplification. #{List.first(data["texts"] || [])} " <>
+          "Why the behavior stays the same: #{group.proof} Do not remove or weaken a check of " <>
+          "permissions, of secrets, or of a loss of data.",
+      time: group.last_at,
+      evidence: "Files: #{Enum.join(data["files"] || [], ", ")}",
+      path: "/runs-review"
+    }
+  end
+
   def source(group, target) do
     same? = String.downcase(target) == String.downcase(group.repository)
     open? = same? or not Workspace.public?(target)
@@ -366,19 +418,20 @@ defmodule Koba.RunsReview do
     }
   end
 
-  defp create(_plan, %{state: state} = item) when state in ["backlog", "todo"], do: {:ok, item}
+  defp create(_plan, %{state: state} = item, _status) when state in ["backlog", "todo"],
+    do: {:ok, item}
 
-  defp create(plan, %{state: "draft"} = item) do
+  defp create(plan, %{state: "draft"} = item, status) do
     case Source.target(plan) do
       nil ->
         {:error, "The repository has no tracker in koba.json"}
 
       target ->
-        with :ok <- Planner.create(item, target, "todo"), do: {:ok, Planner.item(item.id)}
+        with :ok <- Planner.create(item, target, status), do: {:ok, Planner.item(item.id)}
     end
   end
 
-  defp create(_plan, item),
+  defp create(_plan, item, _status),
     do: {:error, item.error || "Koba does not know if the tracker has the ticket"}
 
   defp first_in_queue(repository, item) do
@@ -401,7 +454,8 @@ defmodule Koba.RunsReview do
 
   # After the run of the correction is done, the same group must stay away.
   defp measure(rows) do
-    groups = Repo.all(from g in Group, where: g.state == "ticket")
+    # A proposal has no failure that can come back.
+    groups = Repo.all(from g in Group, where: g.state == "ticket" and g.kind != "simplification")
 
     results =
       for group <- groups, done = corrected_at(group) do

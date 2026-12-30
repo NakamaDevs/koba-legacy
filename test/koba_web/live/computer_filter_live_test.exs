@@ -67,6 +67,50 @@ defmodule KobaWeb.ComputerFilterLiveTest do
     assert Computer.selection("not a computer", Computer.names()) == nil
   end
 
+  # A server starts no agent, so each of its runs came with the move of the history.
+  test "on a server, a run without a Rex server is not on this computer", %{
+    here: here,
+    other: other
+  } do
+    Application.put_env(:koba, :server_mode, %{})
+    on_exit(fn -> Application.delete_env(:koba, :server_mode) end)
+
+    assert Computer.name(here) == "Another computer"
+    assert Computer.name(other) == "studio"
+    assert Computer.names() == ["Another computer", "studio"]
+    assert Computer.of(Computer.of_tickets(), here) == "Another computer"
+  end
+
+  test "the address keeps the selection, so a reload keeps it", context do
+    %{conn: conn, here: here, other: other} = context
+
+    {:ok, view, _html} = live(conn, "/agents")
+    select(view, "studio")
+    assert_patch(view, "/agents?computer=studio")
+    select(view, "")
+    assert_patch(view, "/agents")
+
+    {:ok, view, _html} = live(conn, "/agents?computer=studio")
+    assert has_element?(view, "[data-run='#{other.id}']")
+    refute has_element?(view, "[data-run='#{here.id}']")
+    assert has_element?(view, "#computer-select option[selected][value='studio']")
+
+    {:ok, view, _html} = live(conn, "/tickets?repos=example/repo")
+    select(view, "studio")
+    assert_patch(view, "/tickets?computer=studio&repos=example%2Frepo")
+
+    {:ok, view, _html} = live(conn, "/tickets?computer=studio")
+    assert has_element?(view, "#ticket-example-repo-2")
+    refute has_element?(view, "#ticket-example-repo-1")
+
+    {:ok, view, _html} = live(conn, "/sessions")
+    select(view, "studio")
+    assert_patch(view, "/sessions?computer=studio")
+
+    {:ok, view, _html} = live(conn, "/sessions?computer=studio")
+    assert has_element?(view, "#no-sessions-of-computer", "studio")
+  end
+
   test "Queue & runs names the computer of each agent and shows only the selected one", context do
     %{conn: conn, here: here, other: other} = context
     {:ok, view, _html} = live(conn, "/agents")

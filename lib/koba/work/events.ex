@@ -7,7 +7,7 @@ defmodule Koba.Work.Events do
   # The page shows only the last ones.
   @kept 60
   # What is only noise for a person.
-  @hidden ~w(PostToolUse PostToolUseFailure PermissionDenied SessionStart SessionEnd review again model
+  @hidden ~w(PostToolUse PostToolUseFailure PermissionDenied SessionStart SessionEnd review again model pays
              typed got answered)
   # In a step, the lines of `claude.pl` already say this.
   @step ~w(Stop StopFailure)

@@ -239,7 +239,8 @@ defmodule Koba.ApiTest do
              "tries" => 2,
              "decisions" => [%{"text" => "Use CSV", "reason" => "The users have CSV files"}],
              "seconds" => 700,
-             "cost" => 1.25
+             "cost" => 1.25,
+             "use" => "$1.25 at API prices, what pays: not known"
            }
 
     assert %{"state" => "not_needed", "tries" => 0, "seconds" => 0} = step(answer, 2)
@@ -271,7 +272,9 @@ defmodule Koba.ApiTest do
                "state" => "stopped",
                "started_at" => "2026-12-25T10:00:00Z",
                "finished_at" => "2026-12-25T11:00:00Z",
-               "cost" => 2.0
+               "cost" => 2.0,
+               # The text of the pages: money only with its payment (#168).
+               "use" => "$2.00 at API prices, what pays: not known"
              }
            ]
   end

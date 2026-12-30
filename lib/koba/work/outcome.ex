@@ -4,6 +4,7 @@ defmodule Koba.Work.Outcome do
   `docs/specs/k23-steps-to-the-end.md`.
   """
 
+  alias Koba.RunsReview.Usage
   alias Koba.Work.{Acceptance, Events, Handoff}
 
   # Claude Code ends a turn with these errors, and another try of the step does not help.
@@ -33,6 +34,13 @@ defmodule Koba.Work.Outcome do
       changes = Map.take(found, [:events, :seen, :message])
       model = Events.last(text, "model")
       changes = if model, do: Map.put(changes, :model, model["text"]), else: changes
+
+      # The session says one time what pays for it. Without this line, the attempt keeps what it has.
+      pays = Events.last(text, "pays")
+
+      changes =
+        if pays, do: Map.put(changes, :payment, Usage.payment(pays["text"])), else: changes
+
       review = Events.last(text, "review")
       proof = if review, do: %{"review" => review["review"]}, else: %{}
 

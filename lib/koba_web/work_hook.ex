@@ -321,7 +321,7 @@ defmodule KobaWeb.WorkHook do
           put_flash(
             socket,
             :info,
-            "Koba looked at #{target} again: #{look.state}. #{look.text}"
+            "Koba looked at #{target} again: #{Koba.Delivery.Check.text(look.state)}. #{look.text}"
           )
 
         {:error, text} ->

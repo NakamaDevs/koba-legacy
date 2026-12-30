@@ -154,8 +154,10 @@ defmodule KobaWeb.QueueComponents do
         </div>
 
         <p id="queue-cost-today" class="text-sm text-muted-foreground">
-          Today ${Queue.money(@queue.cost)}
-          <span :if={@queue.limit}>of ${Queue.money(@queue.limit)}</span>
+          Today: {@queue[:use] || Queue.use_text()}
+          <span :if={@queue.limit}>
+            · The limit of one day is ${Queue.money(@queue.limit)} at API prices
+          </span>
         </p>
       </.card_content>
     </.card>
