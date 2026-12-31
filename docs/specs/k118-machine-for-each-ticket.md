@@ -3,7 +3,8 @@
 Issues: [#118](https://github.com/NakamaDevs/koba/issues/118) and
 [#226](https://github.com/NakamaDevs/koba/issues/226). State: the two engines, the records, the pages, the
 prepared image of a repository, the checks of step 9 in a machine, the look at the free memory and disk, the
-sleep by itself, the database without Docker, and the default list of hosts are done. The open parts are in "Limits".
+sleep by itself, the database without Docker, the default list of hosts, and the user of the checks are done.
+The open parts are in "Limits".
 
 ## Goal
 
@@ -59,6 +60,8 @@ machine.
    reads these files from a revision of Git. The key of an image is a hash of the base image, the version of
    mise, the table `[tools]`, `mise.lock`, the servers, and the version of the build script. So Koba builds an
    image one time, and again only when an input changes.
+   The image also has the programs `lsof` and `jq`, and on Ubuntu the stable Git of the Git maintainers of
+   Ubuntu, because the Git of a release can be years old.
 14. **The build has the open network. A machine from the image has only the list of hosts.** The build is a
    machine of smolvm with the name `koba-image-KEY`. Koba runs the setup in it, stops it, packs it with
    `smolvm pack create --from-vm`, and removes it. The image is the file
@@ -114,6 +117,19 @@ machine.
    branch, for example `origin/main`. So a check that compares with this branch, for example
    `mise run verify:related`, finds the same changed files as in the worktree.
 
+24. **The checks in the guest run as the user `koba`, and not as `root`.** `root` reads each file, so a
+   check of a file that nobody can read gives another result there than on the computer of a developer.
+   The image has this user, the tools of mise in its folder, and the program `koba-user` that runs a
+   command as this user. `Koba.Sandbox.Machines.as_user/1` puts `koba-user` before the command that puts
+   the revision in, before each check command, and before the plan of a trial. A machine without this
+   program, for example one of Tart, runs the command as before. The services start as `root`.
+25. **Koba looks for the program of a step in the search path of the step.** The check before a start of
+   a headless step, `Koba.Work.Profiles.ready/3`, used the search path of Koba itself. So a test with a
+   false program `claude` passed only on a computer that also has the real program.
+26. **A test that needs Docker has the tag `docker`.** `test/test_helper.exs` excludes this tag on a
+   computer without the program `docker`, for example in the guest. The result of such a test is
+   `excluded` there, so it proves no criterion there.
+
 ## Limits
 
 - Tart suspends only a macOS guest. So its sleep stops the Linux guest: its memory and its processor time are
@@ -132,10 +148,19 @@ machine.
 - The guest has no Docker, so a task that starts a container cannot work there. The database of the checks
   of this repository does not need it (decision 22).
 - In this repository, the check of step 9, `mise run verify:related`, passed in a real machine for a small
-  change. `checks:setup`, `checks:secrets`, `checks:static` and `checks:assets` passed there too. The
-  complete tests, `checks:test`, do not pass in the guest: the guest is Linux, its user is `root`, and its Git
-  is 2.43. Some tests and the watch of a command need macOS, a usual user, or a newer Git.
-  `evidence/gh118/NOTES.md`, part 4, has the list. So a change that asks for all tests fails in a machine.
+  change. `checks:setup`, `checks:secrets`, `checks:static`, `checks:assets` and the complete tests,
+  `checks:test`, passed there too: 2246 tests passed, and 6 were excluded. `evidence/gh118/NOTES.md`,
+  part 5, has the causes of the earlier failures and the times.
+- 6 tests do not run in the guest. 5 tests of `test/koba/server_files_test.exs` need `docker compose config`
+  (tag `docker`), and 1 test of `test/koba/sandbox_qemu_test.exs` needs `/usr/bin/sandbox-exec` of macOS
+  (tag `macos`). So `checks:specs` does not pass in the guest: K37-AC1, K37-AC6 and K37-AC7 have no proof
+  there. A change that asks for `checks:specs` or for `mise run checks` fails in a machine.
+- The image has the packages `lsof` and `jq` for each repository, because the tests of this repository need
+  them. A repository cannot name its own packages for the image.
+- The newer Git comes only to a guest with Ubuntu. The key of its package source is a fingerprint in
+  `Koba.Sandbox.Images`.
+- The whole seconds of the processor time of `ps` on Linux fail no test. The watch of a command,
+  `priv/work/claude.pl`, did not change, and no real agent ran on Linux.
 - Only the check commands of step 9 run in a machine. The session of an agent, and each other step, works in
   the worktree. Rex shows no tab of a machine.
 - The checks in a machine run one after the other, and a failed check has no second attempt there.
@@ -203,6 +228,7 @@ Scenario: K118-AC18 The image of a repository
   Given a revision with mise.toml, mise.lock and a Compose file with PostgreSQL
   Then Koba builds one image with the open network, and keeps its file, its size and its record
   And the same inputs build nothing, and a change of a tool builds a new image
+  And the tools of the image belong to the user of the checks, and Git comes from its newer package source
   And the owner can remove an image
 
 Scenario: K118-AC19 A machine from the image
@@ -216,6 +242,7 @@ Scenario: K118-AC20 A trial in a machine from the image
 Scenario: K118-AC21 The checks of step 9 in the machine of the ticket
   Given the setting `machine`
   Then the first step 9 makes one machine for the ticket, and each command runs in it
+  And each command runs as the user of the checks, and not as root
   And the program of the step gets each result, and the machine sleeps
   And the next step wakes the same machine
   And without the setting, nothing changes
@@ -255,4 +282,5 @@ Scenario: K118-AC28 The default branch in the guest
 ## Evidence
 
 `evidence/gh118/NOTES.md` has the measured numbers of the real runs of the two engines, a table that
-compares them, and the real checks of step 9 in a machine (part 4). The tests use a false program in place of `tart` and of `smolvm`, so no test starts a machine.
+compares them, the real checks of step 9 in a machine (part 4), and the complete tests in a machine
+(part 5). The tests use a false program in place of `tart` and of `smolvm`, so no test starts a machine.

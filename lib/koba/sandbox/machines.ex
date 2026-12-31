@@ -316,7 +316,7 @@ defmodule Koba.Sandbox.Machines do
            {_, 0} <-
              Koba.Command.run(["sh", "-c", script, "koba", clone, revision, file], timeout: 300),
            {:ok, _, 0} <-
-             command(slot, ["sh", "-c", guest, "koba", revision | base(clone, revision)],
+             command(slot, as_user(["sh", "-c", guest, "koba", revision | base(clone, revision)]),
                input: file,
                timeout: 300
              ) do
@@ -350,6 +350,17 @@ defmodule Koba.Sandbox.Machines do
     else
       _ -> []
     end
+  end
+
+  @doc """
+  The words of a command for the user of the checks. A prepared image has the program `koba-user` for
+  this, so a check does not run as `root`. In another image, the command runs as before.
+  """
+  def as_user(words) do
+    script =
+      ~s(if command -v koba-user > /dev/null 2>&1; then exec koba-user "$@"; else exec "$@"; fi)
+
+    ["sh", "-c", script, "koba" | words]
   end
 
   @doc "Starts the services of a prepared image, for example PostgreSQL. Another image has none."

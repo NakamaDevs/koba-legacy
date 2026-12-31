@@ -491,14 +491,24 @@ defmodule Koba.RunnerTest do
     # The guest gets the place where the branch left the default branch of the server.
     assert_received {:smolvm,
                      ["smolvm", "machine", "exec", "--name", ^name, "-i", "--", "sh", "-c", _] ++
-                       ["koba", _revision, "origin/main", base]}
+                       ["koba", "sh", "-c", _, "koba", _revision, "origin/main", base]}
 
     assert base == server
 
     # The check ran there, and the program of the step did not run it a second time on this computer.
     assert_received {:smolvm,
-                     ["smolvm", "machine", "exec", "--name", ^name, "--", "env", "MISE_YES=1"] ++
-                       ["NO_COLOR=1", "sh", "-lc", _, "koba", ".", "mise run checks"]}
+                     ["smolvm", "machine", "exec", "--name", ^name, "--", "sh", "-c", _, "koba"] ++
+                       [
+                         "env",
+                         "MISE_YES=1",
+                         "NO_COLOR=1",
+                         "sh",
+                         "-lc",
+                         _,
+                         "koba",
+                         ".",
+                         "mise run checks"
+                       ]}
 
     assert_received {:smolvm, ["smolvm", "machine", "pause", "--name", ^name]}
     refute File.exists?(Path.join(root, "mise.log")) and read(root, "mise.log") =~ "run checks"

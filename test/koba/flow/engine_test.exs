@@ -27,7 +27,9 @@ defmodule Koba.Flow.EngineTest do
     off!()
     {_, 0} = Command.run(["kill", "-9", keeper])
     # run.pl ends the tree of the program, and nothing writes a status.
-    wait_until(fn -> elem(Command.run(["pgrep", "-f", Path.dirname(folder)]), 1) == 1 end)
+    # `Command.run` starts a program with the folder in its words, and the `pgrep` of Linux finds this
+    # program too. So `pgrep` starts directly here.
+    wait_until(fn -> elem(System.cmd("pgrep", ["-f", Path.dirname(folder)]), 1) == 1 end)
     refute File.exists?(Path.join(folder, "status"))
   end
 

@@ -187,7 +187,7 @@ defmodule Koba.Sandbox.TicketMachine do
     script =
       ~s(cd "$HOME/work/$1" && export MISE_TRUSTED_CONFIG_PATHS="$HOME/work" && exec sh -c "$2")
 
-    words = ["env", "MISE_YES=1", "NO_COLOR=1", "sh", "-lc", script, "koba"]
+    words = Machines.as_user(["env", "MISE_YES=1", "NO_COLOR=1", "sh", "-lc", script, "koba"])
     row = %{folder: command.part, program: command.text, place: "machine"}
     started = System.monotonic_time(:second)
 

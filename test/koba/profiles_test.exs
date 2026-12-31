@@ -269,6 +269,23 @@ defmodule Koba.ProfilesTest do
     assert %{used: 0} = Profiles.preview(@request)
   end
 
+  test "the check before a start looks for the program in the search path of the step", %{
+    root: root
+  } do
+    run = %{server: nil, place: "headless"}
+    attempt = %{kind: "claude", adapter: "claude-code", step: 7}
+    # The search path of the step has the program `claude` of this test.
+    assert :ok = Profiles.ready(run, attempt, "prompt")
+
+    # A search path without it. The search path of Koba itself does not count.
+    empty = Path.join(root, "empty")
+    File.mkdir_p!(empty)
+    Application.put_env(:koba, :work_environment, [{"PATH", empty}])
+
+    assert {:error, "The program claude is not installed on this computer. Step 7 needs it."} =
+             Profiles.ready(run, attempt, "prompt")
+  end
+
   test "K70-AC6 no workspace policy keeps the model from K50" do
     assert :ok = Profiles.save(@profile)
     run = run!(12, [mode: "steps"], [])

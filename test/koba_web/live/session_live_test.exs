@@ -31,10 +31,20 @@ defmodule KobaWeb.SessionLiveTest do
     view
   end
 
+  # A reader that found an error ends directly after its answer to the page. On a fast computer, this is
+  # before the join of the test, and then the end of the reader is the sign.
   defp settled(reader) do
+    monitor = Process.monitor(reader)
     Koba.Sessions.Reader.join(reader)
-    assert_receive {:reader, ^reader, _}, 5000
-    Koba.Sessions.Reader.leave(reader)
+
+    receive do
+      {:reader, ^reader, _} -> Koba.Sessions.Reader.leave(reader)
+      {:DOWN, ^monitor, :process, _, _} -> :ok
+    after
+      5000 -> flunk("The reader gave no answer.")
+    end
+
+    Process.demonitor(monitor, [:flush])
   end
 
   defp texts(view, selector) do

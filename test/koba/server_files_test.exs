@@ -26,7 +26,9 @@ defmodule Koba.ServerFilesTest do
     "KOBA_OPENID_CLIENT_SECRET" => "invented-client-secret"
   }
 
-  # `docker compose config` only reads. `--env-file` keeps a file .env of this computer out.
+  # `docker compose config` only reads. `--env-file` keeps a file .env of this computer out. A test that
+  # calls it has the tag `docker`: a computer without the program `docker` does not run it. See
+  # `test/test_helper.exs`.
   defp config(settings, options \\ ["--format", "json"]) do
     names = ["LINEAR_API_KEY", "COMPOSE_PROJECT_NAME", "COMPOSE_FILE", "COMPOSE_PROFILES"]
     env = Map.new(Map.keys(@settings) ++ names, &{&1, settings[&1]})
@@ -42,6 +44,7 @@ defmodule Koba.ServerFilesTest do
     {Jason.decode!(json), Jason.decode!(json)["services"]}
   end
 
+  @tag :docker
   test "K37-AC1 each image and each package of the build has its version, and each image its digest" do
     file = File.read!("Dockerfile")
     stages = for [_, name] <- Regex.scan(~r/^FROM .* AS (\S+)$/m, file), do: name
@@ -103,6 +106,7 @@ defmodule Koba.ServerFilesTest do
              "`scripts/server/versions.sh` permits no advisory since #80"
   end
 
+  @tag :docker
   test "K37-AC6 no service has a port, a folder of the server, or more rights, and each has limits" do
     {all, services} = services()
     assert Enum.sort(Map.keys(services)) == ~w(app backup db migrate restore)
@@ -146,6 +150,7 @@ defmodule Koba.ServerFilesTest do
     assert services["db"]["restart"] == "unless-stopped"
   end
 
+  @tag :docker
   test "K37-AC6 each service gets only the settings that it needs" do
     {_all, services} = services()
 
@@ -163,6 +168,7 @@ defmodule Koba.ServerFilesTest do
     assert services["app"]["environment"]["KOBA_CONFIG_JSON"] == @settings["KOBA_CONFIG_JSON"]
   end
 
+  @tag :docker
   test "K37-AC7 a missing or an empty setting is named, without a value of another one" do
     # Two shells of Docker at a time, so the test does not fill the computer.
     for(name <- Map.keys(@settings), value <- [nil, ""], do: {name, value})
@@ -180,6 +186,7 @@ defmodule Koba.ServerFilesTest do
     assert {"", 0} = config(@settings, ["--quiet"])
   end
 
+  @tag :docker
   test "K37-AC18 a value of .env between two apostrophes does not change", %{tmp_dir: root} do
     secret = ~S(ab$cd#e "f" \n $$ ${PHX_HOST} #g)
     file = Path.join(root, "env")

@@ -126,6 +126,9 @@
 
 ### Fixed
 
+- The checks in a machine run as the user `koba` and not as `root`, and the image of a repository has a newer Git, `lsof` and `jq`. The complete tests of this repository pass in a machine (#118)
+- Koba looks for the program of a headless step in the search path of the step, and not in its own (#118)
+- A test that needs Docker or macOS has a tag, and a computer without it does not run the test (#118)
 - The checks of step 9 work in the machine of a ticket without Docker: `db:start` starts nothing when PostgreSQL answers already, a machine from an image has a default list of hosts or the list `machine_hosts` of `koba.json`, and the guest knows the default branch of the server (#118)
 - Koba builds one prepared image for each repository for smolvm, with mise, the tools of `mise.toml`, and PostgreSQL, and builds it again only when these inputs change. A trial of a comparison runs in a machine from it (#118)
 - With the setting `machine`, the check commands of step 9 run in a virtual machine of the ticket. The machine sleeps between steps, and the end of the ticket removes it (#118)

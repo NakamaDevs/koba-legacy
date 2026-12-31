@@ -150,7 +150,19 @@ defmodule Koba.LocalTest do
       ])
 
     {:os_pid, pid} = Port.info(port, :os_pid)
-    on_exit(fn -> System.cmd("kill", ["-TERM", "#{pid}"], stderr_to_stdout: true) end)
+
+    # The keeper ends the release, and the release writes one more line to its log. The folder of the test
+    # goes away after that, so the end of the keeper comes first.
+    on_exit(fn ->
+      System.cmd("kill", ["-TERM", "#{pid}"], stderr_to_stdout: true)
+
+      gone = fn ->
+        match?({_, 1}, System.cmd("kill", ["-0", "#{pid}"], stderr_to_stdout: true))
+      end
+
+      Enum.find(1..200, fn _ -> gone.() || Process.sleep(50) == :never end)
+    end)
+
     {port, pid}
   end
 

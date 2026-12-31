@@ -589,7 +589,13 @@ defmodule Koba.Work.Profiles do
   def optional_missing, do: Enum.filter(~w(gh rex git), &missing?/1)
 
   defp missing?(nil), do: false
-  defp missing?(program), do: System.find_executable(program) == nil
+
+  # The search path is the one that Koba gives to a program of a step, see `Koba.Work.environment/0`. So a
+  # program that only this path has is found, and a program that this path does not have is missing.
+  defp missing?(program) do
+    path = Koba.Work.environment() |> Map.new() |> Map.get("PATH", "")
+    :os.find_executable(String.to_charlist(program), String.to_charlist(path)) == false
+  end
 
   defp stale?(run, attempts) do
     current = Repo.get(Run, run.id)

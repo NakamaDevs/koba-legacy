@@ -187,6 +187,8 @@ defmodule Koba.SandboxQemuTest do
     File.rm_rf!(dir)
   end
 
+  # The task starts each program with `/usr/bin/sandbox-exec`, which only macOS has.
+  @tag :macos
   test "the CLI runs a synthetic adapter fixture without a guest", ctx do
     File.write!(ctx.config.qemu_img, """
     #!/bin/sh

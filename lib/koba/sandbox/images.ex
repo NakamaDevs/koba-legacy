@@ -18,13 +18,20 @@ defmodule Koba.Sandbox.Images do
 
   The guest has one PostgreSQL server for each port that the Compose file gives to the computer, with the
   same port, user, and password. `koba-services` in the guest starts them. A second call does nothing.
+
+  The guest has a user `koba` for the checks. The tools of mise are in the folder of this user, and
+  `koba-user` in the guest runs a command as this user. See `Koba.Sandbox.Machines.as_user/1`. An Ubuntu
+  guest gets the stable Git of the Git maintainers of Ubuntu, because the Git of a release can be old.
   """
 
   alias Koba.{Command, ServerMode, Work}
   alias Koba.Sandbox.{Engine, Smolvm}
 
   # A change of the script below makes each image new.
-  @script 1
+  @script 3
+  # The user of the checks in the guest.
+  @user "koba"
+  @git_key "F911AB184317630C59970973E363C90F8F1B6217"
   @compose ~w(compose.yaml compose.yml docker-compose.yaml docker-compose.yml)
   @name ~r/\A[a-z0-9][a-z0-9-]{0,120}\z/
 
@@ -338,20 +345,60 @@ defmodule Koba.Sandbox.Images do
     set -eu
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -q
-    apt-get install -y -q --no-install-recommends ca-certificates curl git build-essential unzip xz-utils perl
+    apt-get install -y -q --no-install-recommends ca-certificates curl
+    #{git()}
+    apt-get install -y -q --no-install-recommends git build-essential unzip xz-utils perl procps lsof jq
     #{database(inputs.postgres)}
     curl -fsSL https://mise.run | MISE_VERSION=#{mise} MISE_INSTALL_PATH=/usr/local/bin/mise sh
     printf '%s\\n' 'export MISE_YES=1' 'export LANG=C.UTF-8' \\
       'export PATH="$HOME/.local/share/mise/shims:$PATH"' > /etc/profile.d/koba.sh
+    #{user()}
+    cp -R "$HOME/image" /home/#{@user}/image
+    chown -R #{@user}:#{@user} /home/#{@user}/image
+    koba-user sh -eu <<'KOBA'
     . /etc/profile.d/koba.sh
     cd "$HOME/image"
-    MISE_TRUSTED_CONFIG_PATHS="$HOME/image" mise install
+    export MISE_TRUSTED_CONFIG_PATHS="$HOME/image"
+    mise install
     if command -v mix > /dev/null 2>&1; then
-      MISE_TRUSTED_CONFIG_PATHS="$HOME/image" mix local.hex --force > /dev/null
-      MISE_TRUSTED_CONFIG_PATHS="$HOME/image" mix local.rebar --force > /dev/null
+      mix local.hex --force > /dev/null
+      mix local.rebar --force > /dev/null
     fi
     mise cache clear > /dev/null 2>&1 || :
+    KOBA
     apt-get clean
+    """
+  end
+
+  # The checks do not run as `root`. `root` reads each file, so a check of a file that nobody can read
+  # gives another result there than on the computer of a developer. `koba-user` runs a command as the user
+  # of the checks, with the folder of this user as `$HOME`. The tools of mise are in that folder.
+  defp user do
+    """
+    id #{@user} > /dev/null 2>&1 || useradd --create-home --shell /bin/sh #{@user}
+    cat > /usr/local/bin/koba-user <<'KOBA'
+    #!/bin/sh
+    # Runs a command as the user of the checks.
+    exec setpriv --reuid=#{@user} --regid=#{@user} --init-groups \\
+      env HOME=/home/#{@user} USER=#{@user} LOGNAME=#{@user} "$@"
+    KOBA
+    chmod 755 /usr/local/bin/koba-user
+    """
+  end
+
+  # The Git of an Ubuntu release can be years old. For example, 24.04 has Git 2.43, which cannot make a
+  # repository with the format `reftable`. So an Ubuntu guest gets the stable Git of the Git maintainers of
+  # Ubuntu. The key of that package source has this fingerprint.
+  defp git do
+    """
+    if grep -q '^ID=ubuntu$' /etc/os-release; then
+      mkdir -p /etc/apt/keyrings
+      curl -fsSL 'https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x#{@git_key}' \\
+        -o /etc/apt/keyrings/git-core.asc
+      echo "deb [signed-by=/etc/apt/keyrings/git-core.asc] https://ppa.launchpadcontent.net/git-core/ppa/ubuntu \\
+    $(. /etc/os-release && echo "$VERSION_CODENAME") main" > /etc/apt/sources.list.d/git-core.list
+      apt-get update -q
+    fi
     """
   end
 

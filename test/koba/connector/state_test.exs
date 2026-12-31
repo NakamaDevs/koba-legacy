@@ -228,7 +228,12 @@ defmodule Koba.Connector.StateTest do
     assert read.() == one
     git!(context.app, ["worktree", "repair", ".worktrees/a"])
     assert length(String.split(git!(context.app, ~w(worktree list)), ".worktrees/a ")) == 3
-    assert read.() == one
+
+    # Git repairs the entries in the order of the file system, and the last one gets the folder. This order
+    # is not the same on macOS and on Linux. So the folder says which of the two branches it has now.
+    branch = String.trim(git!(Path.join(trees, "a"), ~w(symbolic-ref --short HEAD)))
+    assert branch in ~w(feat/a feat/b)
+    assert read.() == [%{"folder" => "work/app/.worktrees/a", "branch" => branch}]
   end
 
   test "K34-AC1 an empty line in the path of a worktree does not stop the other clones",

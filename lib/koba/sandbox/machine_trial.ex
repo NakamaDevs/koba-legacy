@@ -167,15 +167,18 @@ defmodule Koba.Sandbox.MachineTrial do
 
   # The task is `mise run NAME`, as `Koba.Work.StepsFile.task?/1` permits it. A login shell finds mise.
   defp test(slot, task, trial, limit) do
+    # In a machine from a prepared image, the revision and the tools belong to the user of the checks.
     words =
-      ["env", "PORT=#{trial.port}", "KOBA_SANDBOX_TRIAL=#{trial.id}"] ++
-        ["KOBA_SANDBOX_SEED=#{trial.conditions.seed}", "MISE_YES=1", "NO_COLOR=1"] ++
-        [
-          "sh",
-          "-lc",
-          ~s(cd "$HOME/work" && export MISE_TRUSTED_CONFIG_PATHS="$HOME/work" && exec "$@"),
-          "koba-trial" | String.split(task)
-        ]
+      Machines.as_user(
+        ["env", "PORT=#{trial.port}", "KOBA_SANDBOX_TRIAL=#{trial.id}"] ++
+          ["KOBA_SANDBOX_SEED=#{trial.conditions.seed}", "MISE_YES=1", "NO_COLOR=1"] ++
+          [
+            "sh",
+            "-lc",
+            ~s(cd "$HOME/work" && export MISE_TRUSTED_CONFIG_PATHS="$HOME/work" && exec "$@"),
+            "koba-trial" | String.split(task)
+          ]
+      )
 
     {time, result} = :timer.tc(fn -> Machines.command(slot, words, timeout: limit) end)
 

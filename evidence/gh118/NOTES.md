@@ -377,3 +377,89 @@ without a line. The image stays on the disk.
 - A step 9 of a real ticket of the real Koba. A test of the runner uses a false program in place of smolvm.
 - The same number of processors on the two sides, and a host without other work.
 - A repository with a list of hosts in `koba.json`, with a real machine.
+
+# Part 5: the complete tests in the machine of a ticket
+
+Date: 2026-12-30, the same Mac, smolvm 1.45.0. `Koba.Sandbox.TicketMachine.checks/4` ran each step with
+the real program, as in part 4. The database of Koba was a test database. No real ticket and no real Koba
+had a part in it. The revision was `1945657` with the change of this part, as a commit in a copy of the
+repository.
+
+## The causes, and where each one is corrected
+
+Part 4 named three causes. Two were right. The third was wrong: the whole seconds of `ps` on Linux do not
+fail a test. The watch of a command asks `lsof` for the ports of a command, and the guest had no `lsof`.
+With `lsof`, the tests of `command_watch_test.exs` and `watch_test.exs` pass with the code of
+`priv/work/claude.pl` as it was. So this file did not change.
+
+| Cause | Tests that failed | Correction |
+|---|---|---|
+| The check before a start of a step looked for `claude` in the search path of Koba, and not in the one of the step. The guest has no real `claude` | 78 and more: `runner_test.exs`, `flow/engine_test.exs`, `flow/queue_engine_test.exs`, `outage_test.exs`, `command_watch_test.exs` | Product code: `Koba.Work.Profiles` |
+| The user of the guest was `root` | Tests with a file that nobody can read | Image: a user `koba`, and `koba-user` runs each check as this user |
+| Git 2.43 of Ubuntu 24.04 has no `--ref-format=reftable` | 3 of `connector/state_test.exs` | Image: Git 2.56.1 from the package source of the Git maintainers of Ubuntu |
+| No `lsof` in the guest | `command_watch_test.exs`, `watch_test.exs` | Image: the package `lsof` |
+| No `jq` in the guest. `scripts/server/image.sh` needs it | 4 of `image_workflow_test.exs` | Image: the package `jq` |
+| The `pgrep -f` of Linux also finds the program that starts it. The one of macOS does not | 6 of `flow/engine_test.exs` | Test: `pgrep` starts directly |
+| The folder of a test went away before the keeper of the release had ended. The release then wrote one more line | 10 of `local_test.exs` | Test: the end of the keeper comes first |
+| `git worktree repair` works in the order of the file system, which is not the same on Linux | 1 of `connector/state_test.exs` | Test: the folder says which branch it has |
+| A reader of a session that finds an error ends after its answer. In the guest, this was before the join of the test | 1 of `session_live_test.exs` | Test: the end of the reader also ends the wait |
+| `docker compose config`. The guest has no Docker | 5 of `server_files_test.exs` | Tag `docker`: a computer without `docker` does not run them |
+| `/usr/bin/sandbox-exec`, which only macOS has | 1 of `sandbox_qemu_test.exs` | Tag `macos`: another system does not run it |
+
+The numbers of failed tests come from runs of these files in the guest, and not from one complete run.
+
+## The image
+
+- Inputs: as in part 3, and the build script 3. Key: `15ffc1daa77e6698`.
+- New in the guest: the user `koba` (number 1001) with the tools of mise in its folder, `koba-user`, Git
+  2.56.1, `lsof`, `jq` and `procps`.
+- File: `~/.koba/images/nakamadevs-koba-15ffc1daa77e6698.smolmachine`, 437965553 bytes (418 MiB). The two
+  older images of this repository are removed.
+
+| Measure | Number |
+|---|---|
+| Build of the image: machine, setup, pack, removal of the machine | 113 s |
+| Folder of the machine of the build on the host | 1.46 GB |
+
+## All checks of the repository, in the machine of the ticket
+
+The machine had 4 processors and 4096 MiB. The host has 10 cores, and other work used it at the same time:
+its load average was 15 to 26. The first column is a new machine without packages and without build files,
+with a revision that still had two of the test faults of the table. The second column is the same machine
+after its sleep, with the last revision. The times of the host are the 6 last complete runs of
+`scripts/test_run.pl 3` in the checkout, from `tmp/test-history.jsonl`, with the same other work.
+
+| Check | New machine | Same machine, next step | On the host |
+|---|---|---|---|
+| `checks:setup` | 116 s, status 0 | 3 s, status 0 | |
+| `checks:secrets` | 1 s, status 0 | 2 s, status 0 | |
+| `checks:static`, with the compile | 101 s, status 0 | 2 s, status 0 | |
+| `checks:assets` | 2 s, status 0 | 1 s, status 0 | |
+| `checks:test` | 465 s, status 2: 2 failed tests | 465 s, status 0 | 1001 s to 1128 s |
+| `checks:specs` | status 1 | status 1 | |
+| The complete step of Koba | 824 s, with the build of the image | 483 s | |
+
+- The last run of `checks:test` had 2252 tests: 2246 passed, 0 failed, and 6 were excluded. The three parts
+  took 346 s, 260 s and 463 s.
+- The 6 excluded tests are the 5 of `server_files_test.exs` with the tag `docker` (K37-AC1, two of K37-AC6,
+  K37-AC7, K37-AC18) and the one of `sandbox_qemu_test.exs` with the tag `macos`, "the CLI runs a synthetic
+  adapter fixture without a guest".
+- `checks:specs` does not pass in the guest. K37-AC1, K37-AC6 and K37-AC7 have no proof there, because
+  their tests are excluded. K37-AC18 has another test that passed. The script also names K97-AC4, which has
+  no test with its identifier in the repository.
+- The used disk in the guest was 2.0 GB, of this 317 MB of build files and 126 MB of packages. The used
+  memory after the run was 322 MB.
+- The folder of the machine on the host, asleep after the last run, was 5.8 GB with the saved memory.
+
+At the end, `smolvm machine ls` had no machine, `work_environments` had no line, and Koba found no machine
+without a line. The newest image stays on the disk.
+
+## Not measured in part 5
+
+- `mise run verify` as one command in a machine.
+- A complete run of the tests on the host for the same revision, at the same time, and a host without other
+  work. The times of the host are older runs of other revisions.
+- The same number of processors on the two sides.
+- A step 9 of a real ticket of the real Koba.
+- smolvm keeps an extracted copy of each image in its cache. The copies of the two removed images are
+  still there.

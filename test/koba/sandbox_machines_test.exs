@@ -214,8 +214,18 @@ defmodule Koba.SandboxMachinesTest do
     assert_received {:command,
                      ["tart", "set", "koba-repo-gh-1-1", "--cpu", "2", "--memory", "1024"], _}
 
-    assert_received {:command, ["tart", "exec", "koba-repo-gh-1-1", "env", "PORT=30000" | words],
-                     _}
+    assert_received {:command,
+                     [
+                       "tart",
+                       "exec",
+                       "koba-repo-gh-1-1",
+                       "sh",
+                       "-c",
+                       _,
+                       "koba",
+                       "env",
+                       "PORT=30000" | words
+                     ], _}
 
     assert Enum.take(words, -3) == ~w(mise run verify)
     assert_received {:command, ["tart", "stop", "koba-repo-gh-1-1"], _}
@@ -337,7 +347,19 @@ defmodule Koba.SandboxMachinesTest do
             end
 
           # A check command of a step that fails.
-          ["smolvm", "machine", "exec", "--name", _name, "--", "env" | rest] ->
+          [
+            "smolvm",
+            "machine",
+            "exec",
+            "--name",
+            _name,
+            "--",
+            "sh",
+            "-c",
+            _,
+            "koba",
+            "env" | rest
+          ] ->
             if List.last(rest) =~ ~r/fails|checks:setup/,
               do: {"the check failed", 3},
               else: {"passed", 0}
@@ -630,6 +652,10 @@ defmodule Koba.SandboxMachinesTest do
       assert script =~ "pg_createcluster 18 p54392 --port 54392"
       assert script =~ "ALTER USER postgres PASSWORD 'secret_1'"
       assert script =~ "mise install"
+      # The tools belong to the user of the checks, and Git is not the old one of the base image.
+      assert script =~ "useradd --create-home --shell /bin/sh koba"
+      assert script =~ ~r/^koba-user sh -eu <<'KOBA'\n(?:.*\n)*?mise install\n/m
+      assert script =~ "git-core/ppa"
       refute script =~ "PASSWORD '$"
       assert_receive {:smolvm, ["smolvm", "machine", "stop", "--name", ^build], _}
       assert_receive {:smolvm, ["smolvm", "pack", "create", "--from-vm", ^build, "-o", _], _}
@@ -765,10 +791,16 @@ defmodule Koba.SandboxMachinesTest do
                          "--",
                          "sh",
                          "-c",
+                         user,
+                         "koba",
+                         "sh",
+                         "-c",
                          guest
                        ] ++
                          ["koba", ^revision], _}
 
+      # The user of the checks owns the revision, and not `root`.
+      assert user =~ ~s(exec koba-user "$@")
       assert guest =~ "git index-pack --stdin"
       assert_received {:input, true}
 
@@ -836,8 +868,12 @@ defmodule Koba.SandboxMachinesTest do
       refute "--net" in hosts
 
       assert_received {:smolvm,
-                       ["smolvm", "machine", "exec", "--name", ^name, "--", "env", "MISE_YES=1"] ++
-                         ["NO_COLOR=1", "sh", "-lc", _, "koba", "apps/web", "npm test"], _}
+                       ["smolvm", "machine", "exec", "--name", ^name, "--", "sh", "-c", user] ++
+                         ["koba", "env", "MISE_YES=1", "NO_COLOR=1", "sh", "-lc", _, "koba"] ++
+                         ["apps/web", "npm test"], _}
+
+      # A check does not run as `root`.
+      assert user =~ ~s(exec koba-user "$@")
 
       assert_received {:smolvm, ["smolvm", "machine", "pause", "--name", ^name], _}
       assert Work.get(run.id).message == "Koba runs 2 checks in the machine #{name}."
