@@ -96,10 +96,13 @@ defmodule KobaWeb.Guard do
   end
 
   defp needs_origin?(%{path_info: ["live" | _]}), do: true
+  defp needs_origin?(%{path_info: ["mado", "socket" | _]}), do: true
   defp needs_origin?(conn), do: program?(conn) and conn.method != "GET"
 
+  # The socket of the interface Mado is a program as `live` is. See `docs/specs/k102-mado-a2ui.md`.
+  defp program?(%{path_info: ["mado", "socket" | _]}), do: true
   defp program?(conn), do: List.first(conn.path_info) in @programs
-  defp page?(conn), do: List.first(conn.path_info) not in ["phoenix" | @programs]
+  defp page?(conn), do: not program?(conn) and List.first(conn.path_info) != "phoenix"
 
   defp find(conn, settings) do
     id = fetch_cookies(conn).cookies[SignIn.cookie()]

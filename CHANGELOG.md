@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- Koba speaks A2UI for Mado, a Flutter interface. The address `/mado/socket` sends the screens and takes each press.
+  Each request is a conversation that Koba keeps. "More" reaches each action and each page. The contract is
+  `docs/mado.md` (K102, #239).
+
 ## [0.33.0] - 2026-12-30
 
 ### Added

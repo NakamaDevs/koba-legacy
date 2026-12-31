@@ -32,6 +32,9 @@ defmodule KobaWeb.Endpoint do
   # Before all other plugs, because a request of the API has a key. See `KobaWeb.Api`.
   plug KobaWeb.Api
 
+  # The interface Mado: one WebSocket and the files of its client. See `KobaWeb.Mado`.
+  plug KobaWeb.Mado
+
   # Serve at "/" the static files from "priv/static" directory.
   #
   # When code reloading is disabled (e.g., in production),

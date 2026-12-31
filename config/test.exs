@@ -79,3 +79,6 @@ config :koba, tart_installed: false, smolvm_installed: false
 
 # No test looks at the free memory or the free disk of the computer before it makes a machine.
 config :koba, :machine_free, %{}
+
+# The interface Mado asks no model in a test. A test gives its own function. See `Koba.Mado.Choose`.
+config :koba, :mado_model, false

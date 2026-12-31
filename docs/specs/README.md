@@ -69,6 +69,7 @@ earlier one then names it.
 | [K90](k90-one-true-state.md) | Show one true state for each ticket | [#112](https://github.com/NakamaDevs/koba/issues/112), [#39](https://github.com/NakamaDevs/koba/issues/39) | Not decided |
 | [K97](k97-step-8-without-the-two-failures.md) | Keep step 8 free of two known failures | [#164](https://github.com/NakamaDevs/koba/issues/164) | `v0.32.5` |
 | [K100](k100-release-timeline.md) | Show a timeline of releases with the tickets of each one | [#151](https://github.com/NakamaDevs/koba/issues/151), [#185](https://github.com/NakamaDevs/koba/issues/185) | `v0.32.4`, in work |
+| [K102](k102-mado-a2ui.md) | Speak A2UI, so the client Mado can be the whole interface | None yet | Not decided |
 
 ## Not written yet
 
