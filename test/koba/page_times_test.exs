@@ -78,9 +78,13 @@ defmodule Koba.PageTimesTest do
     metrics = Metrics.read(@now)
     assert metrics.now.page == %{requests: 4, mean_ms: 50, slowest_ms: 100}
     assert metrics.before.page == %{requests: 1, mean_ms: 300, slowest_ms: 300}
-    assert metrics.now.cost == 4.0
+
+    # The number has only the dollars that an API key pays, and no try here has such a record (#168).
+    assert metrics.now.cost == nil
+    assert metrics.now.use == "$4.00 at API prices, what pays: not known"
     # An attempt without a cost is no record of a cost of 0.
     assert metrics.before.cost == nil
+    assert metrics.before.use == nil
 
     page = page(metrics)
     assert text(page, "number-latency") =~ "50 ms Slowest: 100 ms, 4 pages Before: 300 ms"

@@ -328,8 +328,10 @@ defmodule KobaWeb.SettingsLive do
             <dd>{@setting.heavy_steps || "The default of Koba"}</dd>
             <dt class="text-muted-foreground">Limit of the load</dt>
             <dd>{@setting.load_limit || "The default of Koba"}</dd>
-            <dt class="text-muted-foreground">Cost of one day</dt>
-            <dd>{if @setting.day_cost, do: "$#{@setting.day_cost}", else: "No limit"}</dd>
+            <dt class="text-muted-foreground">Cost of one day, at API prices</dt>
+            <dd>
+              {if @setting.day_cost, do: "$#{@setting.day_cost} at API prices", else: "No limit"}
+            </dd>
             <dt class="text-muted-foreground">Queue</dt>
             <dd>{@setting.queue}</dd>
             <dt class="text-muted-foreground">Steps with a model of their own</dt>

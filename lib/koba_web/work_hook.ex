@@ -404,6 +404,12 @@ defmodule KobaWeb.WorkHook do
   defp event("work-continue", %{"run" => id} = params, socket),
     do: finished(socket, Work.Pause.continue(Work.get(id), params["text"]), "The agent goes on.")
 
+  # The run waits for a correction of the review of the runs. See `Koba.RunsReview.Hold`.
+  defp event("work-continue-held", %{"id" => id}, socket) do
+    result = Koba.RunsReview.Hold.continue(Work.get(id))
+    finished(socket, result, "The run goes on without the correction.")
+  end
+
   defp event("work-pause-all", _params, socket) do
     results = Work.Pause.pause_all()
     refused = for {run, {:error, text}} <- results, do: "#{run.repository}##{run.number}: #{text}"

@@ -213,8 +213,9 @@ defmodule Koba.ApiTest do
     run =
       run!(1, [mode: "steps", cost: 1.75, step: 7], [
         {1, "program", "done", said("The ticket has a text.") ++ [worked: 2]},
-        {3, "claude", "failed", [worked: 300, cost: 0.5, old: true]},
-        {3, "claude", "done", said("Two criteria.") ++ [worked: 400, cost: 0.75]},
+        {3, "claude", "failed", [worked: 300, cost: 0.5, old: true, payment: "API key"]},
+        {3, "claude", "done",
+         said("Two criteria.") ++ [worked: 400, cost: 0.75, payment: "API key"]},
         {7, "claude", "working", [worked: 60, cost: 0.5]}
       ])
 
@@ -226,7 +227,8 @@ defmodule Koba.ApiTest do
              "step" => 7,
              "started_at" => "2026-12-26T10:00:00Z",
              "finished_at" => nil,
-             "cost" => 1.75
+             # Only the dollars that an API key pays. The try of step 7 has no record of its payment (#168).
+             "cost" => 1.25
            } = answer["run"]
 
     assert Enum.map(answer["run"]["steps"], & &1["number"]) == Enum.to_list(1..20)
@@ -240,12 +242,20 @@ defmodule Koba.ApiTest do
              "decisions" => [%{"text" => "Use CSV", "reason" => "The users have CSV files"}],
              "seconds" => 700,
              "cost" => 1.25,
-             "use" => "$1.25 at API prices, what pays: not known"
+             "use" => "$1.25, an API key pays"
            }
 
     assert %{"state" => "not_needed", "tries" => 0, "seconds" => 0} = step(answer, 2)
-    assert %{"state" => "working", "summary" => nil, "tries" => 1} = step(answer, 7)
-    assert %{"state" => "later", "cost" => +0.0} = step(answer, 8)
+
+    assert %{
+             "state" => "working",
+             "summary" => nil,
+             "tries" => 1,
+             "cost" => nil,
+             "use" => "$0.50 at API prices, what pays: not known"
+           } = step(answer, 7)
+
+    assert %{"state" => "later", "cost" => nil} = step(answer, 8)
   end
 
   test "K29-AC7 no run, a run without separate steps, and two runs" do
@@ -262,7 +272,8 @@ defmodule Koba.ApiTest do
     run!(3, [mode: "steps"], [{1, "program", "done", []}])
 
     assert %{"run" => nil, "earlier_runs" => [], "questions" => []} = ticket(1)
-    assert %{"run" => %{"steps" => nil, "cost" => 0.25}, "earlier_runs" => []} = ticket(2)
+    # A run without a record of its payment has no number of dollars, only the text (#168).
+    assert %{"run" => %{"steps" => nil, "cost" => nil}, "earlier_runs" => []} = ticket(2)
 
     answer = ticket(3)
     assert length(answer["run"]["steps"]) == 20
@@ -272,7 +283,7 @@ defmodule Koba.ApiTest do
                "state" => "stopped",
                "started_at" => "2026-12-25T10:00:00Z",
                "finished_at" => "2026-12-25T11:00:00Z",
-               "cost" => 2.0,
+               "cost" => nil,
                # The text of the pages: money only with its payment (#168).
                "use" => "$2.00 at API prices, what pays: not known"
              }

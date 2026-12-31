@@ -380,7 +380,7 @@ defmodule Koba.Work.Next do
 
       last.kind == "program" and limit != nil and spent >= limit ->
         {:ask, :failure, last.step,
-         "#{text} The corrections of this ticket cost $#{Float.round(spent / 1, 2)}, and the limit is $#{limit}."}
+         "#{text} The corrections of this ticket cost $#{Float.round(spent / 1, 2)} at API prices, and the limit is $#{limit}."}
 
       last.kind == "program" ->
         {:fix, last.step}

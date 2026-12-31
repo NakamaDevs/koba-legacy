@@ -126,6 +126,8 @@
 
 ### Fixed
 
+- A draft of the review of the runs from before the correction shows tokens and no dollars when a subscription pays, the number "cost" of the API has only the dollars that an API key pays, and each limit in dollars says "at API prices" (#168)
+- When the review of the runs says that a cause makes the active runs wrong, Koba holds the runs of that repository between two steps, says why and for which ticket, and continues them when the correction is done. The button "Continue without the correction" and the action `continue_held` continue one run before that (#168)
 - The checks in a machine run as the user `koba` and not as `root`, and the image of a repository has a newer Git, `lsof` and `jq`. The complete tests of this repository pass in a machine (#118)
 - Koba looks for the program of a headless step in the search path of the step, and not in its own (#118)
 - A test that needs Docker or macOS has a tag, and a computer without it does not run the test (#118)

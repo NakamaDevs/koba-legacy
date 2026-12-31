@@ -297,7 +297,7 @@ defmodule Koba.QueueTest do
     Queue.start()
     assert Queue.cost() == 4.5
     assert started() == []
-    assert text(a) == "Waits, because the cost of today is at its limit of $4.50"
+    assert text(a) == "Waits, because the cost of today at API prices is at its limit of $4.50"
     Work.save_setting(day_cost: 5.0)
     assert started() == ["one#1"]
     # The settings of the page stay.

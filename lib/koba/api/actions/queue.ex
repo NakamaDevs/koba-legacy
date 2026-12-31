@@ -73,7 +73,8 @@ defmodule Koba.Api.Actions.Queue do
     %{
       queue: view.state,
       text: Queue.state_text(view),
-      cost_today: view.cost,
+      cost_today_at_api_prices: view.cost,
+      use_today: view.use,
       cost_limit: view.limit,
       waits:
         for(

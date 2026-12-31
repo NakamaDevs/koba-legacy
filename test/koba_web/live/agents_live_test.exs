@@ -53,6 +53,85 @@ defmodule KobaWeb.AgentsLiveTest do
     assert has_element?(view, "#agent [data-work-state=stopped]")
   end
 
+  test "#168 a run that waits for a correction says so, and the owner continues it", %{
+    conn: conn,
+    root: root
+  } do
+    File.write!(Path.join(root, "hold"), "")
+    now = DateTime.utc_now(:second)
+
+    # The review made ticket 12 for a cause that makes the active runs wrong.
+    Koba.Repo.insert!(%Koba.RunsReview.Group{
+      key: "held1",
+      kind: "failure",
+      repository: "example/repo",
+      step: 9,
+      title: "Step 9 fails again and again",
+      cause: "repository",
+      state: "ticket",
+      hold: true,
+      first_at: now,
+      last_at: now,
+      updated_at: now,
+      ticketed_at: now
+    })
+
+    plan =
+      Koba.Repo.insert!(%Koba.Planner.Plan{
+        repository: "example/repo",
+        prompt: "Synthetic",
+        state: "ready",
+        source: "runs:held1",
+        created_at: now
+      })
+
+    Koba.Repo.insert!(%Koba.Planner.Item{
+      plan_id: plan.id,
+      position: 1,
+      title: "Synthetic",
+      spec: "",
+      plan_text: "",
+      state: "todo",
+      number: "12"
+    })
+
+    run =
+      Koba.Repo.insert!(%Work.Run{
+        id: Ecto.UUID.generate(),
+        repository: "example/repo",
+        number: "1",
+        title: "Synthetic",
+        place: "headless",
+        mode: "steps",
+        clone: root,
+        folder: ".",
+        branch: "main",
+        state: "starting",
+        step: 7,
+        started_at: now,
+        changed_at: now
+      })
+
+    reason = Work.Queue.hold(run, 7, [], "program")
+    text = Work.Queue.step_text(7, reason)
+    Work.update(run, held: "correction", queued_at: DateTime.utc_now(), message: text)
+
+    # Queue & runs says why the run waits and for which ticket, and it has the button.
+    {:ok, view, _} = live(conn, ~p"/agents")
+    assert has_element?(view, "[data-run='#{run.id}']", "waits for the correction of ticket 12")
+    assert has_element?(view, "#continue-held-#{run.id}", "Continue without the correction")
+
+    # The page of the ticket says the same.
+    {:ok, view, _} = live(conn, ~p"/tickets/example/repo/1")
+    assert has_element?(view, "#run-held", "This run waits for a correction")
+    assert render(view) =~ "waits for the correction of ticket 12 of example/repo"
+
+    view |> element("#continue-held") |> render_click()
+    assert render(view) =~ "The run goes on without the correction."
+    assert Koba.Repo.get!(Koba.RunsReview.Group, "held1").continued == [run.id]
+    assert Work.Queue.hold(Work.get(run.id), 7, [], "program") == nil
+  end
+
   test "K46-AC13 K61-AC4 K61-AC5 K61-AC7 capacity and execution settings", %{conn: conn} do
     now = DateTime.utc_now()
 

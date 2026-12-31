@@ -19,6 +19,7 @@ defmodule Koba.ApiActionsTest do
     {"say", ~w(work/work-say)},
     {"pause", ~w(work/work-pause)},
     {"continue", ~w(work/work-continue)},
+    {"continue_held", ~w(work/work-continue-held)},
     {"pause_all", ~w(work/work-pause-all)},
     {"continue_all", ~w(work/work-continue-all)},
     {"set_aside", ~w(work/work-aside)},

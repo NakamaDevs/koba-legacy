@@ -106,6 +106,7 @@ defmodule Koba.RunsReview do
     now = DateTime.utc_now(:second)
     since = looked_at()
     usage = Usage.read()
+    refresh_drafts()
     Program.keep(run, %{"usage" => usage, "since" => since && DateTime.to_iso8601(since)})
 
     case Program.step(run, "read", fn _ -> read(since, now) end) do
@@ -269,8 +270,8 @@ defmodule Koba.RunsReview do
     {:ok, "#{length(groups)} groups repeat", groups}
   end
 
-  # The tickets that this review made. Their runs make no group, so the review has no loop.
-  defp own do
+  @doc "The tickets that this review made. Their runs make no group, so the review has no loop."
+  def own do
     Repo.all(
       from i in Item,
         join: p in Plan,
@@ -309,6 +310,8 @@ defmodule Koba.RunsReview do
               proof: String.slice(answer["proof"] || "", 0, 1_000),
               sure: answer["sure"],
               judged_count: group.count,
+              # Only the word `true` of the judge holds a run. See `Koba.RunsReview.Hold`.
+              hold: answer["holds_runs"] == true,
               cause_key: cause_key(group, answers, new ++ known)
             )
           end
@@ -416,6 +419,8 @@ defmodule Koba.RunsReview do
 
             case ticket(group, others) do
               {:ok, text} ->
+                text = text <> hold_text(group, others)
+
                 change(group,
                   state: "ticket",
                   note: text,
@@ -442,6 +447,18 @@ defmodule Koba.RunsReview do
       end)
 
     {:ok, if(made == 1, do: "1 new ticket", else: "#{made} new tickets")}
+  end
+
+  # What the page says when the cause holds the active runs. See `Koba.RunsReview.Hold`.
+  defp hold_text(group, others) do
+    case for(%{hold: true, repository: name} <- [group | others], uniq: true, do: name) do
+      [] ->
+        ""
+
+      names ->
+        " This cause makes the active runs wrong. Koba holds the runs of #{Enum.join(names, ", ")} " <>
+          "between two steps, and it continues them when the correction is done."
+    end
   end
 
   @doc "The key of the plan that has the ticket of a group. The groups with one cause have one key."
@@ -528,11 +545,45 @@ defmodule Koba.RunsReview do
   defp target(group), do: group.repository
 
   @doc """
-  The use of the sessions of a group as a text. Only an API key pays real dollars. With a subscription, and when
-  Koba does not know what pays, the price of the API is no money of the owner, so the text has the tokens.
+  The use of the sessions of a group as a text. `Koba.RunsReview.Usage.cost_text/1` decides it, as on each
+  page: only an API key pays real dollars, and a subscription has tokens.
   """
-  def use_text(data, "API key"), do: "$#{data["cost"] || 0} of sessions"
-  def use_text(data, _payment), do: "#{data["tokens"] || 0} tokens of sessions"
+  def use_text(data, payment),
+    do: "the sessions used " <> Usage.cost_text([{payment, data["cost"], data["tokens"]}])
+
+  @use ~r/( seconds of work, )[^\n]*?(, in the last \d+ days\.)/
+
+  @doc """
+  Writes the use of the sessions again in each draft of the review that is not a ticket yet. A draft keeps
+  its text from the look that made it, so it can have the price of the API as money from a time when Koba
+  did not know that a subscription pays (#168). Only the part with the use changes.
+  """
+  def refresh_drafts do
+    groups = Repo.all(from g in Group, where: g.kind != "simplification")
+    plans = Source.plans(groups |> Enum.map(&plan_key/1) |> Enum.uniq())
+
+    for {key, list} <- Enum.group_by(groups, &plan_key/1),
+        plan = plans[key],
+        %{state: "draft", number: nil} = item <- [plan && Source.item(plan)] do
+      spec =
+        Enum.reduce(list, item.spec, fn group, spec ->
+          start =
+            if "runs:" <> group.key == key,
+              do: "Before the correction: ",
+              else: "Also step #{group.step}: "
+
+          use = use_text(group.data, group.data["payment"])
+
+          String.replace(spec, ~r/#{Regex.escape(start)}[^\n]*?in the last \d+ days\./, fn line ->
+            Regex.replace(@use, line, fn _, before, later -> before <> use <> later end)
+          end)
+        end)
+
+      if spec != item.spec, do: item |> Ecto.Changeset.change(spec: spec) |> Repo.update!()
+    end
+
+    :ok
+  end
 
   @doc "The source of a group for `Koba.Planner.Source`. A private repository gives no name and no text to another one."
   def source(group, target, others \\ [])
@@ -633,6 +684,8 @@ defmodule Koba.RunsReview do
 
     if line do
       Queue.move(line.id, :next)
+
+      # The runs that wait for this correction are at their step boundary at the next look of the queue.
       {:ok, "Ticket #{item.number} is in the first place of the queue."}
     else
       {:ok, "Ticket #{item.number} exists. An agent works on it, or it had a run."}
@@ -678,7 +731,8 @@ defmodule Koba.RunsReview do
       row.step == group.step and
         String.downcase(row.repository) == String.downcase(group.repository)
 
-  defp corrected_at(group) do
+  @doc "When the run of the ticket of a group was done, or nil while the correction is open."
+  def corrected_at(group) do
     with %{} = plan <- Source.plan(plan_key(group)),
          %{number: "" <> number} <- Source.item(plan),
          %{finished_at: %DateTime{} = time} <-

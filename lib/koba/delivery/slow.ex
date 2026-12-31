@@ -164,8 +164,9 @@ defmodule Koba.Delivery.Slow do
       second_try: second_try(timed),
       corrections: sum(for {%{kind: "fix"}, seconds} <- timed, do: seconds),
       small_on_large: small_on_large(attempts),
-      cost: attempts |> Enum.map(& &1.cost) |> Enum.sum() |> Float.round(2),
-      # One function decides this text: a subscription shows tokens, and never money (#168).
+      # Only the dollars that an API key pays. One function decides this number and the text: a subscription
+      # shows tokens, and never money (#168).
+      cost: attempts |> Usage.parts() |> Usage.dollars(),
       use: attempts |> Usage.parts() |> Usage.cost_text()
     }
   end
@@ -240,7 +241,7 @@ defmodule Koba.Delivery.Slow do
       %{
         attempts: length(list),
         steps: list |> Enum.map(& &1.step) |> Enum.uniq() |> Enum.sort(),
-        cost: list |> Enum.map(& &1.cost) |> Enum.sum() |> Float.round(2),
+        cost: list |> Usage.parts() |> Usage.dollars(),
         use: list |> Usage.parts() |> Usage.cost_text(),
         seconds: sum(for attempt <- list, seconds = seconds(attempt), do: seconds)
       }

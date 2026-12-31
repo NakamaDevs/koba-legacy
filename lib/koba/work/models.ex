@@ -181,8 +181,9 @@ defmodule Koba.Work.Models do
           attempt.state not in ~w(failed stopped) and corrected?(attempt, later)
         end),
       seconds: attempts |> Enum.map(& &1.worked) |> Enum.sum(),
-      cost: attempts |> Enum.map(& &1.cost) |> Enum.sum(),
-      # One function decides this text: a subscription shows tokens, and never money (#168).
+      # Only the dollars that an API key pays. One function decides this number and the text: a subscription
+      # shows tokens, and never money (#168).
+      cost: Usage.dollars(parts, account),
       use: Usage.cost_text(parts, account),
       use_of_a_try: parts |> Usage.each(length(attempts)) |> Usage.cost_text(account)
     }

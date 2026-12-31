@@ -24,13 +24,14 @@ defmodule Koba.RunsReview.Judge do
         "type" => "array",
         "items" => %{
           "type" => "object",
-          "required" => ["key", "cause", "proof", "sure", "same_as"],
+          "required" => ["key", "cause", "proof", "sure", "same_as", "holds_runs"],
           "properties" => %{
             "key" => %{"type" => "string"},
             "cause" => %{"type" => "string", "enum" => @causes},
             "proof" => %{"type" => "string"},
             "sure" => %{"type" => "string", "enum" => ["low", "medium", "high"]},
-            "same_as" => %{"type" => "string"}
+            "same_as" => %{"type" => "string"},
+            "holds_runs" => %{"type" => "boolean"}
           }
         }
       }
@@ -63,6 +64,10 @@ defmodule Koba.RunsReview.Judge do
   the same root cause, give the key of that other group. For groups of <data> with one cause, give the key of
   the first of them in each of the others. Otherwise give an empty text. The same kind of cause is not enough:
   the defect must be the same one.
+
+  "holds_runs": true only when the evidence shows that each run of this repository that goes on now fails or
+  gives a wrong result because of this cause, until the cause is corrected. Then the runs wait for the
+  correction. In each other case, and when you are not sure, give false.
 
   Use only the evidence. Return each key one time. Do not repeat tokens or paths of a computer.
   """

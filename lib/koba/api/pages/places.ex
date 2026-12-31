@@ -253,8 +253,13 @@ defmodule Koba.Api.Pages.Places do
        {"plans",
         Size.part(plans, fn plan ->
           plan
-          |> Map.take([:id, :repository, :prompt, :state, :message, :cost, :created_at])
-          |> Map.put(:items, length(plan.items))
+          |> Map.take([:id, :repository, :prompt, :state, :message, :created_at])
+          # The session of the planner has no record of its payment. Only an API key gives dollars (#168).
+          |> Map.merge(%{
+            cost: Koba.RunsReview.Usage.dollars([{nil, plan.cost, nil}]),
+            use: if(plan.cost > 0, do: Koba.RunsReview.Usage.cost_text([{nil, plan.cost, nil}])),
+            items: length(plan.items)
+          })
         end)},
        {"items",
         Size.part(items, fn {plan, item} ->
@@ -296,7 +301,9 @@ defmodule Koba.Api.Pages.Places do
       server: server?,
       queue: queue && Queue.state_text(queue),
       queue_capacity: queue && queue.capacity,
-      queue_cost_today: queue && queue.cost,
+      # The limit of one day counts the price of the API, also when a subscription pays (#168).
+      queue_cost_today_at_api_prices: queue && queue.cost,
+      queue_use_today: queue && queue.use,
       queue_cost_limit: queue && queue.limit,
       # The interruptions, the recoveries, and the oldest waits. See `Koba.Work.Metrics`.
       numbers: if(!server?, do: Koba.Work.Metrics.read()),

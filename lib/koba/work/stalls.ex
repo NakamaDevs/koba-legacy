@@ -118,6 +118,9 @@ defmodule Koba.Work.Stalls do
     for run <- runs, stall <- of_run(run, last[run.id], asked[run.id], now), do: stall
   end
 
+  # A run that waits for a correction of the review has a known reason and a known end. It is no stall (#168).
+  defp of_run(%{held: "correction"}, _attempt, _asked, _now), do: []
+
   defp of_run(run, attempt, asked, now) do
     held(run, now) ++ if(attempt, do: of_attempt(run, attempt, asked, now), else: [])
   end

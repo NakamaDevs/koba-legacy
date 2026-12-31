@@ -109,6 +109,31 @@ defmodule KobaWeb.StoryComponents do
         <span class="text-sm">{sentence(state(@run, @phase), @until)}</span>
       </div>
 
+      <.alert
+        :if={@run.held == "correction" && @run.queued_at && !@run.finished_at && !@run.pause}
+        id="run-held"
+      >
+        <.lucide name="lucide-clock" />
+        <.alert_title>This run waits for a correction</.alert_title>
+        <.alert_description class="space-y-3">
+          <p class="wrap-anywhere">
+            The review of the runs found a cause that makes this run wrong. Koba continues the run by
+            itself when the correction is done. The text below names the ticket of the correction.
+          </p>
+          <.button
+            :if={@work.allowed?}
+            id="continue-held"
+            size="sm"
+            variant="outline"
+            phx-click="work-continue-held"
+            phx-value-id={@run.id}
+            phx-disable-with="Continues…"
+          >
+            <.lucide name="lucide-play" class="mr-2" /> Continue without the correction
+          </.button>
+        </.alert_description>
+      </.alert>
+
       <.alert :if={@run.pause && !@run.finished_at} id="run-paused">
         <.lucide name="lucide-circle-pause" />
         <.alert_title>

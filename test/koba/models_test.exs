@@ -145,8 +145,16 @@ defmodule Koba.ModelsTest do
     rows = Models.report()
     row = fn key, model -> Enum.find(rows, &(&1.key == key and &1.model == model)) end
 
-    assert %{runs: 1, tries: 1, failed: 1, corrected: 0, seconds: 60, cost: 0.25} =
-             row.("2", "claude-haiku-4-5")
+    # No try has a record of its payment, so the number has no dollars, and the text says it (#168).
+    assert %{
+             runs: 1,
+             tries: 1,
+             failed: 1,
+             corrected: 0,
+             seconds: 60,
+             cost: nil,
+             use: "$0.25 at API prices, what pays: not known"
+           } = row.("2", "claude-haiku-4-5")
 
     assert %{runs: 1, tries: 1, failed: 0, corrected: 0} = row.("2", "claude-opus-4-8")
     assert %{failed: 0, corrected: 1, seconds: 600} = row.("7", "claude-opus-4-8")

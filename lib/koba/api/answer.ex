@@ -210,16 +210,20 @@ defmodule Koba.Api.Answer do
   defp run([run | _], story),
     do: run |> run() |> Map.put(:steps, story && Enum.map(story.steps, &step/1))
 
-  # `use` is the text that the pages show: tokens for a subscription, and dollars for an API key (#168).
+  # `use` is the text that the pages show: tokens for a subscription, and dollars for an API key. `cost` has
+  # only the dollars that an API key pays, and it is nil when a subscription pays (#168).
   defp short(run) do
+    {use, cost} = Koba.RunsReview.Usage.run_use(run)
+
     run
-    |> Map.take([:state, :started_at, :finished_at, :cost])
-    |> Map.put(:use, Koba.RunsReview.Usage.run_text(run))
+    |> Map.take([:state, :started_at, :finished_at])
+    |> Map.merge(%{cost: cost, use: use})
   end
 
   # Each try used its time and its cost, also a try that does not count any more.
   defp step(step) do
     tries = Enum.map(step.tries, &elem(&1, 1))
+    parts = Koba.RunsReview.Usage.parts(tries)
 
     %{
       number: step.number,
@@ -230,8 +234,9 @@ defmodule Koba.Api.Answer do
       tries: length(tries),
       decisions: for(d <- step.decisions, do: %{text: clean(d.text), reason: clean(d.reason)}),
       seconds: tries |> Enum.map(& &1.worked) |> Enum.sum(),
-      cost: tries |> Enum.map(& &1.cost) |> Enum.sum() |> Kernel.*(1.0),
-      use: tries |> Koba.RunsReview.Usage.parts() |> Koba.RunsReview.Usage.cost_text()
+      # Only the dollars that an API key pays (#168).
+      cost: Koba.RunsReview.Usage.dollars(parts),
+      use: Koba.RunsReview.Usage.cost_text(parts)
     }
   end
 

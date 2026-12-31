@@ -424,6 +424,20 @@ defmodule KobaWeb.AgentsLive do
                   {if run.place == "rex", do: "Rex", else: "Headless"}, {local_time(run.started_at)}
                 </p>
                 <p><KobaWeb.ComputerFilter.computer_name run={run} /></p>
+                <.button
+                  :if={
+                    run.held == "correction" and run.queued_at != nil and !run.finished_at and
+                      @work.allowed?
+                  }
+                  id={"continue-held-" <> run.id}
+                  size="sm"
+                  variant="outline"
+                  phx-click="work-continue-held"
+                  phx-value-id={run.id}
+                  phx-disable-with="Continues…"
+                >
+                  <.lucide name="lucide-play" class="mr-2" /> Continue without the correction
+                </.button>
               </div>
             </li>
           </ul>

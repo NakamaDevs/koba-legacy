@@ -180,7 +180,7 @@ defmodule KobaWeb.QueueComponents do
       <.card_content>
         <form id="queue-cost" phx-submit="queue-cost" class="flex flex-wrap items-end gap-4">
           <label class="space-y-1 text-sm">
-            <span class="block font-medium">Highest cost of a day, in dollars</span>
+            <span class="block font-medium">Highest cost of a day, in dollars at API prices</span>
             <.input
               name="cost"
               id="queue-cost-limit"

@@ -425,6 +425,172 @@ defmodule Koba.RunsReviewTest do
       for %{ticket: ticket} <- RunsReview.view().groups, do: assert(ticket.number == "12")
     end
 
+    test "#168 a cause that makes the active run wrong holds it between two steps until the correction",
+         %{root: root} do
+      alias Koba.RunsReview.Hold
+      alias Koba.Work.{Queue, Stalls}
+
+      tracker!(self())
+      first = group!("aaaa", 9)
+      second = group!("bbbb", 12, repository: "example/other")
+
+      run = fn number, fields ->
+        Repo.insert!(
+          struct(
+            %Run{
+              id: Ecto.UUID.generate(),
+              repository: "example/repo",
+              number: number,
+              title: "Synthetic",
+              place: "headless",
+              mode: "steps",
+              clone: "repo",
+              folder: ".",
+              branch: "main",
+              state: "working",
+              step: 6,
+              started_at: @start,
+              changed_at: @start
+            },
+            fields
+          )
+        )
+      end
+
+      active = run.("1", [])
+
+      # Without the word of the judge, nothing holds: the default is no hold.
+      judges!(root, %{"aaaa" => "", "bbbb" => ""})
+      assert {:ok, _} = RunsReview.judge([first, second], nil)
+      assert File.read!(Path.join(root, "plan.args")) =~ "holds_runs"
+      assert %{hold: false} = Repo.get!(Group, "aaaa")
+
+      # The judge says that the cause of step 9 makes the active runs wrong.
+      Repo.update_all(Group, set: [cause: nil])
+      answer = Jason.decode!(File.read!(Path.join(root, "plan.json")))
+
+      groups =
+        for group <- answer["structured_output"]["groups"],
+            do: Map.put(group, "holds_runs", group["key"] == "aaaa")
+
+      File.write!(
+        Path.join(root, "plan.json"),
+        Jason.encode!(put_in(answer, ["structured_output", "groups"], groups))
+      )
+
+      assert {:ok, _} = RunsReview.judge([first, second], nil)
+      assert %{hold: true} = Repo.get!(Group, "aaaa")
+      assert %{hold: false} = Repo.get!(Group, "bbbb")
+
+      # No ticket yet, so nothing holds.
+      assert Queue.hold(active, 7, [], "program") == nil
+
+      Tasks.put_option(RunsReview.id(), "tickets_a_day", 1)
+      assert {:ok, "1 new ticket"} = RunsReview.tickets()
+      assert %{state: "ticket", note: note} = Repo.get!(Group, "aaaa")
+      assert note =~ "Ticket 12 is in the first place of the queue."
+      assert note =~ "Koba holds the runs of example/repo between two steps"
+
+      # The next step of the active run does not start. The text says why, and for which ticket.
+      assert {:correction, %{repository: "example/repo", number: "12"}, title} =
+               reason = Queue.hold(active, 7, [], "program")
+
+      assert Queue.held(reason) == "correction"
+      text = Queue.step_text(7, reason)
+      assert text =~ "Step 7 waits for the correction of ticket 12 of example/repo."
+      assert text =~ title
+
+      # A run of another repository, the run of the correction, and a run that integrates do not wait.
+      assert Queue.hold(run.("3", repository: "example/else"), 7, [], "program") == nil
+      correction = run.("12", [])
+      assert Queue.hold(correction, 7, [], "program") == nil
+      assert Queue.hold(active, 12, [], "program") == nil
+      assert Queue.hold(active, 16, [], "program") == nil
+
+      # The run on hold is in the queue of the steps. It is no stall, and no run that does not start.
+      later = run.("2", [])
+
+      for held <- [active, later] do
+        Koba.Work.update(held,
+          state: "starting",
+          step: 7,
+          held: "correction",
+          queued_at: DateTime.utc_now(),
+          message: text
+        )
+      end
+
+      active = Koba.Work.get(active.id)
+      assert Queue.ready() == []
+      assert Stalls.list(repository: "example/repo") == []
+      assert Koba.Work.not_started_since(active, DateTime.add(DateTime.utc_now(), 3_600)) == nil
+
+      # The owner continues one run. The other one still waits.
+      assert {:error, "This run does not wait for a correction."} = Hold.continue(correction)
+      assert {:ok, _} = Hold.continue(active)
+      assert Queue.ready() == [active.id]
+      assert %{continued: [id]} = Repo.get!(Group, "aaaa")
+      assert id == active.id
+
+      # The correction is done, so the other run continues by itself.
+      Koba.Work.update(correction, state: "done", finished_at: DateTime.utc_now(:second))
+      assert Queue.hold(Koba.Work.get(later.id), 7, [], "program") == nil
+      assert later.id in Queue.ready()
+    end
+
+    test "#168 a draft from before the correction loses its price in dollars when a subscription pays" do
+      Repo.delete_all(RunsReview.Group)
+      data = %{"cost" => 8.52, "tokens" => 4_300, "tickets" => ["1", "2"], "seconds" => 2_432}
+
+      group =
+        Repo.insert!(%RunsReview.Group{
+          key: "old1",
+          kind: "correction",
+          repository: "example/repo",
+          step: 9,
+          title: "The corrections of step 9 do not help",
+          count: 9,
+          cause: "repository",
+          sure: "high",
+          proof: "The check fails.",
+          first_at: @start,
+          last_at: @start,
+          updated_at: @start,
+          # The look that made the draft did not know what pays.
+          data: data
+        })
+
+      old =
+        "Before the correction: 9 times in 2 tickets, 2432 seconds of work, $8.52 of sessions, in the last 14 days."
+
+      source = %{
+        RunsReview.source(group, "example/repo")
+        | text: "Cause: repository (high). " <> old
+      }
+
+      assert {:ok, plan, :new} = Koba.Planner.Source.draft(source)
+      assert [%{state: "draft", spec: spec} = item] = plan.items
+      assert spec =~ "$8.52 of sessions"
+
+      # The next look knows that a subscription pays.
+      group
+      |> Ecto.Changeset.change(data: Map.put(data, "payment", "subscription"))
+      |> Repo.update!()
+
+      assert RunsReview.refresh_drafts() == :ok
+      spec = Repo.get!(Koba.Planner.Item, item.id).spec
+
+      assert spec =~
+               "2432 seconds of work, the sessions used 4300 tokens, a subscription pays, in the last 14 days."
+
+      refute spec =~ "$"
+
+      # A draft that is a ticket keeps its text.
+      Repo.update_all(Koba.Planner.Item, set: [state: "todo", number: "7", spec: old])
+      assert RunsReview.refresh_drafts() == :ok
+      assert Repo.get!(Koba.Planner.Item, item.id).spec == old
+    end
+
     test "#168 above the weekly limit of the subscription, the review uses no model", %{
       root: root
     } do
@@ -572,9 +738,19 @@ defmodule Koba.RunsReviewTest do
 
   test "only an API key shows the price of the sessions as money" do
     data = %{"cost" => 91.46, "tokens" => 1_200}
-    assert RunsReview.use_text(data, "API key") == "$91.46 of sessions"
-    assert RunsReview.use_text(data, "subscription") == "1200 tokens of sessions"
-    assert RunsReview.use_text(data, "not known") == "1200 tokens of sessions"
+    # The one text function of each page says it (#168).
+    assert RunsReview.use_text(data, "API key") == "the sessions used $91.46, an API key pays"
+
+    assert RunsReview.use_text(data, "subscription") ==
+             "the sessions used 1200 tokens, a subscription pays"
+
+    assert RunsReview.use_text(data, "not known") ==
+             "the sessions used $91.46 at API prices, what pays: not known"
+
+    # A number for a program has only the dollars that an API key pays.
+    assert Usage.dollars([{"API key", 1.5, 10}, {"subscription", 26.47, 1_200}]) == 1.5
+    assert Usage.dollars([{"subscription", 26.47, 1_200}]) == nil
+    assert Usage.dollars([{nil, 26.47, nil}], "subscription") == nil
 
     group = %RunsReview.Group{
       key: "k",
@@ -591,7 +767,7 @@ defmodule Koba.RunsReviewTest do
     }
 
     text = RunsReview.source(group, "example/repo").text
-    assert text =~ "1200 tokens of sessions"
+    assert text =~ "the sessions used 1200 tokens, a subscription pays, in the last"
     refute text =~ "$"
   end
 

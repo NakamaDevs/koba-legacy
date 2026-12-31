@@ -259,7 +259,7 @@ defmodule Koba.Work.Queue do
     do: "The queue stopped after #{@failures} failures one after the other. Look at them first"
 
   def text({:stop, {:cost, limit}}),
-    do: "Waits, because the cost of today is at its limit of $#{money(limit)}"
+    do: "Waits, because the cost of today at API prices is at its limit of $#{money(limit)}"
 
   def text({:failures, repository}),
     do:
@@ -677,8 +677,12 @@ defmodule Koba.Work.Queue do
 
   defp hold(run, step, attempts, kind, pending) do
     Releases.hold(run, step, attempts, kind) || integration(run, step, kind) ||
-      hold_mine(run, step, attempts, kind, pending)
+      correction(run, step, kind) || hold_mine(run, step, attempts, kind, pending)
   end
+
+  # The review of the runs found a cause that makes this run wrong, and its correction is not done (#168).
+  defp correction(_run, _step, nil), do: nil
+  defp correction(run, step, _kind), do: Koba.RunsReview.Hold.reason(run, step)
 
   # The steps from the push to the release. Before them, the tickets of one repository work together.
   @integration 12..16
@@ -757,6 +761,8 @@ defmodule Koba.Work.Queue do
       &(&1.id != run.id and &1.mode == "steps" and same?(&1.repository, run.repository))
     )
     |> Enum.reject(&(Work.phase(&1, Questions.open(&1)) in [:done, :open, :closed]))
+    # A run that waits for a correction changes no file now, and it must not hold its own correction.
+    |> Enum.reject(&(&1.held == "correction"))
     |> Enum.find_value(fn other ->
       theirs = Attempts.list(other)
       common = if changes?(theirs), do: Enum.filter(files, &(&1 in files(theirs))), else: []
@@ -847,6 +853,7 @@ defmodule Koba.Work.Queue do
   def held({:release, _text}), do: "release"
   def held({:integration, _text}), do: "integration"
   def held({:files, _run, _file}), do: "files"
+  def held({:correction, _ticket, _title}), do: "correction"
 
   def step_text(step, :paused),
     do:
@@ -868,6 +875,12 @@ defmodule Koba.Work.Queue do
     do:
       "Step #{step} is in the queue. It waits for #{Heavy.name(run)}, because both tickets change the " <>
         "code file #{file}."
+
+  def step_text(step, {:correction, ticket, title}),
+    do:
+      "Step #{step} waits for the correction of ticket #{ticket.number} of #{ticket.repository}. The " <>
+        "review of the runs found a cause that makes this run wrong: #{title}. Koba continues this run " <>
+        "by itself when the correction is done."
 
   @doc "Gives the IDs of the held runs that can go on, and tells the others for what they wait."
   def ready do
@@ -897,6 +910,17 @@ defmodule Koba.Work.Queue do
       Repo.transaction(fn -> hold(run, run.step, Attempts.list(run), kind, pending) end)
 
     if reason, do: Heavy.tell(run, step_text(run.step, reason))
+
+    # A run that waited for another reason can wait for a correction now, and the other way. The name of the
+    # reason says it to the page and to the stalls.
+    name = reason && held(reason)
+
+    if name != run.held and "correction" in [name, run.held],
+      do:
+        Repo.update_all(from(r in Run, where: r.id == ^run.id and not is_nil(r.queued_at)),
+          set: [held: name]
+        )
+
     reason == nil
   end
 

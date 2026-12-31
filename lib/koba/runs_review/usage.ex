@@ -91,6 +91,15 @@ defmodule Koba.RunsReview.Usage do
     |> Enum.join(" + ")
   end
 
+  @doc """
+  The real dollars that an API key pays in the parts of `cost_text/1`, or nil when no API key pays. A number
+  for a program has no words, so the price of the API of a subscription is never in it.
+  """
+  def dollars(parts, account \\ nil) do
+    paid = for {"API key", cost, _tokens} <- with_account(parts, account), do: (cost || 0.0) * 1.0
+    if paid != [], do: Float.round(Enum.sum(paid), 2)
+  end
+
   # Koba asks for the payment of the account only when a part has no record.
   defp with_account(parts, account) do
     parts =
@@ -117,12 +126,12 @@ defmodule Koba.RunsReview.Usage do
 
   defp one("subscription", {_cost, 0}), do: "tokens #{@unknown}, a subscription pays"
   defp one("subscription", {_cost, tokens}), do: "#{tokens} tokens, a subscription pays"
-  defp one("API key", {cost, _tokens}), do: "#{dollars(cost)}, an API key pays"
+  defp one("API key", {cost, _tokens}), do: "#{money(cost)}, an API key pays"
   defp one(_, {cost, 0}) when cost <= 0, do: "cost #{@unknown}, what pays: #{@unknown}"
   defp one(_, {cost, tokens}) when cost <= 0, do: "#{tokens} tokens, what pays: #{@unknown}"
-  defp one(_, {cost, _tokens}), do: "#{dollars(cost)} at API prices, what pays: #{@unknown}"
+  defp one(_, {cost, _tokens}), do: "#{money(cost)} at API prices, what pays: #{@unknown}"
 
-  defp dollars(cost), do: "$" <> :erlang.float_to_binary(cost / 1, decimals: 2)
+  defp money(cost), do: "$" <> :erlang.float_to_binary(cost / 1, decimals: 2)
 
   @doc "What the tries of agents used, for `cost_text/1`. A program has no session."
   def parts(attempts) do
@@ -133,7 +142,10 @@ defmodule Koba.RunsReview.Usage do
   end
 
   @doc "The text of `cost_text/1` for one run of a ticket, or nil when no session worked in it."
-  def run_text(run) do
+  def run_text(run), do: run |> run_use() |> elem(0)
+
+  @doc "The text of `run_text/1` and the dollars of `dollars/1` for one run of a ticket."
+  def run_use(run) do
     attempts =
       Repo.all(
         from a in Attempt,
@@ -141,12 +153,15 @@ defmodule Koba.RunsReview.Usage do
           select: map(a, [:kind, :payment, :cost, :tokens_in, :tokens_out])
       )
 
-    cond do
-      attempts != [] -> attempts |> parts() |> cost_text()
-      # A run of one session has no attempt, so its payment has no record.
-      (run.cost || 0) > 0 -> cost_text([{nil, run.cost, nil}])
-      true -> nil
-    end
+    parts =
+      cond do
+        attempts != [] -> parts(attempts)
+        # A run of one session has no attempt, so its payment has no record.
+        (run.cost || 0) > 0 -> [{nil, run.cost, nil}]
+        true -> nil
+      end
+
+    if parts, do: {cost_text(parts), dollars(parts)}, else: {nil, nil}
   end
 
   @doc """

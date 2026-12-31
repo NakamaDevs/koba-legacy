@@ -25,6 +25,12 @@ defmodule Koba.RunsReview.Group do
     # another one. The groups with one cause key share one ticket.
     field :cause_key, :string
 
+    # If the judge said that this cause makes the active runs wrong. Then Koba holds them between two steps
+    # until the correction is done. `continued` has the runs that the owner continued before that. See
+    # `Koba.RunsReview.Hold`.
+    field :hold, :boolean, default: false
+    field :continued, {:array, :string}, default: []
+
     # "found", "ticket", "owner" when only the owner can decide, "limit" when the day has no ticket left,
     # "helped", or "came_back" after a correction that did not help
     field :state, :string, default: "found"

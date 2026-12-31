@@ -34,7 +34,8 @@ defmodule Koba.Work.Metrics do
   step 20. An interruption is a question for the owner, or a step that the owner did. A recovery is a
   failure that a later good attempt of the run ended. It is unattended when no question and no word
   of the owner came between them. `page` has the mean and the slowest time of a page in this time, and
-  `cost` the dollars at API prices that the attempts of these runs recorded. Each is nil without a record.
+  `cost` the dollars that an API key paid for the attempts of these runs. Each is nil without a record, and
+  `cost` is also nil when no API key pays.
   `use` and `use_each` have the text of `Koba.RunsReview.Usage.cost_text/1` for all tickets and for one
   finished ticket, because only an API key pays these dollars.
   """
@@ -83,21 +84,9 @@ defmodule Koba.Work.Metrics do
         if(finished == [], do: nil, else: Float.round(interruptions / length(finished), 2)),
       recoveries: length(recoveries),
       unattended_recoveries: Enum.count(recoveries, & &1),
-      page: PageTimes.read(from, to),
-      cost: cost(attempts)
+      page: PageTimes.read(from, to)
     }
     |> Map.merge(used(attempts, length(finished)))
-  end
-
-  # An attempt without a cost has 0.0, so a sum of 0 is no record of a cost.
-  defp cost(attempts) do
-    sum =
-      for {_id, list} <- attempts,
-          attempt <- list,
-          reduce: 0.0,
-          do: (sum -> sum + (attempt.cost || 0.0))
-
-    if sum > 0, do: Float.round(sum, 2)
   end
 
   # An attempt without a cost and without tokens is no record of a use.
@@ -106,6 +95,7 @@ defmodule Koba.Work.Metrics do
     used? = Enum.any?(parts, fn {_, cost, tokens} -> (cost || 0) > 0 or tokens > 0 end)
 
     %{
+      cost: if(used?, do: Usage.dollars(parts)),
       use: if(used?, do: Usage.cost_text(parts)),
       use_each: if(used? and finished > 0, do: parts |> Usage.each(finished) |> Usage.cost_text())
     }

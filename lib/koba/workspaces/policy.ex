@@ -50,7 +50,7 @@ defmodule Koba.Workspaces.Policy do
 
       budget when spent >= budget ->
         "The budget of the workspace for one ticket is $#{money(budget)}, and this ticket used " <>
-          "$#{money(spent)}. Change the budget of the workspace, or do the rest by hand."
+          "$#{money(spent)} at API prices. Change the budget of the workspace, or do the rest by hand."
 
       _ ->
         nil

@@ -24,6 +24,14 @@ defmodule Koba.Api.Actions.Pause do
          do: {:ok, about(run)}
   end
 
+  # The run waits between two steps for a correction of the review of the runs. The rules of `start` apply.
+  def continue_held(fields) do
+    with {:ok, run} <- open(fields),
+         :ok <- permitted(run),
+         {:ok, run} <- done(Koba.RunsReview.Hold.continue(run)),
+         do: {:ok, about(run)}
+  end
+
   def pause_all(_fields) do
     results = Pause.pause_all()
 

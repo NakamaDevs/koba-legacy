@@ -185,7 +185,15 @@ defmodule Koba.ApiPlacesTest do
 
     run!(2, waits, [])
 
-    ended = [model: "claude-haiku-4-5", cost: 0.25, worked: 60, finished_at: later()]
+    # An API key pays for this try, so its dollars are real (#168).
+    ended = [
+      model: "claude-haiku-4-5",
+      cost: 0.25,
+      worked: 60,
+      finished_at: later(),
+      payment: "API key"
+    ]
+
     run!(3, [state: "ended", finished_at: later()], [{2, "claude", "failed", ended}])
 
     answer = page("agents")
