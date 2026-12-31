@@ -33,7 +33,7 @@ defmodule Koba.TestRunTest do
 
     test "K32-AC4 each file, also a new one, is in exactly one part", %{root: root} do
       files = ["test/koba/new_file_test.exs" | Path.wildcard("test/**/*_test.exs")]
-      for file <- files, do: write!(root, file, "")
+      empty_files!(root, files)
 
       divided = for part <- 1..parts(), do: files_of(root, part, parts())
 
@@ -42,10 +42,10 @@ defmodule Koba.TestRunTest do
     end
 
     # The two files have the same tests, and they are the longest ones. One part with both takes too long.
-    test "the tests of the runner with and without durable steps are in different parts", %{
-      root: root
-    } do
-      both_modes!(root, Path.wildcard("test/**/*_test.exs"))
+    # The script only reads the names of the files, so it runs in this copy. A second tree with an empty file for
+    # each test file took longer than the limit of a test on a busy computer.
+    test "the tests of the runner with and without durable steps are in different parts" do
+      both_modes!(File.cwd!())
     end
 
     test "K32-AC4 the times divide the files, and a file that is gone changes nothing", %{
@@ -409,10 +409,10 @@ defmodule Koba.TestRunTest do
     String.split(output, "\n", trim: true)
   end
 
-  # The real script divides these files into the real number of parts.
-  defp both_modes!(root, files) do
-    for file <- files, do: write!(root, file, "")
-    divided = for part <- 1..parts(), do: files_of(root, part, parts())
+  # The real script divides the files of this folder into the real number of parts.
+  defp both_modes!(root) do
+    parts = parts()
+    divided = for part <- 1..parts, do: files_of(root, part, parts)
 
     [default, durable] =
       for file <- [@default, @durable] do
@@ -623,6 +623,15 @@ defmodule Koba.TestRunTest do
     path = Path.join(root, name)
     File.mkdir_p!(Path.dirname(path))
     File.write!(path, text)
+  end
+
+  # One empty file for each name. Each folder is made one time, because each call for a file waits for the one
+  # file process of the virtual machine, and all tests that run at the same time use it.
+  defp empty_files!(root, names) do
+    for folder <- names |> Enum.map(&Path.dirname/1) |> Enum.uniq(),
+        do: File.mkdir_p!(Path.join(root, folder))
+
+    for name <- names, do: File.write!(Path.join(root, name), "")
   end
 
   defp read(root, name), do: File.read!(Path.join(root, name))

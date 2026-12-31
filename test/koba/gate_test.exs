@@ -701,20 +701,23 @@ defmodule Koba.GateTest do
       assert {0, _} = gate(context, input)
     end
 
-    test "no commit may close the ticket with a word of GitHub", context do
-      words = ~w(close closes closed fix fixes fixed resolve resolves resolved)
-      names = ["#7", "GH-7", "example/repo#7", "https://github.com/example/repo/issues/7"]
+    # One test for each word. One test with all nine words started Git and the gate too many times for the limit
+    # of a test on a busy computer.
+    words = ~w(close closes closed fix fixes fixed resolve resolves resolved)
+    names = ["#7", "GH-7", "example/repo#7", "https://github.com/example/repo/issues/7"]
 
-      for {word, index} <- Enum.with_index(words) do
-        name = Enum.at(names, rem(index, 4))
-        colon = if rem(index, 2) == 0, do: ":", else: ""
-        word = if rem(index, 3) == 0, do: String.capitalize(word), else: word
-        text = "#{word}#{colon} #{name}"
-        git!(context.work, ["commit", "-q", "--amend", "-m", "feat: a\n\n#{text}"])
+    for {word, index} <- Enum.with_index(words) do
+      name = Enum.at(names, rem(index, 4))
+      colon = if rem(index, 2) == 0, do: ":", else: ""
+      word = if rem(index, 3) == 0, do: String.capitalize(word), else: word
+      @text "#{word}#{colon} #{name}"
+
+      test "no commit may close the ticket with a word of GitHub: #{@text}", context do
+        git!(context.work, ["commit", "-q", "--amend", "-m", "feat: a\n\n#{@text}"])
 
         missing = refused(context, input(context.work, %{"after_release" => @waits}), "closes")
         assert missing["step"] == 8
-        assert missing["text"] =~ ~s("#{text}")
+        assert missing["text"] =~ ~s("#{@text}")
       end
     end
 

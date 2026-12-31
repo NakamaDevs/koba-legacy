@@ -447,8 +447,10 @@ defmodule Koba.Upkeep do
   def busy?(repository) do
     id = task_id(repository)
 
-    Repo.exists?(from r in Tasks.Run, where: r.task_id == ^id and r.state == "running") or
-      Enum.any?(Tasks.queue(), &(&1.task["id"] == id))
+    # The queue comes first. A job leaves the queue only after its run is open, so a job that starts between the
+    # two looks is in one of them. In the other order, both looks could miss it.
+    Enum.any?(Tasks.queue(), &(&1.task["id"] == id)) or
+      Repo.exists?(from r in Tasks.Run, where: r.task_id == ^id and r.state == "running")
   end
 
   # Two clicks at the same time: only one of them finds the old state.

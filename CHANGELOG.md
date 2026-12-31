@@ -126,6 +126,9 @@
 
 ### Fixed
 
+- A board is busy also in the moment when its next job leaves the queue. `Upkeep.busy?` looked at the runs first and at the queue second, and a job that started between the two looks was in neither
+- The test of K55-AC18 for the nine words of GitHub is one test for each word, so one test does not start Git and the gate nine times (#115)
+- The test that the two modes of the runner are in different parts runs the script in the checkout and writes no second tree of 269 files. The test of K32-AC4 makes each folder one time (#115)
 - A draft of the review of the runs from before the correction shows tokens and no dollars when a subscription pays, the number "cost" of the API has only the dollars that an API key pays, and each limit in dollars says "at API prices" (#168)
 - When the review of the runs says that a cause makes the active runs wrong, Koba holds the runs of that repository between two steps, says why and for which ticket, and continues them when the correction is done. The button "Continue without the correction" and the action `continue_held` continue one run before that (#168)
 - The checks in a machine run as the user `koba` and not as `root`, and the image of a repository has a newer Git, `lsof` and `jq`. The complete tests of this repository pass in a machine (#118)

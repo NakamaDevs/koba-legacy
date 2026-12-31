@@ -224,6 +224,79 @@ defmodule Koba.UpkeepTest do
     assert [%{key: "milestone"}] = preview!().rows
   end
 
+  # A preview ended, but the server did not see the end of its process yet. So the next job is in the queue. When
+  # the server then starts it, it is in the queue for the first look, and it is a run for the second one.
+  test "a job that leaves the queue during the question is not lost" do
+    github!([issue(1, labels: @server)])
+    test = self()
+
+    work = fn run, task ->
+      send(test, {:began, self()})
+      hold(:go)
+      Upkeep.preview(run, task)
+      send(test, {:closed, self()})
+      hold(:end)
+    end
+
+    stop_supervised!(Koba.Tasks.Supervisor)
+    start_supervised!({Koba.Tasks.Supervisor, work: work, tick?: false})
+    task = Upkeep.task("example/repo")
+
+    assert {:ok, :started} = Tasks.start(task)
+    assert_receive {:began, first}, 5_000
+    send(first, :go)
+    assert_receive {:closed, ^first}, 20_000
+    assert {:ok, :queued} = Tasks.start(task)
+
+    # The first job ends after the question about the runs, and the second one starts.
+    event = (Koba.Repo.config()[:telemetry_prefix] || [:koba, :repo]) ++ [:query]
+    runs = Tasks.Run.__schema__(:source)
+
+    start = fn _, _, metadata, _ ->
+      if self() == test and metadata[:source] == runs do
+        :telemetry.detach("upkeep-busy")
+        send(first, :end)
+
+        receive do
+          {:began, second} -> send(test, {:second, second})
+        after
+          5_000 -> :ok
+        end
+      end
+    end
+
+    :telemetry.attach("upkeep-busy", event, start, nil)
+    on_exit(fn -> :telemetry.detach("upkeep-busy") end)
+
+    assert Upkeep.busy?("example/repo")
+    :telemetry.detach("upkeep-busy")
+
+    send(first, :end)
+
+    second =
+      receive do
+        {:second, second} -> second
+        {:began, second} -> second
+      after
+        5_000 -> flunk("The second job did not start")
+      end
+
+    assert Tasks.queue() == []
+    assert Upkeep.busy?("example/repo")
+    send(second, :go)
+    assert_receive {:closed, ^second}, 20_000
+    send(second, :end)
+    assert %{state: "open"} = settle!()
+  end
+
+  defp hold(word) do
+    receive do
+      ^word -> :ok
+    after
+      30_000 -> :ok
+    end
+  end
+
   test "K44-AC4 a left out change comes back when the labels lead to another value" do
     github = github!([issue(1, labels: @server)])
     preview = preview!()
